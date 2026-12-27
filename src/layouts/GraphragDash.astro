@@ -3,7 +3,10 @@
  * GraphRAG 연구 대시보드의 틀 — 왼쪽 메뉴, 본문 맨 위의 머리 줄(`bar` 슬롯), 본문 자리.
  * 메뉴는 연구를 방법의 갈래로 묶는다. 갈래 이름 앞의 점이 그 갈래의 색이다.
  * 머리 줄에는 지금 보는 곳의 이름이 서고, 오른쪽에 그 쪽의 단추가 선다.
- * `/graphrag/`(개요) · `/graphrag/network/`(관계도) · `/graphrag/{id}/`(연구 하나)가 함께 쓴다.
+ * 좁은 화면(860px 아래)에서는 메뉴가 왼쪽 서랍이 되고, 머리 줄 왼쪽의 단추가 연다. 서랍은
+ * 팝오버다 — 여닫기 · 바깥을 눌러 닫기 · Esc 는 브라우저가 맡는다.
+ * `/graphrag/`(개요) · `/graphrag/network/`(관계도) · `/graphrag/schema/`(스키마) ·
+ * `/graphrag/{id}/`(연구 하나)가 함께 쓴다.
  *
  * 블로그에서는 CLI의 `/graphrag`로만 들어온다. 생김새는 블로그 무대와 나누지 않고
  * `styles/graphrag.css`가 전부 정한다.
@@ -53,7 +56,7 @@ const here = (id: string) => (current === id ? 'page' : undefined);
 	</head>
 	<body class="g-body">
 		<div class="g-app">
-			<aside class="g-side">
+			<aside class="g-side" id="g-menu" popover data-g-sheet>
 				<a class="g-brand" href="/graphrag/">
 					<svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
 						<path
@@ -150,6 +153,12 @@ const here = (id: string) => (current === id ? 'page' : undefined);
 
 			<main class="g-main">
 				<header class="g-top">
+					<button type="button" class="g-menu-btn" popovertarget="g-menu" aria-label="메뉴">
+						<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true">
+							<rect x="1.75" y="2.25" width="12.5" height="11.5" rx="2.2"></rect>
+							<path d="M6 2.6v10.8"></path>
+						</svg>
+					</button>
 					<slot name="bar" />
 					<button type="button" class="g-theme" data-g-theme-toggle aria-label="밝은 테마로 바꾸기" title="밝기 바꾸기">
 						<svg class="moon" viewBox="0 0 16 16" fill="none" aria-hidden="true">

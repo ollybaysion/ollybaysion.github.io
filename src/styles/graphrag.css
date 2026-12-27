@@ -76,6 +76,9 @@
 
   background: var(--g-side);
   scrollbar-color: var(--g-scroll) var(--g-side);
+  /* 폰을 가로로 돌려도 글자 크기는 그대로다. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 }
 
 /*
@@ -180,16 +183,25 @@
   min-height: 100dvh;
 }
 
+/*
+ * 메뉴는 팝오버 요소다 — 좁은 화면에서 서랍으로 여닫으려고. 넓은 화면에서는 늘 서 있으니
+ * 브라우저가 팝오버에 거는 값(가운데 놓기 · 테두리 · 바탕 · 글자색)을 여기서 푼다.
+ */
 .g-side {
   position: sticky;
-  top: 0;
+  inset: 0 auto auto;
   align-self: start;
   display: flex;
   flex-direction: column;
   gap: 8px;
+  width: auto;
   height: 100dvh;
+  margin: 0;
   padding: 8px;
   overflow-y: auto;
+  color: inherit;
+  background: none;
+  border: 0;
 }
 
 .g-brand {
@@ -377,8 +389,12 @@
   background: var(--g-btn-hover);
 }
 
-/* 밝기를 바꾸는 단추 — 머리 줄의 맨 오른쪽. 지금 테마의 그림(달 · 해)을 보인다. */
-.g-theme {
+/*
+ * 머리 줄의 그림 단추 — 맨 오른쪽에 밝기를 바꾸는 단추(지금 테마의 달 · 해),
+ * 좁은 화면에서는 맨 왼쪽에 메뉴 서랍을 여는 단추.
+ */
+.g-theme,
+.g-menu-btn {
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -397,19 +413,53 @@
   margin-left: 0;
 }
 
-.g-theme:hover {
+/* 메뉴가 늘 서 있는 넓은 화면에서는 서랍 단추가 빠진다. */
+.g-menu-btn {
+  display: none;
+  margin-left: -4px;
+}
+
+.g-theme:hover,
+.g-menu-btn:hover {
   color: var(--g-text);
   background: var(--g-btn-hover);
 }
 
-.g-theme:focus-visible {
+.g-theme:focus-visible,
+.g-menu-btn:focus-visible {
   outline: 2px solid var(--g-text-2);
   outline-offset: 2px;
 }
 
-.g-theme svg {
+.g-theme svg,
+.g-menu-btn svg {
   width: 16px;
   height: 16px;
+}
+
+/* 논문의 차례를 여는 단추 — 차례가 옆에 서지 못하는 화면에서만 선다. */
+.g-toc-btn {
+  display: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  color: inherit;
+  cursor: pointer;
+}
+
+.g-toc-btn svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--g-text-2);
+}
+
+/* 서지 아래의 논문 · 코드 단추 — 머리 줄에 자리가 없는 좁은 화면에서만 선다. */
+.g-head-links {
+  display: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 0;
 }
 
 .g-theme .sun,
@@ -1713,12 +1763,23 @@
 
 /* ── 논문의 차례 — 글을 내려 읽는 동안 제자리에 남는다 ── */
 
+/*
+ * 차례도 팝오버 요소다 — 옆에 설 자리가 없는 화면에서 머리 줄의 단추로 여닫으려고.
+ * 넓은 화면에서는 늘 서 있으니 브라우저가 팝오버에 거는 값을 여기서 푼다.
+ */
 .g-toc {
   position: sticky;
-  top: 16px;
+  inset: 16px auto auto;
+  display: block;
+  width: auto;
+  height: auto;
   max-height: calc(100vh - 32px);
-  padding-top: 8px;
+  margin: 0;
+  padding: 8px 0 0;
   overflow-y: auto;
+  color: inherit;
+  background: none;
+  border: 0;
 }
 
 .g-toc > p {
@@ -1956,14 +2017,52 @@
   }
 }
 
-/* 논문의 차례가 빠지고 글이 칸을 다 쓴다. */
+/*
+ * 논문의 차례가 옆자리에서 빠지고 글이 칸을 다 쓴다.
+ * 차례는 머리 줄의 "차례" 단추가 여는 팝오버가 된다 — 단추 아래 오른쪽에 뜬다.
+ */
 @media (max-width: 1180px) {
   .g-paper {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .g-toc-btn {
+    display: inline-flex;
+  }
+
   .g-toc {
+    position: fixed;
+    inset: 64px 16px auto auto;
+    width: min(300px, calc(100vw - 32px));
+    max-height: calc(100dvh - 80px);
+    padding: 12px 14px;
+    background: var(--g-surface);
+    border: 1px solid var(--g-line-2);
+    border-radius: var(--g-r-lg);
+    box-shadow: var(--g-tip-shadow);
+    overscroll-behavior: contain;
+  }
+
+  .g-toc:not(:popover-open) {
     display: none;
+  }
+
+  /* 차례의 줄은 손끝에 맞춰 조금 높다. */
+  .g-toc a {
+    padding-block: 8px;
+    font-size: 14px;
+  }
+
+  /*
+   * 차례가 떠 있는 동안 바깥을 누르면 차례만 닫힌다 — 그 자리의 링크는 눌리지 않는다.
+   * 차례는 본문 안에 있으니 차례만 다시 눌리게 푼다.
+   */
+  .g-html:has(.g-toc:popover-open) .g-main {
+    pointer-events: none;
+  }
+
+  .g-toc:popover-open {
+    pointer-events: auto;
   }
 }
 
@@ -2003,45 +2102,83 @@
   }
 }
 
-/* 메뉴가 위로 올라가 가로 한 줄이 된다. 본문은 화면 끝까지 닿는다. */
+/*
+ * 좁은 화면 — 메뉴가 왼쪽 서랍이 되고 본문이 화면 끝까지 닿는다.
+ * 머리 줄은 화면 위에 붙어 남는다: 서랍을 여는 단추, 지금 보는 곳, 그 쪽의 단추.
+ * 본보기(dashboard-01)의 모바일 사이드바와 같다 — 폭 18rem, 뒤에 반투명한 검은 막.
+ */
 @media (max-width: 860px) {
+  /* 절로 뛸 때 절의 제목이 머리 줄에 가리지 않는다. */
+  .g-html {
+    scroll-padding-top: 56px;
+  }
+
+  /* 서랍이 열린 동안 뒤의 본문은 구르지 않고, 막을 눌러도 그 자리의 링크는 눌리지 않는다. */
+  .g-html:has(.g-side:popover-open) {
+    overflow: hidden;
+  }
+
+  .g-html:has(.g-side:popover-open) .g-main {
+    pointer-events: none;
+  }
+
   .g-app {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .g-side {
-    position: static;
-    flex-direction: row;
-    align-items: center;
-    gap: 4px;
-    height: auto;
-    overflow-x: auto;
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(288px, calc(100vw - 56px));
+    background: var(--g-side);
+    border-right: 1px solid var(--g-line);
+    overscroll-behavior: contain;
+    transform: translateX(-100%);
+    transition:
+      transform 0.2s ease-in,
+      overlay 0.2s allow-discrete,
+      display 0.2s allow-discrete;
   }
 
-  .g-brand {
-    flex: none;
-    height: 32px;
-    white-space: nowrap;
-  }
-
-  .g-nav-label,
-  .g-nav .yr {
+  .g-side:not(:popover-open) {
     display: none;
   }
 
-  .g-side nav,
-  .g-nav {
-    display: flex;
-    gap: 4px;
+  .g-side:popover-open {
+    transform: none;
+    transition-duration: 0.3s;
+    transition-timing-function: ease-out;
   }
 
-  .g-nav a {
-    white-space: nowrap;
+  @starting-style {
+    .g-side:popover-open {
+      transform: translateX(-100%);
+    }
   }
 
-  .g-side-foot {
-    margin: 0 0 0 auto;
-    white-space: nowrap;
+  .g-side::backdrop {
+    background: rgb(0 0 0 / 0.5);
+    opacity: 0;
+    transition:
+      opacity 0.2s,
+      overlay 0.2s allow-discrete,
+      display 0.2s allow-discrete;
+  }
+
+  .g-side:popover-open::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    .g-side:popover-open::backdrop {
+      opacity: 0;
+    }
+  }
+
+  /* 서랍의 줄은 손끝에 맞춰 조금 높다. */
+  .g-nav a,
+  .g-side-foot a {
+    height: 36px;
   }
 
   .g-main {
@@ -2050,7 +2187,32 @@
   }
 
   .g-top {
-    padding: 0 16px;
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    gap: 8px;
+    padding: 0 12px;
+    background: var(--g-bg);
+  }
+
+  .g-menu-btn {
+    display: inline-grid;
+  }
+
+  /* 서랍 단추와 이름 사이의 가는 금. */
+  .g-top-title::before {
+    flex: none;
+    width: 1px;
+    height: 16px;
+    margin-right: 4px;
+    background: var(--g-line-2);
+    content: "";
+  }
+
+  .g-toc {
+    inset: 56px 12px auto auto;
+    width: min(300px, calc(100vw - 24px));
+    max-height: calc(100dvh - 68px);
   }
 
   .g-page {
@@ -2060,17 +2222,267 @@
   .g-head h1 {
     font-size: 26px;
   }
+
+  /*
+   * 표가 옆으로 밀릴 때 줄의 이름(첫 칸)은 제자리에 남는다.
+   * 그 아래로 지나가는 칸을 가리도록 첫 칸에 표가 선 면의 바탕을 깐다.
+   */
+  .g-scroll {
+    --g-under: var(--g-bg);
+  }
+
+  .g-panel .g-scroll {
+    --g-under: var(--g-surface);
+  }
+
+  /* 이름은 낱말 사이에서만 줄을 바꾼다 — 칸이 낱말 하나보다 좁아지지 않는다. */
+  .g-scroll > .g-table tr > :first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 116px;
+    max-width: 46vw;
+    overflow-wrap: normal;
+    white-space: normal;
+    background: var(--g-under);
+    box-shadow: 1px 0 0 var(--g-line);
+  }
+
+  .g-ptable .g-scroll > .g-table thead tr > :first-child {
+    background: var(--g-raise);
+  }
+
+  .g-net-table td.names {
+    min-width: 200px;
+  }
+}
+
+/*
+ * 글이 긴 표 둘(서론이 인용한 연구 · 스키마 방식)은 줄마다 칸을 위아래로 쌓는다.
+ * 옆으로 밀지 않고 내려 읽는다.
+ */
+@media (max-width: 700px) {
+  .g-cite-table,
+  .g-cite-table tbody,
+  .g-cite-table tr,
+  .g-cite-table th,
+  .g-cite-table td,
+  .g-schema-table,
+  .g-schema-table tbody,
+  .g-schema-table tr,
+  .g-schema-table th,
+  .g-schema-table td {
+    display: block;
+  }
+
+  /* 열 이름은 화면에서만 빠진다 — 읽어 주는 도구에는 남는다. */
+  .g-cite-table thead,
+  .g-schema-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .g-cite-table tbody tr:not(.grp) {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--g-line);
+  }
+
+  .g-cite-table tbody:last-child tr:last-child {
+    border-bottom: 0;
+  }
+
+  .g-cite-table tbody th,
+  .g-cite-table tbody td {
+    padding: 0;
+    white-space: normal;
+    border: 0;
+  }
+
+  .g-cite-table td:last-child {
+    min-width: 0;
+    margin-top: 4px;
+  }
+
+  .g-cite-table tr.grp th {
+    padding: 12px 14px 8px;
+    border-bottom: 1px solid var(--g-line);
+  }
+
+  /* 이 대시보드의 연구로 가는 알약은 제목 아래 제 줄에 선다. */
+  .g-cite-table .g-inlink {
+    display: block;
+    width: fit-content;
+    margin: 6px 0 2px;
+  }
+
+  .g-schema-table tbody tr {
+    padding: 16px 0;
+    border-top: 1px solid var(--g-line);
+  }
+
+  .g-schema-table tbody tr:first-child {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  .g-schema-table tbody tr:last-child {
+    padding-bottom: 0;
+  }
+
+  /* 첫 칸을 붙들어 두던 값과 칸의 여백을 푼다. */
+  .g-scroll > .g-table.g-schema-table tr > * {
+    position: static;
+    min-width: 0;
+    max-width: none;
+    padding: 0;
+    background: none;
+    border: 0;
+    box-shadow: none;
+  }
+
+  /* 칸마다 왼쪽에 칸의 이름, 오른쪽에 값. */
+  .g-schema-table tbody td {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 12px;
+    margin-top: 8px;
+  }
+
+  .g-schema-table tbody td.kind {
+    margin-top: 12px;
+    white-space: normal;
+  }
+
+  /* 이름은 눈에만 보인다 — 읽어 주는 도구는 열 이름을 읽는다. */
+  .g-schema-table tbody td::before {
+    font-size: 12.5px;
+    color: var(--g-text-3);
+    content: attr(data-label);
+    content: attr(data-label) / "";
+  }
 }
 
 @media (max-width: 560px) {
-  /* 머리 줄에는 연구의 이름만 선다 — 개요로 가는 길은 위쪽 메뉴에 있다. */
+  /* 머리 줄에는 연구의 이름만 선다 — 개요로 가는 길은 서랍에 있다. */
   .g-top-title a,
   .g-top-title .sep {
     display: none;
   }
 
+  /* 논문 · 코드 단추는 머리 줄에서 빠지고 서지 아래에 선다. 머리 줄에는 차례 단추가 남는다. */
+  .g-links > a {
+    display: none;
+  }
+
+  .g-head-links {
+    display: flex;
+  }
+
   .g-span-3 {
     grid-column: 1 / -1;
+  }
+
+  /* 카드의 안쪽 여백을 줄여 글이 쓰는 폭을 넓힌다. */
+  .g-panel {
+    gap: 16px;
+    padding: 18px 0;
+  }
+
+  .g-panel-head,
+  .g-panel-body {
+    padding-inline: 16px;
+  }
+
+  .g-panel-foot {
+    padding: 14px 16px 0;
+  }
+
+  .g-stat {
+    gap: 0;
+    padding: 18px 16px;
+  }
+
+  .g-net-info {
+    margin-inline: 16px;
+  }
+
+  /* 관계도는 카드의 양 끝까지 쓴다. */
+  .g-net > .g-panel-body {
+    padding-inline: 0;
+  }
+
+  .g-net > .g-panel-body > .g-scroll {
+    padding-inline: 16px;
+  }
+
+  /* 갈래의 테두리를 걷는다 — 연구 카드가 화면 폭을 다 쓴다. */
+  .g-families {
+    gap: 28px;
+  }
+
+  .g-family {
+    gap: 12px;
+    padding: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .g-card {
+    padding: 14px 16px;
+    background: var(--g-surface);
+  }
+
+  /*
+   * 연구의 수치 카드는 두 칸으로 선다. 옆 카드와 이름 · 값 · 덧붙임의 줄이 맞도록
+   * 카드 안의 세 줄이 바깥 격자의 줄을 그대로 쓴다(subgrid).
+   */
+  .g-kpi-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 28px;
+  }
+
+  .g-kpi-row .g-stat {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    padding: 14px;
+  }
+
+  /* 홀수 번째로 끝나는 마지막 카드는 줄을 다 쓴다. */
+  .g-kpi-row .g-stat:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .g-kpi-row .g-stat .value {
+    font-size: 22px;
+  }
+
+  /* 기준과 견주는 표 — 줄의 이름 칸을 좁혀 값이 두 열씩 보인다. */
+  .g-matrix th,
+  .g-matrix td {
+    padding: 9px 10px;
+  }
+
+  .g-matrix td {
+    min-width: 76px;
+  }
+
+  .g-matrix tbody th {
+    min-width: 124px;
+    max-width: 140px;
+    overflow-wrap: normal;
+    white-space: normal;
+  }
+
+  .g-matrix tbody th small {
+    display: block;
+    margin: 0 0 0 16px;
   }
 
   .g-pager {
@@ -2095,8 +2507,9 @@
     font-size: 21px;
   }
 
-  .g-links .g-btn span {
-    display: none;
+  /* 원문 · 라이선스 줄이 화면보다 길면 줄을 바꾼다. */
+  .g-source > .ref {
+    white-space: normal;
   }
 
   /* 서지는 한 줄에 하나씩 선다. */
@@ -2111,8 +2524,38 @@
 
 @media (prefers-reduced-motion: reduce) {
   .g-card,
-  .g-card .go {
+  .g-card .go,
+  .g-side,
+  .g-side::backdrop {
     transition: none;
+  }
+}
+
+/*
+ * 팝오버를 모르는 브라우저 — 서랍과 차례 단추가 듣지 않는다.
+ * 메뉴는 쪽 맨 위에 펼쳐 서고, 차례는 빠진다.
+ */
+@supports not selector(:popover-open) {
+  @media (max-width: 1180px) {
+    .g-toc,
+    .g-toc-btn {
+      display: none;
+    }
+  }
+
+  @media (max-width: 860px) {
+    .g-side {
+      position: static;
+      width: auto;
+      height: auto;
+      border: 0;
+      transform: none;
+    }
+
+    .g-menu-btn,
+    .g-top-title::before {
+      display: none;
+    }
   }
 }
 

@@ -33,19 +33,22 @@ const entries = schemaEntries(await getCollection('graphrag'));
 			</header>
 			<div class="g-panel-body">
 				<div class="g-scroll bare">
-					<table class="g-table g-schema-table">
-						<thead>
-							<tr>
-								<th scope="col">연구</th>
-								<th scope="col">방식</th>
-								{SCHEMA_COLUMNS.map((column) => <th scope="col">{column.label}</th>)}
+					{/*
+						좁은 화면에서는 줄이 카드처럼 쌓인다(칸의 이름은 data-label). 쌓여도 표로 읽히게 role 을 적는다.
+					*/}
+					<table class="g-table g-schema-table" role="table">
+						<thead role="rowgroup">
+							<tr role="row">
+								<th scope="col" role="columnheader">연구</th>
+								<th scope="col" role="columnheader">방식</th>
+								{SCHEMA_COLUMNS.map((column) => <th scope="col" role="columnheader">{column.label}</th>)}
 							</tr>
 						</thead>
-						<tbody>
+						<tbody role="rowgroup">
 							{
 								entries.map(({ study, schema, kind }) => (
-									<tr>
-										<th scope="row">
+									<tr role="row">
+										<th scope="row" role="rowheader">
 											<a href={`#${study.id}`}>
 												<i class="g-dot" style={`--c:${colorOf(study)}`} />
 												{study.data.name}
@@ -54,9 +57,9 @@ const entries = schemaEntries(await getCollection('graphrag'));
 												{[study.data.submitted.toISOString().slice(0, 7), study.data.venue].filter(Boolean).join(' · ')}
 											</small>
 										</th>
-										<td class="kind">{kind.label}</td>
+										<td class="kind" role="cell" data-label="방식">{kind.label}</td>
 										{SCHEMA_COLUMNS.map((column) => (
-											<td>{schema[column.key]}</td>
+											<td role="cell" data-label={column.label}>{schema[column.key]}</td>
 										))}
 									</tr>
 								))
