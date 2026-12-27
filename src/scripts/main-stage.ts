@@ -8,7 +8,7 @@
  * 호버 = 빛구멍과 커서를 잇는 막, 막 범위 안 점 점등.
  * 클릭 = 가장 가까운 시리즈의 파도 목록(회차순). 점 위든 빈 자리든 같다.
  *        다른 지점 클릭 = 리로드, 내리기 = 닫기.
- * CLI = 데모. `/write`·`/list`만 길을 내고, 나머지는 입력 확인 모달까지만 간다.
+ * CLI = 데모. `/write`·`/list`·`/graphrag`만 길을 내고, 나머지는 입력 확인 모달까지만 간다.
  */
 import { treePlace } from "../lib/stage/flower.ts";
 import { angleColor, angleColorWashed } from "../lib/stage/palette.ts";
@@ -506,6 +506,8 @@ function start(svg: SVGSVGElement): void {
     write: "/write/",
     post: "/write/",
     list: "/list/",
+    // `/graphRAG`처럼 대소문자를 섞어 쳐도 온다 — 찾기 전에 소문자로 바꾼다(execCommand).
+    graphrag: "/graphrag/",
   };
 
   function execCommand(): void {

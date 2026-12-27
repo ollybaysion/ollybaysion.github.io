@@ -1,0 +1,654 @@
+name: "KG²RAG"
+paper: "Knowledge Graph-Guided Retrieval Augmented Generation"
+authors:
+  - Xiangrong Zhu
+  - Yuexiang Xie
+  - Yi Liu
+  - Yaliang Li
+  - Wei Hu
+org: "Nanjing University · Alibaba Group"
+submitted: 2025-02-08
+venue: NAACL 2025
+arxiv: "2502.06864"
+version: 1
+code: https://github.com/nju-websoft/KG2RAG
+license: cc-by
+family: expand
+
+relations:
+  cites:
+    - lightrag
+    - ms-graphrag
+  baselines:
+    - lightrag
+    - ms-graphrag
+why:
+  result: "HotpotQA 와 그 변형의 네 설정 전부에서 응답 F1 이 견준 방법 가운데 가장 높다. 문서 66,581개에서 찾는 fullwiki 설정의 F1 은 0.631 이고, 그다음인 Semantic RAG + Rerank 는 0.587 이다."
+  contribution: "임베딩 검색으로 찾은 씨앗 청크에서 지식 그래프의 이웃을 따라 청크를 넓힌다. 넓힌 청크는 그래프를 뼈대로 걸러 내고 문단으로 엮어서 LLM 에 준다."
+  problem: "임베딩 검색은 질문과 비슷한 청크를 따로따로 가져온다. 그래서 청크가 서로 겹치고, 청크 사이의 사실 관계가 LLM 에 전해지지 않는다."
+  baseline:
+    name: "Semantic RAG"
+    text: "임베딩 유사도가 높은 청크 top-k 를 프롬프트에 이어 붙이는 RAG 다. 논문은 여기에 reranker 를 더한 판, Hybrid RAG, GraphRAG, LightRAG 와도 견준다."
+
+kpis:
+  - label: "응답 F1 · HotpotQA fullwiki"
+    value: "0.631"
+    note: "Semantic RAG + Rerank 0.587 · 높을수록 좋다"
+  - label: "응답 F1 · Shuffle-HotpotQA fullwiki"
+    value: "0.507"
+    note: "Semantic RAG + Rerank 0.447 · 높을수록 좋다"
+  - label: "검색 정밀도 · HotpotQA distractor"
+    value: "0.301"
+    note: "Semantic RAG + Rerank 0.224 · 높을수록 좋다"
+  - label: "KG 구축 입력 토큰 · 청크 하나"
+    value: "561 토큰"
+    note: "LightRAG 1,269 · GraphRAG 2,791 · 적을수록 싸다"
+
+abstract:
+  - "검색 증강 생성(retrieval-augmented generation, RAG)은 대규모 언어 모델(LLM)이 생성한 응답의 환각(hallucination) 문제를 다루는 유망한 기술로 떠올랐다. **기존 RAG 연구는 주로 의미 기반 접근으로 관련 청크를 따로따로 검색하는 데 집중하며, 청크 사이의 내재적 관계를 무시한다.** 이 논문은 새로운 Knowledge Graph-Guided Retrieval Augmented Generation(KG²RAG) 프레임워크를 제안한다. **KG²RAG 는 지식 그래프(KG)로 청크 사이의 사실 수준 관계를 제공해서, 검색 결과의 다양성과 일관성을 높인다.** 구체적으로 KG²RAG 는 먼저 의미 기반 검색으로 씨앗 청크(seed chunk)를 마련한다. 그다음 KG-guided chunk expansion(KG 를 따라 청크를 넓히는 과정)과 KG-based chunk organization(KG 를 바탕으로 청크를 정리하는 과정)을 거쳐, 관련 있고 중요한 지식을 잘 정리된 문단으로 전달한다. HotpotQA 데이터셋과 그 변형에서 한 폭넓은 실험은 KG²RAG 가 응답 품질과 검색 품질 모두에서 기존 RAG 기반 접근보다 낫다는 것을 보인다."
+
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "최근 대규모 언어 모델(LLM) Li et al. (2024); Ren et al. (2024); Touvron et al. (2023); Brown et al. (2020)은 폭넓은 실제 과제에서 눈에 띄는 성공을 거두었다. 질의응답 Sen et al. (2023), 글쓰기 보조 Calamo et al. (2023), 코드 생성 Cheng et al. (2024)을 비롯해 그 밖의 많은 과제 Kaddour et al. (2023); Wu et al. (2023)가 그렇다. 그러나 생성한 응답의 환각(hallucination) Xu et al. (2024b); Liu et al. (2024a)이 중대한 과제가 되었다. 환각은 흔히 응답이 오래된 정보를 담거나 도메인에 특화된 지식이 모자라서 생긴다. 검색 증강 생성(retrieval-augmented generation, RAG) Gao et al. (2023); Fan et al. (2024)은 환각을 줄이는 실현 가능한 해법으로 떠올랐다. RAG 는 주어진 문서에서 관련 지식을 검색하고, 그 지식을 LLM 의 프롬프트에 넣어 응답을 생성한다."
+      - fig: "Figure 1: LLM-only, Semantic RAG, Graph RAG 패러다임의 비교."
+        id: "S1.F1"
+      - "기존 RAG 연구 Lewis et al. (2020); Yu (2022); Purwar and Sundar (2023); Gao et al. (2023); Ziletti and D’Ambrosi (2024)는 Fig. 1 에 보인 것처럼 키워드 기반 또는 의미 기반 접근을 쓴다. 사용자 질의와 유사도가 가장 높은 문서나 청크를 검색하는 것이다. 그러나 **이렇게 검색한 청크는 서로 비슷하고 중복될 수 있다. 그래서 청크 사이의 내재적 관계를 제공하지 못하고**, LLM 의 추론 능력을 더 끌어내지도 못한다. 게다가 검색한 청크는 흔히 유사도 점수 순서대로 바로 이어 붙여서 프롬프트의 일부로 LLM 에 넣는다. **이런 관행은 정보를 서로 동떨어진 조각으로 만들 수 있다.** 그러면 LLM 이 포괄적이고 믿을 만한 응답을 생성하는 데 쓸모가 줄어든다."
+      - "지식 그래프(KG) Auer et al. (2007); Ji et al. (2022)는 실세계의 엔티티와 그 관계를 구조화해 추상화한 것이다. KG 가 구조화된 사실 지식을 통합해서 기존의 의미 기반 RAG 접근을 효과적으로 보완하리라고 기대할 수 있다. KG 안의 지식은 triplet (head entity, relation, tail entity)의 꼴로 표현되며, 겹치는 엔티티로 자연스럽게 이어진다. RAG 에서 KG 를 활용하는 단순화한 워크플로는 Fig. 1 에 있다. 여기서는 관련 triplet 을 검색해서, LLM 이 응답을 생성할 때 쓰는 컨텍스트를 보강한다. 그러면 **청크 사이의 사실 수준 관계를 제공하고, 의미 기반 접근이 놓칠 수 있는 중요한 사실을 드러낸다.**"
+      - "이런 통찰에 착안해 이 논문은 **KG²RAG 라는 새로운 Knowledge Graph-Guided Retrieval Augmented Generation 프레임워크를 제안한다.** 구체적으로는 먼저 주어진 문서를 오프라인으로 처리할 때 청킹과 KG-청크 연결(KG-chunk association)을 한다. 청크와 특정 KG 사이에 연결을 만들어서 청크 사이의 사실 수준 관계를 담는다. KG²RAG 는 이 청크와 KG 를 바탕으로 KG-enhanced chunk retrieval(KG 로 강화한 청크 검색)을 쓴다. 이 검색은 의미 기반 검색과 graph-guided expansion(그래프를 따라가는 확장)으로 이루어진다. 의미 기반 검색은 임베딩과 랭킹 기법 Nussbaum et al. (2024); Li and Li (2024)으로 씨앗 청크(seed chunk) 몇 개를 마련한다. 그다음 **이 씨앗 청크로, 연결된 KG 에서 관련 부분 그래프를 뽑아낸다. 이 부분 그래프에 그래프 순회 알고리즘을 적용하면, 겹치거나 관련된 엔티티와 triplet 을 담은 청크를 포함시킬 수 있다.** 이렇게 설계한 graph-guided expansion 은 검색한 청크의 다양성을 높이고 포괄적인 지식 네트워크를 준다."
+      - "그 뒤 KG²RAG 에 **KG-based context organization(KG 를 바탕으로 컨텍스트를 정리하는 일)이라는 후처리 단계**를 넣는다. KG-based context organization 은 한편으로 필터 구실을 한다. 부분 그래프에 담긴 가장 관련 있는 정보를 남겨서, 검색한 청크의 정보성(informativeness)을 높인다. 다른 한편으로는 arranger(청크를 배열하는 역할) 구실을 한다. **지식 그래프를 뼈대로 삼아 청크를 내적으로 일관된 문단으로 엮는다.** 의미가 일관되고 잘 정리된 이 청크들을 사용자 질의와 함께 LLM 에 넣어 응답을 생성한다."
+      - "널리 쓰이는 HotpotQA Yang et al. (2018) 데이터셋과, LLM 이 가진 사전 지식의 영향을 줄이려고 새로 구성한 그 변형에서 일련의 실험을 한다. distractor 설정과 fullwiki 설정을 쓰고, KG²RAG 를 여러 RAG 기반 접근과 비교한다. 실험 결과는 **KG²RAG 가 응답 품질과 검색 품질 모두에서 baseline 을 일관되게 앞선다**는 것을 보인다. 또한 ablation study 로 KG²RAG 의 각 모듈이 효과가 있음을 보인다. 구성한 데이터셋과 소스 코드는 https://github.com/nju-websoft/KG2RAG 에 공개해서, RAG 에서 KG 를 개발하고 응용하는 일을 더 촉진하고자 한다."
+      - fig: "Figure 2: 제안하는 KG²RAG 의 워크플로."
+        id: "S1.F2"
+      - attach: citations
+  - heading: "2 Methodology"
+    body:
+      - "Fig. 2 는 KG²RAG 워크플로의 개요를 보인다. 이어지는 소절에서는 KG²RAG 의 워크플로를 따라가며 더 자세히 설명한다. 문서 오프라인 처리(Sec. 2.1), KG-enhanced chunk retrieval(Sec. 2.2), KG-based context organization(Sec. 2.3)의 순서다."
+      - attach: figure
+      - fig: "Figure 3: triplet 추출에 쓰는 프롬프트."
+        id: "S2.F3"
+      - h: "2.1 Document Offline Processing"
+      - "기존 RAG 연구 Lewis et al. (2020); Gao et al. (2023); Fan et al. (2024)를 따라, 먼저 모든 문서를 n 개의 청크로 나눈다. 미리 정한 청크 크기 안에서 문장과 문단의 구조를 기준으로 나누며, 이것을 D = {c_1, …, c_n} 으로 적는다. 이 청크는 더 가공할 수 있다. 예를 들어 관련 컨텍스트를 더하거나 Jiang et al. (2023); Eibich et al. (2024), 메타 정보(예: 제목, 초록)를 추출하거나 Mombaerts et al. (2024), 청크에 대응하는 질문을 생성한다 Ma et al. (2023); Wang et al. (2024b). 청크를 보강하는 이 기법들은 이 논문이 제안하는 방법과 직교한다(orthogonal). 그러므로 자세한 내용은 원 논문을 참고하기 바란다. 아래에서도 가공한 청크를 계속 D = {c_1, …, c_n} 으로 적는다."
+      - "청크 사이의 풍부한 사실 수준 관계를 담으려고 **청크를 KG 와 연결한다.** 구현하는 접근은 다음과 같다. WebQSP Yih et al. (2016)와 CWQ Talmor and Berant (2018)처럼 KG 가 이미 있는 경우에는, 엔티티와 관계를 인식하고 연결하는 알고리즘 Zhao et al. (2023); Tian et al. (2024)으로 청크-KG 연결(chunk-KG association)을 할 수 있다. 또 다른 접근은 청크에서 여러 엔티티와 관계를 직접 추출해 부분 그래프를 만드는 것이다. 이 부분 그래프들을 합치면 완전한 그래프가 된다. 이 논문은 기존 KG 에 기대지 않으려고 **뒤의 접근을 택하고, 알맞은 프롬프트(Fig. 3 참고)를 LLM 에 주어 구현한다.**"
+      - "이 과정을 거치면 청크와 특정 KG 사이의 연결이 생긴다. 이 연결은 다음과 같이 적는다."
+      - eq: |-
+          G = {(h, r, t, c) | c ∈ D}    (1)
+      - "여기서 h, r, t 는 각각 head 엔티티, 관계, tail 엔티티를 나타내고, **c 는 그 triplet 이 나온 청크를 나타낸다.** 참고로 청크-KG 연결 과정은 질의와 무관하다. 따라서 **이 과정은 오프라인으로 할 수 있고, 모든 문서에 한 번만 구축하면 되며, 새 문서가 오면 증분 갱신할 수 있다.** 문서 오프라인 처리는 vanilla RAG 가 하는 일과 일치한다. 그래서 KG²RAG 는 기존 지식 베이스와 KG 에 새 문서를 더하거나 문서를 빼는 일을 자연스럽고 효율적으로 지원한다."
+      - h: "2.2 KG-enhanced Chunk Retrieval"
+      - "청크 D 와 연결된 KG G 가 주어지면, KG²RAG 는 **의미 기반 검색과 graph-guided expansion 의 두 단계로 이루어진 검색 과정**을 제안한다."
+      - h: "Semantic-based Retrieval"
+      - "의미 기반 검색 과정에서는 사용자 질의 q 와 모든 청크 사이의 의미 유사도를 다음과 같이 잰다."
+      - eq: |-
+          S = {s(q, c) | c ∈ D}    (2)
+      - "여기서 유사도 함수 s(·) 는 임베딩 모델 Nussbaum et al. (2024); Li and Li (2024)로 질의와 청크를 고차원 표현으로 바꾼 다음, 둘의 코사인 유사도를 계산한다."
+      - "질의와 유사도가 가장 높은 top-k 청크를 검색한 청크로 고르고 D_q 로 적는다. RAG 에서는 이 검색한 청크를 컨텍스트로 프롬프트에 넣어 LLM 에 줄 수 있다. Sec. 1 에서 논의했듯이, 의미 기반 검색에만 기대면 서로 동떨어진 청크만 얻을 수 있다. 그러면 핵심 사실 지식과 청크 사이의 내재적 연결을 놓친다. 이 문제를 풀려고 **검색한 청크 D_q 를 씨앗 청크로 삼고, graph-guided expansion 과정을 제안한다.**"
+      - h: "Graph-guided Expansion"
+      - "사람은 대화하고 생각할 때 한 사건을 다른 사건과 자주 잇는다. 그 사건들이 인물이나 장소 같은 엔티티를 공유하기 때문이다. 예를 들어 Capitol Hill, Washington, D.C. 는 우리가 Barack Obama, Donald Trump, Joe Biden 에게 갖는 인상을 서로 이어 준다. 세 사람 모두 각각 2013년, 2017년, 2021년에 그곳에서 대통령 취임 연설을 했기 때문이다. 이런 통찰에 착안해 KG²RAG 는 **청크들이 담은 엔티티 가운데 겹치거나 서로 이어진 엔티티를 고리로 삼아 한 청크를 다른 청크와 잇는다. 이렇게 검색한 청크를 확장한다.**"
+      - "구체적으로는 검색한 청크 D_q ⊆ D 와 KG G = {(h, r, t, c) | c ∈ D} 가 주어지면, 먼저 D_q 의 관련 부분 그래프를 다음과 같이 얻는다."
+      - eq: |-
+          G_q^0 = {(h, r, t, c) | c ∈ D_q} ⊆ G    (3)
+      - "그다음 **G_q 의 m-hop 이웃을 순회해 확장한 부분 그래프 G_q^m 을 얻는다.** 식으로는 다음과 같다."
+      - eq: |-
+          G_q^m = traverse(G, G_q^0, m)    (4)
+      - "여기서 traverse(·) 는 너비 우선 탐색(BFS) 알고리즘으로 구현할 수 있다. 이 함수는 G_q^0 의 모든 엔티티, 그 엔티티의 m-hop 이웃 엔티티, 이 엔티티들을 잇는 모든 엣지를 모아 확장한 부분 그래프를 만든다."
+      - "확장한 부분 그래프 G_q^m 이 주어지면, **이 그래프와 연결된 모든 청크(곧 이 그래프의 triplet 에 대응하는 사실을 담은 청크)를 다음과 같이 읽어 낼 수 있다.**"
+      - eq: |-
+          D_q^m = {c | (h, r, t, c) ∈ G_m^q} ⊆ D    (5)
+      - "여기서 D_q^m 을 확장한 청크(expanded chunks)라고 부른다."
+      - h: "Discussions"
+      - "의미 기반 접근과 컨텍스트 기반 접근 몇 가지로도 청크를 확장할 수 있다. 예를 들어 앞서 말한 유사도 기반 검색 과정에서 k 값을 키울 수 있다. 또는 컨텍스트 윈도우 확장 Jiang et al. (2023)을 적용할 수 있다(곧 청크 하나를 검색하면 컨텍스트 윈도우 안의 청크도 함께 불러온다). 이 접근들과 달리 **graph-guided expansion 은 같거나 관련된 엔티티나 triplet 을 담은 청크를 모은다. 확장한 청크가 질의와 의미 유사도가 높아야 한다거나 검색한 청크의 주변에 있어야 한다는 조건이 없다.** 이렇게 설계한 graph-guided expansion 은 검색한 청크와 확장한 청크가 중복되거나 지나치게 비슷해지는 것을 막는다. 그 결과 다양성이 커지고 더 포괄적인 지식 네트워크가 만들어진다. Sec. 3.3 에서 graph-guided expansion 의 효과를 뒷받침하는 실험 근거를 제시한다."
+      - h: "2.3 KG-based Context Organization"
+      - "KG-enhanced chunk retrieval 다음에, KG²RAG 는 LLM 이 응답을 생성하기 전에 후처리 단계를 둔다. 이 단계를 둔 까닭은 다음 두 가지다."
+      - "첫째, graph-guided expansion 으로 확장한 청크의 수는 확장한 부분 그래프에 담긴 triplet 에 달려 있다. **이 수가 너무 커질 수 있어서, 컨텍스트 길이를 넘거나 도움이 되는 정보를 가리는 잡음을 끌어들일 수 있다.** 둘째, 사람의 읽기 습관과 선행 연구 Li (2023); Liu et al. (2024b)에 비추어 보면, 의미가 일관되고 잘 정리된 자료를 컨텍스트로 줄 때 LLM 의 이해와 생성 성능에 좋은 영향을 준다. 그래서 KG²RAG 에 KG-based context organization 모듈을 제안한다. **이 모듈은 필터이자 arranger 로서 이 요구를 충족한다.**"
+      - h: "Serving as a Filter"
+      - "구체적으로는 먼저 Eq. (2) 에 따라 확장한 청크와 사용자 질의 사이의 의미 유사도를 계산한다. 이 유사도를 바탕으로 **확장한 부분 그래프 G_q^m 을 다음과 같이 가중치 무방향 그래프로 바꿀 수 있다.**"
+      - eq: |-
+          U_q^m = {(h ↔ t, rel: r, src: c, weight: s(q, c)) | (h, r, t, c) ∈ G_q^m}    (6)
+      - "여기서 h ↔ t 는 무방향 엣지를 나타내며, 대응하는 관계와 출처 청크가 메타 정보로 붙는다. 계산 자원을 아끼려고 Sec. 2.2 에서 계산한 의미 유사도를 다시 쓴다."
+      - "지식은 서로 뭉치는 성질이 있어서, U_q^m 은 자연스럽게 p 개의 연결 요소(connected component)로 나뉜다. 이것을 B_i (1 ≤ i ≤ p) 로 적으며, 연결 요소 B_i 안의 노드는 KG 의 엔티티를 나타낸다. 이때 지식이 중복되면 한 쌍의 노드를 여러 엣지가 이을 수 있다. 그래서 **연결 요소마다 최대 신장 트리(maximum spanning tree, MST)를 생성해 걸러 낸다.** 식으로는 다음과 같다."
+      - eq: |-
+          T_i = MST(B_i)    (7)
+      - "이렇게 걸러 내면 **엔티티 사이의 가장 관련 있는 연결 정보만 남기고 중복된 엣지를 없앤다.** 그래서 검색한 청크의 정보성이 높아진다."
+      - h: "Serving as an Arranger"
+      - "KG-based context organization 모듈의 목표는, KG 를 뼈대로 삼아 검색한 청크를 내적으로 연관되고 그 자체로 일관된 문단으로 엮는 것이다."
+      - "이렇게 하려고 생성한 MST T_i 마다 두 가지 표현을 만든다. 텍스트 표현과 triplet 표현이다. **텍스트 표현은 가중치가 가장 높은 엣지를 루트로 고르고, 깊이 우선 탐색(DFS) 알고리즘으로 엣지에 연결된 모든 청크를 이어 붙여 일관된 문단 하나로 만든다.** triplet 표현은 MST 안의 모든 엣지를 <h, r, t> 꼴로 이어 붙인다."
+      - "MST 와 사용자 질의 사이의 관련성 점수는 triplet 표현을 바탕으로 cross-encoder reranking 함수 Xiao et al. (2023)로 계산한다."
+      - eq: |-
+          R(q, T_i) = C(q, conc(T_i))    (8)
+      - "여기서 C(·) 는 cross-encoder reranking 함수이고, conc(·) 는 triplet 표현을 얻는 데 쓴다. 텍스트 표현 대신 triplet 표현을 쓰는 까닭은, triplet 이 대응하는 청크의 핵심 정보를 간결하고 구조화된 꼴로 정제해 주기 때문이다. 그래서 관련성 매칭이 핵심 정보에 집중할 수 있다."
+      - "관련성 점수를 계산한 뒤에는 MST {T_i | 1 ≤ i ≤ p} 를 사용자 질의 q 와의 관련성 {R(q, T_i)} 이 높은 순서로 정렬한다. 그다음 **청크 수의 top-k 제한에 이를 때까지 MST 의 텍스트 표현을 차례로 넣는다.** 마지막으로 이렇게 고른 청크를 사용자 질의와 함께 LLM 에 넣어 응답을 생성한다."
+      - table:
+          caption: "Table 1: KG²RAG 와 baseline 의 응답 품질 비교."
+          head:
+            [
+              "Methods",
+              "Hotpot-Dist · F1",
+              "Hotpot-Dist · Precision",
+              "Hotpot-Dist · Recall",
+              "Hotpot-Full · F1",
+              "Hotpot-Full · Precision",
+              "Hotpot-Full · Recall",
+              "Shuffle-Hotpot-Dist · F1",
+              "Shuffle-Hotpot-Dist · Precision",
+              "Shuffle-Hotpot-Dist · Recall",
+              "Shuffle-Hotpot-Full · F1",
+              "Shuffle-Hotpot-Full · Precision",
+              "Shuffle-Hotpot-Full · Recall",
+            ]
+          rows:
+            - [
+                "LLM-only",
+                "0.237",
+                "0.259",
+                "0.234",
+                "0.237",
+                "0.259",
+                "0.234",
+                "0.158",
+                "0.175",
+                "0.158",
+                "0.158",
+                "0.175",
+                "0.158",
+              ]
+            - [
+                "Semantic RAG",
+                "0.617",
+                "0.646",
+                "0.643",
+                "0.528",
+                "0.558",
+                "0.535",
+                "0.508",
+                "0.533",
+                "0.524",
+                "0.422",
+                "0.449",
+                "0.433",
+              ]
+            - [
+                "+ Rerank",
+                "0.652",
+                "0.685",
+                "0.665",
+                "0.587",
+                "0.613",
+                "0.603",
+                "0.532",
+                "0.560",
+                "0.546",
+                "0.447",
+                "0.476",
+                "0.456",
+              ]
+            - [
+                "Hybrid RAG",
+                "0.653",
+                "0.676",
+                "0.655",
+                "0.551",
+                "0.582",
+                "0.558",
+                "0.520",
+                "0.548",
+                "0.534",
+                "0.443",
+                "0.473",
+                "0.446",
+              ]
+            - [
+                "LightRAG",
+                "0.293",
+                "0.288",
+                "0.480",
+                "0.261",
+                "0.259",
+                "0.364",
+                "0.285",
+                "0.284",
+                "0.404",
+                "0.202",
+                "0.199",
+                "0.293",
+              ]
+            - [
+                "GraphRAG",
+                "0.400",
+                "0.408",
+                "0.491",
+                "0.169",
+                "0.157",
+                "0.429",
+                "0.351",
+                "0.365",
+                "0.401",
+                "0.163",
+                "0.155",
+                "0.362",
+              ]
+            - [
+                "KG²RAG",
+                "**0.663**",
+                "**0.690**",
+                "**0.683**",
+                "**0.631**",
+                "**0.665**",
+                "**0.643**",
+                "**0.545**",
+                "**0.572**",
+                "**0.566**",
+                "**0.507**",
+                "**0.539**",
+                "**0.512**",
+              ]
+      - table:
+          caption: "Table 2: KG²RAG 와 baseline 의 검색 품질 비교."
+          head:
+            [
+              "Methods",
+              "Hotpot-Dist · F1",
+              "Hotpot-Dist · Precision",
+              "Hotpot-Dist · Recall",
+              "Hotpot-Full · F1",
+              "Hotpot-Full · Precision",
+              "Hotpot-Full · Recall",
+              "Shuffle-Hotpot-Dist · F1",
+              "Shuffle-Hotpot-Dist · Precision",
+              "Shuffle-Hotpot-Dist · Recall",
+              "Shuffle-Hotpot-Full · F1",
+              "Shuffle-Hotpot-Full · Precision",
+              "Shuffle-Hotpot-Full · Recall",
+            ]
+          rows:
+            - [
+                "Semantic RAG",
+                "0.343",
+                "0.206",
+                "0.894",
+                "0.300",
+                "0.178",
+                "0.790",
+                "0.321",
+                "0.201",
+                "0.837",
+                "0.268",
+                "0.167",
+                "0.708",
+              ]
+            - [
+                "+ Rerank",
+                "0.357",
+                "0.224",
+                "**0.932**",
+                "0.306",
+                "0.197",
+                "0.833",
+                "0339",
+                "0.213",
+                "**0.886**",
+                "0.286",
+                "0.179",
+                "0.754",
+              ]
+            - [
+                "Hybrid RAG",
+                "0.354",
+                "0.222",
+                "0.921",
+                "0.302",
+                "0.189",
+                "0.795",
+                "0.334",
+                "0.210",
+                "0.837",
+                "0.279",
+                "0.174",
+                "0.739",
+              ]
+            - [
+                "LightRAG",
+                "0.234",
+                "0.150",
+                "0.638",
+                "0.132",
+                "0.083",
+                "0.340",
+                "0.227",
+                "0.148",
+                "0.535",
+                "0.116",
+                "0.073",
+                "0.295",
+              ]
+            - [
+                "GraphRAG",
+                "0.255",
+                "0.167",
+                "0.594",
+                "0.180",
+                "0.113",
+                "0.470",
+                "0.210",
+                "0.138",
+                "0.482",
+                "0.199",
+                "0.126",
+                "0.510",
+              ]
+            - [
+                "KG²RAG",
+                "**0.436**",
+                "**0.301**",
+                "0.908",
+                "**0.310**",
+                "**0.203**",
+                "**0.838**",
+                "**0.405**",
+                "**0.279**",
+                "0.840",
+                "**0.305**",
+                "**0.193**",
+                "**0.790**",
+              ]
+  - heading: "3 Experiments"
+    body:
+      - h: "3.1 Experiment Setup"
+      - fig: "Figure 4: triplet 추출의 통계."
+        id: "S3.F4"
+      - h: "Datasets"
+      - "벤치마크 데이터셋 HotpotQA Yang et al. (2018)에서 실험한다. 이 데이터셋에서는 질의마다 응답 생성을 돕는 자료 여러 개(예: Wikipedia 의 관련 내용)가 딸려 있다. HotpotQA 데이터셋에는 HotpotQA-Dist 와 HotpotQA-Full 이라는 두 설정이 있다. distractor 설정에서는 보조 자료로 문서가 모두 열 개 주어진다. 여기에는 쓸모 있는 지식이 전부 들어 있고 관련 없는 내용도 일부 섞여 있다. fullwiki 설정에서는 Wikipedia 에서 뽑은 문서 66,581개 전체에서 쓸모 있는 지식을 찾아내야 한다."
+      - "KG-청크 연결을 위해, 직접 쓴 프롬프트를 Llama-3 Dubey et al. (2024)에 주어 HotpotQA 의 문서 66,581개에서 엔티티와 관계를 추출한다. 그 결과 엔티티 98,226개와 관계 19,813개로 이루어진 triplet 이 모두 211,356개 나왔다. 구축한 KG 의 triplet 은 저마다 출처 청크에 연결된다. 청크와 문서마다 추출된 triplet 의 수를 기록하고, 그에 따른 청크와 문서의 분포를 Fig. 4 에 그렸다. 분포는 long-tail 현상을 보인다."
+      - "나아가 생성 과정에서 사전 지식에 기대는 정도를 줄이고(곧 LLM 의 학습 말뭉치에 Wikipedia 내용이 들어 있을 수 있다) RAG 의 효과를 더 잘 보이려고 **HotpotQA 의 변형을 구성한다. 구체적으로는 엔티티마다 같은 범주의 다른 엔티티로 무작위로 바꾸고, 그에 맞춰 질의, triplet, 문서를 고친다.** 예를 들어 엔티티 Family Guy 를 Rick and Morty 로 바꿀 수 있다. 그러면 질의, triplet, 문서에 들어 있는 Family Guy 가 전부 Rick and Morty 로 바뀐다. 따라서 LLM 은 질의에 바르게 답하려면 학습 데이터에서 얻은 Family Guy 의 사전 지식에 기대지 못하고, 문서에서 관련 내용을 찾아 추출해야 한다. 이때 원래의 tail 엔티티도 English 에서 French 로 바뀔 수 있으므로, (Rick and Morty, language, French) 같은 새 triplet 이 많이 생길 수 있다. 이렇게 만든 변형 데이터셋을 각각 Shuffle-HotpotQA-Dist 와 Shuffle-HotpotQA-Full 로 적는다."
+      - h: "Evaluation Metrics"
+      - "KG²RAG 를 기존 RAG 기반 방법과 응답 품질, 검색 품질의 두 면에서 비교한다. 둘 다 검색한 청크와 컨텍스트 정리의 영향을 받을 수 있다. 검색 품질은 HotpotQA 가 제공하는 평가 스크립트로, 검색한 청크와 참조 사실(referenced facts) 사이의 F1 점수, 정밀도(precision), 재현율(recall)을 잰다. 응답 품질은 생성한 응답을 정답(ground truth)과 비교하며, F1 점수, 정밀도, 재현율을 지표로 쓴다."
+      - h: "Baselines"
+      - "실험에서는 KG²RAG 를 다음 baseline 방법과 비교한다."
+      - list:
+          - "LLM-only. 추가 검색 메커니즘 없이, LLM 에게 사용자 질의의 응답을 바로 생성하게 한다."
+          - "Semantic RAG Jiang et al. (2023). 의미 기반 접근으로 관련 청크를 검색한다. 이 청크를 프롬프트에 이어 붙여 LLM 에 넣고 응답을 생성한다. 자세한 내용은 Sec. 2.2 를 본다."
+          - "Hybrid RAG Gao et al. (2021). 청크 검색에 의미 기반 검색 방법과 키워드 기반 검색 방법(예: BM25 Askari et al. (2023))을 결합한다. 검색한 청크는 그 뒤 cross-encoder reranker 로 합친다."
+          - "GraphRAG Edge et al. (2024). LLM 으로 그래프 기반 색인을 구축한다. GraphRAG 는 원본 문서에서 지식 그래프를 뽑아내고, 클러스터로 묶은 엔티티마다 커뮤니티 요약을 미리 생성한다. 질의가 주어지면 관련 커뮤니티 요약 하나하나로 부분 응답을 생성하고, 이것들을 모아 최종 답을 만든다."
+          - "LightRAG Guo et al. (2024). GraphRAG 의 경량판 구실을 한다. LightRAG 는 원본 문서에서 엔티티와 관계를 추출하고, 검색에 쓸 짧은 설명을 엔티티마다 생성한다. 검색한 정보를 질의와 합쳐 LLM 에 넣고 답을 생성한다."
+      - "KG²RAG 와 모든 baseline 방법에서 KG 구축과 응답 생성의 LLM 으로 LLaMA3-8B Dubey et al. (2024)를, 임베딩 모델로 mxbai-embed-large Li and Li (2024)를 쓴다. Hybrid RAG 와 KG²RAG 의 cross-encoder reranker 로는 둘 다 bge-reranker-large Xiao et al. (2023)를 쓴다. 따로 밝히지 않으면 k 값은 10으로 둔다."
+      - table:
+          caption: "Table 3: distractor 설정의 HotpotQA 에서 한 ablation study 의 실험 결과."
+          head:
+            [
+              "",
+              "Response Quality · F1",
+              "Response Quality · Precision",
+              "Response Quality · Recall",
+              "Retrieval Quality · F1",
+              "Retrieval Quality · Precision",
+              "Retrieval Quality · Recall",
+              "Retrieval Quality · # Avg.",
+            ]
+          rows:
+            - [
+                "KG²RAG",
+                "0.663",
+                "0.690",
+                "0.683",
+                "0.436",
+                "0.301",
+                "0.908",
+                "8.11",
+              ]
+            - [
+                "w/o organization",
+                "0.660",
+                "0.678",
+                "0.679",
+                "0.259",
+                "0.153",
+                "0.963",
+                "16.76",
+              ]
+            - [
+                "w/o expansion",
+                "0.626",
+                "0.653",
+                "0.645",
+                "0.473",
+                "0.341",
+                "0.842",
+                "4.41",
+              ]
+      - table:
+          caption: "Table 4: distractor 설정의 Shuffle-HotpotQA 에서 한 ablation study 의 실험 결과."
+          head:
+            [
+              "",
+              "Response Quality · F1",
+              "Response Quality · Precision",
+              "Response Quality · Recall",
+              "Retrieval Quality · F1",
+              "Retrieval Quality · Precision",
+              "Retrieval Quality · Recall",
+              "Retrieval Quality · # Avg.",
+            ]
+          rows:
+            - [
+                "KG²RAG",
+                "0.545",
+                "0.572",
+                "0.566",
+                "0.405",
+                "0.279",
+                "0.840",
+                "8.09",
+              ]
+            - [
+                "w/o organization",
+                "0.538",
+                "0.563",
+                "0.560",
+                "0.182",
+                "0.102",
+                "0.962",
+                "24.56",
+              ]
+            - [
+                "w/o expansion",
+                "0.474",
+                "0.503",
+                "0.485",
+                "0.511",
+                "0.458",
+                "0.656",
+                "3.82",
+              ]
+      - fig: "Figure 5: distractor 설정의 HotpotQA 에서 top-k 를 바꿔 가며 얻은 실험 결과."
+        id: "S3.F5"
+      - table:
+          caption: "Table 5: distractor 설정의 HotpotQA 에서 m 을 바꿔 가며 얻은 실험 결과."
+          head:
+            [
+              "",
+              "Response Quality · F1",
+              "Response Quality · Precision",
+              "Response Quality · Recall",
+              "Retrieval Quality · F1",
+              "Retrieval Quality · Precision",
+              "Retrieval Quality · Recall",
+              "Retrieval Quality · # Avg.",
+            ]
+          rows:
+            - [
+                "m = 1",
+                "0.663",
+                "0.690",
+                "0.683",
+                "0.436",
+                "0.301",
+                "0.908",
+                "8.11",
+              ]
+            - [
+                "m = 2",
+                "0.656",
+                "0.681",
+                "0.674",
+                "0.420",
+                "0.291",
+                "0.917",
+                "8.53",
+              ]
+            - [
+                "m = 3",
+                "0.658",
+                "0.678",
+                "0.675",
+                "0.421",
+                "0.284",
+                "0.924",
+                "8.19",
+              ]
+      - table:
+          caption: "Table 6: distractor 설정의 HotpotQA 에서 triplet 을 뺐을 때의 실험 결과."
+          head:
+            [
+              "",
+              "Response Quality · F1",
+              "Response Quality · Precision",
+              "Response Quality · Recall",
+              "Retrieval Quality · F1",
+              "Retrieval Quality · Precision",
+              "Retrieval Quality · Recall",
+            ]
+          rows:
+            - [
+                "Hybrid RAG",
+                "0.653",
+                "0.676",
+                "0.655",
+                "0.354",
+                "0.222",
+                "0.921",
+              ]
+            - ["KG²RAG", "0.663", "0.690", "0.683", "0.436", "0.301", "0.908"]
+            - ["−5%", "0.662", "0.681", "0.676", "0.434", "0.306", "0.898"]
+            - ["−10%", "0.654", "0.688", "0.682", "0.432", "0.305", "0.890"]
+      - h: "3.2 Comparisons and Analyses"
+      - h: "Response Quality"
+      - "Table 1 은 KG²RAG 와 baseline 의 응답 품질을 비교한다. 표를 보면 RAG 를 쓰는 방법은 모두 LLM-only 접근보다 크게 나아진다. F1 점수가 원래의 HotpotQA 에서는 29.1% 넘게, Shuffle-HotpotQA 에서는 26.4% 넘게 오른다. 이 RAG 기반 방법들 가운데 **KG²RAG 가 일관되게 가장 좋은 성능을 내며, fullwiki 설정과 Shuffle-HotpotQA 데이터셋에서 특히 그렇다.**"
+      - "fullwiki 설정에서는 큰 후보 문서 풀(distractor 설정보다 수천 배 많다)이 LLM 에 주어진다. 그래서 질 높은 검색 결과와 효과적인 컨텍스트 정리가 필요하다. 이 어려운 설정에서 **제안한 방법 KG²RAG 는 baseline 보다 적어도 8% 나아진다.** 이것은 KG²RAG 가 KG 를 따라가는 접근으로 청크 검색을 강화하며, 그 접근이 의미 기반 방법과 키워드 기반 방법을 넘어선다는 것을 보인다. 또한 LLM 이 사전 지식보다 RAG 에 더 기대야 하는 Shuffle-HotpotQA 데이터셋에서, 제안한 방법은 **distractor 설정과 fullwiki 설정에서 각각 적어도 2.5% 와 6.4% 나아진다.**"
+      - h: "Retrieval Quality"
+      - "실험 결과는 Table 2 에 있다. 결과는 **KG²RAG 가 검색 정밀도와 재현율 사이에서 좋은 균형을 잡는다**는 것을 보이며, KG-guided expansion 과 컨텍스트 정리의 효과를 드러낸다. 관련 없는 청크가 제한된 distractor 설정에서, 제안한 방법은 재현율이 비슷하고 **정밀도는 훨씬 좋다(HotpotQA 와 Shuffle-HotpotQA 에서 각각 7.9% 와 6.9% 넘게 앞선다).** 관련 청크를 찾기가 더 어려운 fullwiki 설정에서, 제안한 방법은 다른 RAG 기반 방법보다 정밀도와 재현율 모두 일관되게 나아진다. 이 결과는 KG²RAG 가 KG 의 도움으로 질 높은 검색 결과를 낸다는 것을 다시 확인해 준다."
+      - h: "3.3 Further Discussions"
+      - h: "Ablation Study"
+      - "ablation study 로 KG²RAG 의 각 모듈, 곧 KG-guided expansion 과 KG-based context organization 의 기여를 보인다. distractor 설정의 HotpotQA 와 Shuffle-HotpotQA 데이터셋에서 얻은 실험 결과는 Table 3 과 Table 4 에 있다. 표에는 검색한 청크의 평균 개수도 함께 적었다."
+      - "이 결과를 보면, KG-based context organization 없이 KG-guided expansion 만 쓸 때(표의 “w/o organization”) **KG²RAG 는 답의 품질은 비슷하고 검색 품질은 크게 떨어진다.** KG-based context organization 모듈이 없으면 검색한 청크의 수가 눈에 띄게 많아질 수 있기 때문이다. 그 안에는 성능에 보탬이 되지 않으면서 토큰만 더 쓰는 관련 없는 청크가 들어 있을 수 있다. 이 결과는 KG-based context organization 모듈의 기여를 확인해 준다. 이 모듈은 검색한 청크를 효과적으로 고르고 정리해서 관련 정보를 지킨다."
+      - "KG-based context organization 모듈만 쓸 때(표의 “w/o expansion”) KG²RAG 는 훨씬 적은 수의 청크로 높은 검색 정밀도와 F1 점수를 낸다. 그러나 **더 나은 응답을 내지는 못한다. 의미 기반 접근만으로는 필요한 청크 일부를 검색하지 못할 수 있기 때문이다.** 이 결과는 KG-guided expansion 모듈이 중요하다는 것을 확인해 준다. 이 모듈은 KG 를 활용해 청크 사이의 사실 수준 관계를 담고, 의미 기반 접근이 놓칠 수 있는 핵심 정보를 검색한다."
+      - h: "Performance w.r.t. Varying k"
+      - "distractor 설정의 HotpotQA 에서 top-k 값을 바꿔 가며 실험한다. 실험 결과는 Fig. 5 에 있다. 그림을 보면 KG²RAG 는 k 가 달라져도 baseline 보다 나은 성능을 유지한다. k 를 알맞은 값(예: 5 나 10)으로 두면 KG²RAG 는 질 높은 청크를 효율적으로 검색한다. 그래서 질 높은 응답을 생성하는 데 쓸, 일관되고 맥락이 맞는 컨텍스트를 준다."
+      - "그러나 k 를 너무 큰 값(예: 15)으로 두면 검색 재현율은 크게 오르지만 생성한 응답의 품질은 그만큼 오르지 않는다. 청크 수를 늘리기만 해서는 검색 재현율과 응답 품질이 늘 좋아지지는 않는다는 뜻이다. **KG²RAG 는 baseline 과 견주어 하이퍼파라미터 k 에 가장 덜 민감하며**, 그래서 RAG 과정이 강건해진다."
+      - h: "Performance w.r.t. Varying m"
+      - "KG²RAG 에서 m 은 그래프 확장의 하이퍼파라미터이며, 검색 정밀도와 재현율 사이의 trade-off 를 조절한다. 앞의 실험에서는 m-hop 값을 1로 두었다. m 의 영향을 더 살펴보려고 HotpotQA 데이터셋에서 m 을 바꿔 가며 실험한다. 결과는 Table 5 에 있다. 이 결과는 **실험에 m = 1 이 알맞고, KG²RAG 가 하이퍼파라미터 m 에 덜 민감하다**는 것을 보인다."
+      - h: "Robustness Analysis"
+      - "품질이 제한된 KG 에서도 KG²RAG 가 강건한지 더 확인하려고, 구축한 KG 에서 triplet 의 5% 나 10% 를 무작위로 빼고 그 실험 결과를 Table 6 에 보인다. 결과는 **KG 의 품질이 제한되어도 KG²RAG 가 강건한 성능을 유지하고 baseline 을 앞선다**는 것을 보인다."
+  - heading: "4 Related Work"
+    body:
+      - h: "Retrieval-augmented Generation"
+      - "해당 지식이 모자라거나 오래된 지식을 담아서 생기는 환각 Xu et al. (2024b); Liu et al. (2024a) 문제를 다루려고, 검색 증강 생성(RAG) Gao et al. (2023); Fan et al. (2024)이 제안되었다. RAG 는 후보 문서 풀에서 관련 청크를 검색해 LLM 의 생성을 돕는다."
+      - "전형적인 RAG 시스템 Lewis et al. (2020)에서는 먼저 문서를 길이와 구조에 따라 청크로 나눈다. 그다음 임베딩 모델 Nussbaum et al. (2024); Li and Li (2024)로 인코딩하고, 효율적으로 검색하도록 색인한다. sliding window 의 발상 Jiao (2006)에서 착안한 sentence window retrieval Jiang et al. (2023); Eibich et al. (2024)은 검색한 청크 주변의 이웃 청크를 가져온다. 그리고 이것들을 더 큰 청크 하나로 이어 붙여 컨텍스트를 풍부하게 한다. 그러나 **sentence window retrieval 은 같은 문서 안에서 텍스트 청크가 물리적으로 가까운지만 고려한다.** 기존 연구와 달리 **KG²RAG 는 여러 문서에 걸쳐 있을 수 있는 청크 사이의 사실 연관을 바탕으로 검색을 확장한다.**"
+      - "reranking Ampazis (2024); Glass et al. (2022)은 정보 검색 Grems (1962); Kuo et al. (2024)의 핵심 기법이다. RAG 시스템에서는 검색한 청크를 질의와 함께 딥러닝 기반 cross-encoder Xiao et al. (2023)에 넣으면 의미 관련성을 더 정밀하게 잴 수 있다. 그래서 검색 품질과 생성 품질이 모두 높아진다. KG²RAG 는 KG 를 뼈대로 삼아 검색한 청크를 문단으로 정리하므로, 질의와의 관련성을 문단 수준에서 세밀하게 잴 수 있다."
+      - h: "LLMs with Knowledge Graph"
+      - "LLM Li et al. (2024); Ren et al. (2024)은 현대 인공지능(AI)의 가장 대표적인 성취 가운데 하나다. KG Ji et al. (2022)는 그래프 구조의 관계형 데이터베이스로서 AI 응용의 핵심 데이터 인프라 구실을 한다. 연구에 따르면 LLM 은 지식 그래프 완성(knowledge graph completion) Liu et al. (2024c)이나 지식 그래프 질의응답 Sen et al. (2023) 같은 KG 관련 과제를 다룰 잠재력이 있다."
+      - "최근 연구 커뮤니티는 KG 로 LLM 의 생성 능력을 높이는 방법을 탐구하기 시작했다 Wang et al. (2024a); Edge et al. (2024); Xu et al. (2024a). 예를 들어 KGP Wang et al. (2024a)는 페이지 노드와 단락(passage) 노드로 이루어진 문서 KG 를 구축하고, 단락 노드를 TF-IDF 로 잇는다. 이 문서 KG 는 검색 확장에 쓴다. **KGP 가 구축한 문서 KG 는 문장 수준의 텍스트 유사도에 바탕을 두므로, 본질적으로는 컨텍스트 윈도우를 단순히 넓히는 것과 비슷하게 작동한다.** GraphRAG Edge et al. (2024)는 query-focused summarization(질의에 초점을 맞춘 요약) 과제를 겨냥한다. GraphRAG 는 LLM 으로 문서 저장소에서 KG 를 자동으로 추출한다. 그리고 질의를 받기 전에 KG 를 여러 수준으로 나누고 연결된 노드를 계층적으로 탐지해서 데이터셋의 의미 구조를 분석한다. 이전 연구와 달리 **KG²RAG 는 KG 의 사실 수준 구조와 사실 지식으로 RAG 를 강화하는 것을 목표로 한다.**"
+  - heading: "5 Conclusion"
+    body:
+      - "이 논문은 **KG 를 통합해 RAG 의 성능을 높이도록 설계한 새로운 프레임워크 KG²RAG 를 제안한다.** 청크와 특정 KG 사이에 연결을 도입하며, 이 연결이 청크 사이의 사실 수준 관계를 제공한다. 그래서 KG²RAG 는 의미 기반 검색 접근으로 검색한 씨앗 청크를 바탕으로 KG-guided chunk expansion 과 KG-based context organization 을 한다. 이 과정을 거치면 검색한 청크는 다양해지고, 내적으로 연관되며, 그 자체로 일관된다. 그렇게 잘 정리된 문단이 되어, LLM 에 넣으면 질 높은 응답을 생성할 수 있다. KG²RAG 를 기존 RAG 기반 접근과 비교해, **응답 품질과 검색 품질 모두에서 성능이 더 뛰어남을 보인다.** 또한 ablation study 로 KG-guided chunk expansion 과 KG-based context organization 의 기여를 다시 확인한다. 두 모듈은 함께 작용해 KG²RAG 의 효과를 높인다."
+  - heading: "Limitations"
+    body:
+      - "검색 증강 생성(RAG)은 여러 관점에서 다듬을 수 있는 체계적인 엔지니어링 프레임워크다. 질의 재작성(query rewriting) Xiao et al. (2023), 검색 최적화 Eibich et al. (2024), 멀티턴 대화 Yao et al. (2023) 등이 그 관점이다 Gao et al. (2023). **KG²RAG 는 검색 최적화 부분에만 집중한다.** KG-guided retrieval expansion 과 KG-based context organization 으로 KG 의 구조화된 사실 지식을 써서 RAG 를 강화하는 것이 목표이며, **다른 모듈은 최적화하지 않는다.** 다만 제안한 KG²RAG 는 앞에서 말한 모듈들과 직교하며 함께 쓸 수 있다. 앞으로 KG²RAG 를 다른 접근과 쉽게 통합할 수 있는 plug-and-play 도구로 발전시켜, 연구 커뮤니티에 더 도움이 되고자 한다."
+
+citations:
+  - ref: "Li et al., 2024"
+    title: "Fundamental capabilities of large language models and their applications in domain scenarios: a survey"
+    as: "LLM 을 소개하며 든 서베이"
+    group: "LLM"
+  - ref: "Ren et al., 2024"
+    title: "A survey of large language models for graphs"
+    as: "LLM 을 소개하며 든 서베이(그래프용 LLM)"
+    group: "LLM"
+  - ref: "Touvron et al., 2023"
+    title: "Llama: Open and efficient foundation language models"
+    as: "LLM 의 예로 든 모델 Llama"
+    group: "LLM"
+  - ref: "Brown et al., 2020"
+    title: "Language models are few-shot learners"
+    as: "LLM 의 예로 든 연구"
+    group: "LLM"
+  - ref: "Sen et al., 2023"
+    title: "Knowledge graph-augmented language models for complex question answering"
+    as: "LLM 이 성공한 과제의 예 — 질의응답"
+    group: "LLM 응용"
+  - ref: "Calamo et al., 2023"
+    title: "CICERO: A GPT2-based writing assistant to investigate the effectiveness of specialized LLMs’ applications in e-justice"
+    as: "LLM 이 성공한 과제의 예 — 글쓰기 보조"
+    group: "LLM 응용"
+  - ref: "Cheng et al., 2024"
+    title: "Dataflow-guided retrieval augmentation for repository-level code completion"
+    as: "LLM 이 성공한 과제의 예 — 코드 생성"
+    group: "LLM 응용"
+  - ref: "Kaddour et al., 2023"
+    title: "Challenges and applications of large language models"
+    as: "LLM 이 성공한 그 밖의 많은 과제를 가리킨 자리"
+    group: "LLM 응용"
+  - ref: "Wu et al., 2023"
+    title: "AutoGen: Enabling next-gen LLM applications via multi-agent conversation framework"
+    as: "LLM 이 성공한 그 밖의 많은 과제를 가리킨 자리"
+    group: "LLM 응용"
+  - ref: "Xu et al., 2024b"
+    title: "Hallucination is inevitable: An innate limitation of large language models"
+    as: "생성한 응답의 환각이 중대한 과제라는 근거"
+    group: "환각"
+  - ref: "Liu et al., 2024a"
+    title: "A survey on hallucination in large vision-language models"
+    as: "생성한 응답의 환각이 중대한 과제라는 근거"
+    group: "환각"
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "환각을 줄이는 해법으로 RAG 를 소개한 서베이. 기존 RAG 연구로도 든다"
+    group: "RAG 일반"
+  - ref: "Fan et al., 2024"
+    title: "A survey on RAG meeting LLMs: Towards retrieval-augmented large language models"
+    as: "환각을 줄이는 해법으로 RAG 를 소개한 서베이"
+    group: "RAG 일반"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive NLP tasks"
+    as: "키워드 · 의미 유사도로 청크를 검색하는 기존 RAG 연구"
+    group: "RAG 일반"
+  - ref: "Yu, 2022"
+    title: "Retrieval-augmented generation across heterogeneous knowledge"
+    as: "키워드 · 의미 유사도로 청크를 검색하는 기존 RAG 연구"
+    group: "RAG 일반"
+  - ref: "Purwar and Sundar, 2023"
+    title: "Keyword augmented retrieval: Novel framework for information retrieval integrated with speech interface"
+    as: "키워드 · 의미 유사도로 청크를 검색하는 기존 RAG 연구"
+    group: "RAG 일반"
+  - ref: "Ziletti and D’Ambrosi, 2024"
+    title: "Retrieval augmented text-to-SQL generation for epidemiological question answering using electronic health records"
+    as: "키워드 · 의미 유사도로 청크를 검색하는 기존 RAG 연구"
+    group: "RAG 일반"
+  - ref: "Auer et al., 2007"
+    title: "DBpedia: A nucleus for a web of open data"
+    as: "지식 그래프를 소개하며 든 연구"
+    group: "지식 그래프"
+  - ref: "Ji et al., 2022"
+    title: "A survey on knowledge graphs: Representation, acquisition, and applications"
+    as: "지식 그래프를 소개하며 든 서베이"
+    group: "지식 그래프"
+  - ref: "Nussbaum et al., 2024"
+    title: "Nomic embed: Training a reproducible long context text embedder"
+    as: "씨앗 청크를 마련하는 임베딩 · 랭킹 기법"
+    group: "임베딩 · 평가"
+  - ref: "Li and Li, 2024"
+    title: "AoE: Angle-optimized embeddings for semantic textual similarity"
+    as: "씨앗 청크를 마련하는 임베딩 · 랭킹 기법"
+    group: "임베딩 · 평가"
+  - ref: "Yang et al., 2018"
+    title: "HotpotQA: A dataset for diverse, explainable multi-hop question answering"
+    as: "실험에 쓴 데이터셋 HotpotQA"
+    group: "임베딩 · 평가"

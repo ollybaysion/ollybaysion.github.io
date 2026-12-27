@@ -1,0 +1,158 @@
+---
+/**
+ * GraphRAG 연구 대시보드의 틀 — 왼쪽 메뉴, 본문 맨 위의 머리 줄(`bar` 슬롯), 본문 자리.
+ * 메뉴는 연구를 방법의 갈래로 묶는다. 갈래 이름 앞의 점이 그 갈래의 색이다.
+ * 머리 줄에는 지금 보는 곳의 이름이 서고, 오른쪽에 그 쪽의 단추가 선다.
+ * `/graphrag/`(개요) · `/graphrag/network/`(관계도) · `/graphrag/{id}/`(연구 하나)가 함께 쓴다.
+ *
+ * 블로그에서는 CLI의 `/graphrag`로만 들어온다. 생김새는 블로그 무대와 나누지 않고
+ * `styles/graphrag.css`가 전부 정한다.
+ */
+import { getCollection } from 'astro:content';
+import BaseHead from '../components/BaseHead.astro';
+import { FAMILIES, byFamily } from '../lib/graphrag/benchmarks.ts';
+import '../styles/graphrag.css';
+
+interface Props {
+	title: string;
+	description: string;
+	/** 지금 보는 곳 — 'overview' · 'network'거나 연구의 id. 메뉴에서 그 줄이 켜진다. */
+	current: string;
+}
+
+const { title, description, current } = Astro.props;
+const studies = (await getCollection('graphrag')).sort(byFamily);
+/** 메뉴의 묶음 — 갈래마다 그 갈래의 연구. 연구가 없는 갈래는 빠진다. */
+const groups = FAMILIES.map((family) => ({
+	family,
+	studies: studies.filter((study) => study.data.family === family.key),
+})).filter((group) => group.studies.length > 0);
+const here = (id: string) => (current === id ? 'page' : undefined);
+---
+
+<!doctype html>
+<html lang="ko" class="g-html">
+	<head>
+		<BaseHead title={title} description={description} />
+		<!--
+			대시보드 글꼴 — 무대 글꼴과 같은 길(BaseHead)로 받는다.
+			라틴 글자와 숫자는 Geist, 한글의 600 굵기는 Noto Sans KR 이 맡는다.
+		-->
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&family=Noto+Sans+KR:wght@600&display=swap"
+		/>
+		<!-- 고른 밝기를 그리기 전에 건다 — 어두운 화면이 먼저 번쩍이지 않게. -->
+		<script is:inline>
+			try {
+				if (localStorage.getItem('graphrag:theme') === 'light') document.documentElement.dataset.gTheme = 'light';
+			} catch {
+				/* 저장소를 못 읽으면 어두운 테마로 선다. */
+			}
+		</script>
+	</head>
+	<body class="g-body">
+		<div class="g-app">
+			<aside class="g-side">
+				<a class="g-brand" href="/graphrag/">
+					<svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+						<path
+							d="M5 14.5 10 5l5 9.5H5Z"
+							stroke="currentColor"
+							stroke-opacity="0.45"
+							stroke-width="1.3"></path>
+						<circle cx="10" cy="5" r="2.4" fill="currentColor"></circle>
+						<circle cx="5" cy="14.5" r="2.4" fill="currentColor"></circle>
+						<circle cx="15" cy="14.5" r="2.4" fill="currentColor"></circle>
+					</svg>
+					GraphRAG
+				</a>
+
+				<nav aria-label="대시보드 메뉴">
+					<p class="g-nav-label">보기</p>
+					<ul class="g-nav">
+						<li>
+							<a href="/graphrag/" aria-current={here('overview')}>
+								<svg
+									viewBox="0 0 14 14"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.2"
+									aria-hidden="true">
+									<rect x="1.5" y="1.5" width="4.5" height="4.5" rx="1"></rect>
+									<rect x="8" y="1.5" width="4.5" height="4.5" rx="1"></rect>
+									<rect x="1.5" y="8" width="4.5" height="4.5" rx="1"></rect>
+									<rect x="8" y="8" width="4.5" height="4.5" rx="1"></rect>
+								</svg>
+								개요
+							</a>
+						</li>
+						<li>
+							<a href="/graphrag/network/" aria-current={here('network')}>
+								<svg
+									viewBox="0 0 14 14"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.2"
+									aria-hidden="true">
+									<path d="M4.5 4.2 9.4 3.3M3.8 6l2.5 3.6M10.2 4.6 7.9 9.6"></path>
+									<circle cx="3" cy="4.5" r="1.6"></circle>
+									<circle cx="11" cy="3" r="1.6"></circle>
+									<circle cx="7.1" cy="11" r="1.6"></circle>
+								</svg>
+								관계도
+							</a>
+						</li>
+					</ul>
+
+					{
+						groups.map(({ family, studies }) => (
+							<>
+								<p class="g-nav-label">
+									<i class="g-dot" style={`--c:var(--g-s${family.slot})`} />
+									{family.label}
+								</p>
+								<ul class="g-nav">
+									{studies.map((study) => (
+										<li>
+											<a href={`/graphrag/${study.id}/`} aria-current={here(study.id)}>
+												{study.data.name}
+												<span class="yr">{study.data.submitted.getUTCFullYear()}</span>
+											</a>
+										</li>
+									))}
+								</ul>
+							</>
+						))
+					}
+				</nav>
+
+				<div class="g-side-foot">
+					<a href="/">← 블로그 메인</a>
+				</div>
+			</aside>
+
+			<main class="g-main">
+				<header class="g-top">
+					<slot name="bar" />
+					<button type="button" class="g-theme" data-g-theme-toggle aria-label="밝은 테마로 바꾸기" title="밝기 바꾸기">
+						<svg class="moon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+							<path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1Z" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"></path>
+						</svg>
+						<svg class="sun" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+							<circle cx="8" cy="8" r="2.9" stroke="currentColor" stroke-width="1.3"></circle>
+							<path d="M8 1.4v1.7M8 12.9v1.7M1.4 8h1.7M12.9 8h1.7M3.3 3.3l1.2 1.2M11.5 11.5l1.2 1.2M3.3 12.7l1.2-1.2M11.5 4.5l1.2-1.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"></path>
+						</svg>
+					</button>
+				</header>
+				<div class="g-page">
+					<slot />
+				</div>
+			</main>
+		</div>
+
+		<script>
+			import '../scripts/graphrag-dash.ts';
+		</script>
+	</body>
+</html>

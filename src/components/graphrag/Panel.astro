@@ -1,0 +1,56 @@
+---
+/**
+ * 대시보드의 패널 한 장 — 제목 줄, 내용, (있으면) 아래 한 줄.
+ * 제목 줄 오른쪽에 기준(baseline)과 수치의 출처가 선다.
+ */
+import { arxivUrl, type Source } from '../../lib/graphrag/benchmarks.ts';
+
+interface Props {
+	title: string;
+	/** 제목 아래 한 줄 — 실험 조건 같은 것. */
+	sub?: string;
+	/** 이 패널의 값이 무엇과 견준 것인지 — "기준 …"으로 선다. */
+	baseline?: string;
+	source?: Source;
+	/** 12칸 격자에서 차지하는 칸 수. */
+	span?: 4 | 5 | 6 | 7 | 12;
+	/** 패널 아래에 붙는 한 줄 — 수치를 읽을 때 꼭 알아야 할 조건. */
+	foot?: string;
+}
+
+const { title, sub, baseline, source, span = 12, foot } = Astro.props;
+---
+
+<section class:list={['g-panel', `g-span-${span}`]}>
+	<header class="g-panel-head">
+		<div>
+			<h3>{title}</h3>
+			{sub && <p>{sub}</p>}
+		</div>
+		{
+			(baseline || source) && (
+				<div class="g-panel-side">
+					{baseline && (
+						<span class="g-basetag">
+							<i class="g-dot" style="--c:var(--g-base)" />
+							기준 <b>{baseline}</b>
+						</span>
+					)}
+					{source && (
+						<a class="g-src" href={arxivUrl(source.arxiv)} target="_blank" rel="noopener">
+							{source.label} · {source.where} ↗
+						</a>
+					)}
+				</div>
+			)
+		}
+	</header>
+	<div class="g-panel-body"><slot /></div>
+	{
+		foot && (
+			<footer class="g-panel-foot">
+				<p>{foot}</p>
+			</footer>
+		)
+	}
+</section>

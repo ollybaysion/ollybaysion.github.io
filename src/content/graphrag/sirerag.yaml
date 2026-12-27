@@ -1,0 +1,526 @@
+name: SiReRAG
+paper: "SiReRAG: Indexing Similar and Related Information for Multihop Reasoning"
+authors:
+  - Nan Zhang
+  - Prafulla Kumar Choubey
+  - Alexander Fabbri
+  - Gabriel Bernadett-Shapiro
+  - Rui Zhang
+  - Prasenjit Mitra
+  - Caiming Xiong
+  - Chien-Sheng Wu
+org: "Salesforce AI Research · The Pennsylvania State University"
+submitted: 2024-12-09
+venue: ICLR 2025
+arxiv: "2412.06206"
+version: 2
+code: https://github.com/SalesforceAIResearch/SiReRAG
+license: cc-by
+family: summary
+figure: tree
+
+relations:
+  cites:
+    - hipporag
+    - ms-graphrag
+    - raptor
+  baselines:
+    - hipporag
+    - ms-graphrag
+    - raptor
+why:
+  result: "멀티홉 QA 데이터셋 3종에서 평균 F1 65.88 을 냈다. 같은 조건에서 HippoRAG 는 64.03, RAPTOR 는 60.38 이다."
+  contribution: "색인 트리를 둘 만든다. 하나는 뜻이 비슷한 청크를 묶어 요약하고, 다른 하나는 같은 엔티티를 언급한 명제를 묶어 요약한다. 두 트리의 노드를 검색 풀 하나에 넣는다."
+  problem: "기존 색인은 뜻이 비슷한 글끼리만 묶거나, 엔티티로 이어진 글끼리만 묶는다. 한쪽만 쓰면 여러 단계를 거쳐 추론하는 멀티홉 질문에 필요한 지식이 한데 모이지 않는다."
+  baseline:
+    name: "RAPTOR · HippoRAG"
+    text: "RAPTOR 는 뜻이 비슷한 청크를 묶어 거듭 요약한 트리로 색인한다. HippoRAG 는 엔티티로 이어진 정보만으로 지식을 통합한다."
+
+kpis:
+  - label: "평균 F1"
+    value: "65.88"
+    note: "HippoRAG 64.03 · RAPTOR 60.38 · 높을수록 좋다"
+  - label: "MuSiQue F1"
+    value: "52.08"
+    note: "HippoRAG 43.78 · 높을수록 좋다"
+  - label: "BM25 에 얹은 평균 F1"
+    value: "63.09"
+    note: "BM25 만 쓰면 55.26 · 높을수록 좋다"
+  - label: "TPER (추론 시간 증가 ÷ 검색 풀 증가)"
+    value: "0.539"
+    note: "기준은 RAPTOR · 1 보다 작으면 효율이 적정하다"
+
+abstract:
+  - "색인은 검색 증강 생성(retrieval-augmented generation, RAG) 시스템이 좋은 성능을 내는 데 중요한 단계다. 그러나 **기존 방법은 의미 유사도(similarity)나 관련 정보(relatedness) 가운데 한쪽을 바탕으로 데이터를 조직하고, 두 관점을 함께 포괄하지 못한다.** 분석해 보니 한 관점만 모델링하면 지식 종합이 충분하지 않다. 그 결과 멀티홉 추론(multihop reasoning, 여러 홉을 거치는 추론)이 필요한 복잡한 과제에서 성능이 최적에 못 미친다. 이 논문은 **SiReRAG 를 제안한다. 비슷한 정보와 관련된 정보를 모두 명시적으로 고려하는 새로운 RAG 색인 접근이다.** similarity 쪽에서는 기존 연구를 따르면서 몇 가지 변형을 살펴보고, 재귀 요약을 바탕으로 similarity 트리를 구성한다. relatedness 쪽에서 SiReRAG 는 텍스트에서 명제(proposition)와 엔티티를 추출하고, 엔티티를 공유하는 명제끼리 묶는다. 그런 다음 재귀 요약을 생성해 relatedness 트리를 구성한다. similarity 트리와 relatedness 트리를 모두 색인하고 평탄화해서, 하나로 합친 검색 풀에 넣는다. 실험 결과 **SiReRAG 는 멀티홉 데이터셋 세 개(MuSiQue, 2WikiMultiHopQA, HotpotQA)에서 최고 수준의 색인 방법들을 일관되게 앞서며, F1 점수가 평균 1.9% 높다.** SiReRAG 는 효율도 적정한 해법이며, 기존 reranking 방법의 성능을 크게 끌어올린다. 평균 F1 점수가 최대 7.8% 오른다. 코드는 https://github.com/SalesforceAIResearch/SiReRAG 에 있다."
+
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "검색 증강 생성(RAG)은 고도로 전문적이고 끊임없이 갱신되는 지식을 대규모 언어 모델(LLM)에 보태는 데 큰 잠재력을 보였다 (Lewis et al., 2020; Gao et al., 2024). RAG 는 LLM 을 fine-tuning 하는 수고를 덜어 주므로, 도메인 지식이 필요한 사용자 질의를 처리하는 효율적인 방법이다. 전형적인 RAG 파이프라인은 청킹, 임베딩, 색인, 질의를 쓴 검색, reranking, LLM 응답 생성으로 이루어질 수 있다 (Wang et al., 2024)."
+      - "색인 단계는 선행 조건이다. 색인은 많은 양의 데이터를 조직하는 일에 초점을 두며, 검색의 앞 단계 역할을 한다. 예를 들어 RAPTOR (Sarthi et al., 2024)는 데이터셋의 텍스트 청크에 재귀 요약을 더해 성능을 크게 올렸다. 종합한 정보를 검색 대상에 더하는 일의 잠재력을 보여 준 결과다. 이렇게 더한 재귀 요약은 데이터셋 안에서 의미가 비슷한 정보를 합친다. 반면 GraphRAG (Edge et al., 2024)는 엔티티를 길잡이로 삼은 지식 그래프로 말뭉치 전체를 색인한다. 그다음 밀접하게 관련된 엔티티와 그 언급(mention)에서 요약을 구성해, 서로 다른 정보 조각 사이의 연결과 relatedness 를 종합한다."
+      - "그러나 **기존 방법 가운데 similarity 와 relatedness 양쪽에서 색인하는 일의 중요성을 다룬 것은 없다.** 그래서 주어진 데이터셋을 전체적으로 이해하는 데 한계가 있다. **We define similarity as the semantic distance of text pieces and relatedness as the degree of connection of texts based on signals such as entities and propositions.** 비슷한 정보와 관련된 정보를 함께 색인하면, 한 종류의 정보만 색인할 때보다 지식을 더 포괄적으로 통합할 수 있다. Figure 1 에서 보듯, 추론을 두 홉 거쳐야 하는 복잡한 질문에 답하려면 적합한 엔티티 청크들을 검색하고 종합해야 한다. 예를 들어 엔티티 1 청크와 엔티티 2 청크를 종합하면 LLM 은 “Francis Bacon” 을 생성하기 쉬운데, 이것은 흔한 오답이다. 엔티티 1 청크와 엔티티 2 청크는 의미 거리가 가깝다. 반대로 엔티티 2 청크와 엔티티 3 청크를 종합하면, 엔티티 1 청크를 검색했더라도 정답의 확률이 최대가 되지 않는다. LLM 이 긴 컨텍스트 환경에서 “Head I” 을 그린 화가를 추론하는 데 어려움을 겪을 수 있기 때문이다 (Liu et al., 2024). 이 경우 엔티티 2 청크와 엔티티 3 청크는 주제를 공유하므로 서로 관련되어 있다. 따라서 적합한 지식을 검색할 가능성을 최대로 높이려면, 특히 멀티홉 추론 질문에서는 비슷한 정보와 관련된 정보를 모두 종합하는 것이 중요하다. 3절에서는 similarity 나 relatedness 하나만 모델링할 때의 병목을 정량적 방법으로 검증하고, 어느 한 관점도 최적의 성능을 내지 못함을 보인다."
+      - "이 논문은 **SiReRAG 를 제안한다. SiReRAG 는 Figure 2 에 보인 것처럼 RAG indexing of similarity and relatedness 를 줄인 이름이다.** similarity 쪽에서 SiReRAG 는 RAPTOR (Sarthi et al., 2024)를 따라 청크의 similarity 를 바탕으로 재귀 트리를 만든다. 모두 4층인 얕은 트리를 쓴다. relatedness 쪽에서 SiReRAG 는 먼저 LLM 으로 텍스트 청크나 문서마다 엔티티(예: “Sonnet 110”, “William Shakespeare”)와 세밀한 명제(proposition, 예: “Sonnet 110 is one of 154 sonnets written by William Shakespeare.”)를 추출한다. 이 명제들을 엔티티를 기준으로 묶는데, 청크나 문서에 나온 원래 순서대로 이어 붙이기만 한다. 이렇게 만든 proposition aggregate(명제 묶음)는 공유하는 엔티티를 언급하므로 관련된 정보를 담는다. 그다음 이 묶은 명제 위에 soft clustering 을 쓴 재귀 요약을 쌓는다. 마지막으로 **두 트리의 노드를 평탄화해서, 두 트리를 모두 검색용으로 색인한다.**"
+      - "SiReRAG 가 MuSiQue (Trivedi et al., 2022), 2WikiMultiHopQA (Ho et al., 2020), HotpotQA (Yang et al., 2018)를 비롯한 여러 멀티홉 질의응답(QA) 데이터셋에서 효과가 있음을 보인다. **SiReRAG 는 가장 강한 RAG 색인 방법들을 일관되게 앞서며, 평균 F1 이 적어도 1.9% 높다.** SiReRAG 의 여러 구성 요소를 두고 ablation study(구성 요소를 빼거나 바꿔 보는 실험)를 했다. 그 결과 **데이터셋 안의 비슷한 정보에 proposition aggregate 를 더할 때 개선이 가장 컸다.** 이 연구의 동기와 맞아떨어지는 결과다. SiReRAG 는 효율도 적정한 모델이다. 길거나 중복된 검색 후보를 많이 들이지 않기 때문이다."
+      - fig: "Figure 1: 멀티홉 추론에서 기존 RAG 색인 방법이 겪는 어려움. 엔티티 1 청크와 엔티티 2 청크는 비슷한 정보를 담고, 엔티티 2 청크와 엔티티 3 청크는 관련된 내용을 담는다. 엔티티 1과 2(또는 엔티티 2와 3)만 바탕으로 정보를 종합하면 오답의 확률이 높아진다. 그래서 멀티홉 질문에 적합한 지식을 최대한 검색하려면 similarity 와 relatedness 를 모두 고려하는 색인 방법이 필요하다."
+        id: "S1.F1"
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "RAG. RAG 는 검색 메커니즘을 생성 모델에 결합한 프레임워크이며, 외부 지식을 활용해 텍스트 생성을 강화한다. 이 개념은 DrQA (Chen et al., 2017)와 DPR (Karpukhin et al., 2020) 같은 초기 검색 기반 방법에서 발전했다. 검색 단계와 생성 단계를 분리하는 대신, 검색과 생성을 end-to-end 프레임워크 하나로 긴밀하게 묶는 방식의 잠재력을 보인 연구도 있다 (Lewis et al., 2020)."
+      - "검색 메커니즘의 최근 진전으로는 LLM 을 검색기로 쓰는 연구 (Yu et al., 2023; Sun et al., 2023)와, 명제 같은 검색 단위(retrieval granularity)를 탐구하는 연구 (Chen et al., 2023)가 있다. 여기서 명제 하나는 자연어로 적은 사실(factoid) 하나를 담은 원자적 표현이며, SiReRAG 가 쓰는 명제와 비슷하다. 검색 단위라는 발상에서 착안해, 여러 텍스트 단위(엔티티, 명제, 텍스트 청크, 요약)를 조합해 데이터를 색인한다. 텍스트 분할(text segmentation)의 대표적인 연구로는, 계층적 분할 구조를 생성하는 첫 지도 학습 접근을 제안한 연구가 있다 (Nair et al., 2023)."
+      - "RAG Indexing. 앞선 연구 (Lewis et al., 2020)는 문서 색인이 전체 검색 성능에 주는 이점을 보인다. RAG 색인을 다룬 가장 최근의 연구로는 재귀 요약으로 트리를 만드는 RAPTOR (Sarthi et al., 2024), 사람의 장기 기억을 설명하는 해마 색인 이론(hippocampal indexing theory)을 활용해 지식을 깊이 통합하는 HippoRAG (Gutiérrez et al., 2024), 엔티티를 길잡이로 삼은 지식 그래프를 구성하는 GraphRAG (Edge et al., 2024)가 있다. 그러나 **이 연구들은 모두 색인할 때 similarity 와 relatedness 를 함께 고려하는 일의 중요성을 놓쳤다. 구체적으로 RAPTOR 는 similarity 만 바탕으로 지식을 통합했고, 나머지 둘은 relatedness 만 고려해 정보를 종합했다.** 세 접근은 서로 다른 종류의 데이터셋에서 경쟁력 있는 성능을 냈고, HippoRAG 는 이 연구와 목표(멀티홉 추론 벤치마크)가 같다. 그래도 SiReRAG 는 비슷한 지식과 관련된 지식을 모두 명시적으로 넣는다는 점에서 이들과 근본적으로 다르다."
+      - fig: "Figure 2: SiReRAG 트리. similarity 트리(왼쪽)는 RAPTOR (Sarthi et al., 2024)를 채택해 구성한다. 오른쪽의 relatedness 트리는 명제를 엔티티 기준으로 클러스터링해 proposition aggregate 를 얻고, 그 위에 재귀 요약을 얹어 구성한다. 명제는 relatedness 트리에 들어가지 않으므로, 명제와 proposition aggregate 사이의 연결은 점선으로 표시했다."
+        id: "S2.F2"
+  - heading: "3 Bottleneck of Solely Modeling Similarity or Relatedness"
+    body:
+      - "similarity 나 relatedness 하나만 모델링하면 지식 통합이 충분하지 않다는 가설을 검증하려고, MuSiQue (Trivedi et al., 2022)의 검색 말뭉치에 서로 다른 클러스터링 관점을 적용한다. HippoRAG (Gutiérrez et al., 2024)와 같은 검색 말뭉치를 써서, MuSiQue 검증 세트에서 질문 1000개와 그 질문들의 후보 패시지 클러스터를 얻는다(클러스터마다 근거 패시지(supporting passage)와 방해 패시지(distractor passage)가 들어 있다). 방해 패시지는 근거 후보와 의미가 가깝거나 관련되어 있으므로, 더 현실적인 설정이 되도록 포함한다. 이 클러스터들을 질의별 정답 레이블로 삼고, 모든 패시지를 similarity 나 relatedness 가운데 하나를 바탕으로 직접 클러스터링한다."
+      - "RAPTOR (Sarthi et al., 2024)를 따라 Gaussian Mixture Model(GMM)로 soft clustering 을 한다. 후보 패시지 하나가 여러 클러스터에 속할 수 있다고 가정하는 것이다. similarity 쪽은 모든 패시지의 심층 표현(deep representation)에 GMM 을 돌려 의미가 비슷한 그룹을 찾는다. relatedness 쪽은 먼저 OpenAI GPT-4o 로 패시지마다 주제를 추출한 다음, 주제의 표현을 바탕으로 패시지를 클러스터링한다. 관련된 패시지는 비슷한 주제를 공유한다고 가정하기 때문이다. 패시지나 주제의 심층 표현을 얻는 데는 성능과 효율의 균형을 고려해 OpenAI text-embedding-3-small 을 쓴다. 클러스터 사이의 겹침 비율을 평가하려고 모든 클러스터를 쌍 연결(pairwise connection)로 바꾼다. 예를 들어 두 클러스터 [1, 2, 3] 과 [3, 5] 가 있으면, 쌍 연결은 “1-2”, “1-3”, “2-3”, “3-5” 가 된다. 정답 클러스터와 예측 클러스터가 공유하는 쌍 연결의 수를 세어, **정답 레이블의 쌍 연결 가운데 얼마가 두 클러스터링 관점으로 덮이는지**를 본다. 이 커버리지가 RAG 색인에서 지식 통합을 나타내는 핵심 지표라고 본다. 또한 두 클러스터링 관점을 결합해야 한다는 점을 짚으려고, “supporting only” 설정에서 similarity 와 relatedness 사이의 겹침 비율도 보고한다."
+      - "Table 1 은 근거 패시지만, 또는 모든 패시지를 정답 레이블로 삼았을 때의 커버리지를 보인다. 근거 패시지만 정답으로 쓸 때 커버리지가 더 높다. 근거 패시지들이 방해 패시지와 구별되는 공통점을 지닌다는 뜻이다. 두 관점 모두 이 공통점을 잡아낼 수 있다. 그러나 **이 백분율 점수는 모두 낮아서, 가장 높은 값도 전체의 5분의 1쯤(19.14%)이다. similarity 나 relatedness 하나만 모델링하면 지식 종합이 크게 부족함을 나타낸다.** 그 결과 멀티홉 추론 질문에 적합한 지식을 검색할 가능성이 최적에 못 미칠 수 있다."
+      - "supporting-only 설정에서 한 걸음 더 나아가 보면, 올바른 similarity 연결 가운데 50.15% 만 올바른 relatedness 연결과 겹친다. 올바른 similarity 연결은 정답 연결 가운데 similarity 가 덮은 것이고, 올바른 relatedness 연결은 relatedness 가 덮은 것이다. 거꾸로 올바른 relatedness 연결은 68.85% 가 올바른 similarity 연결과 겹친다. 다시 말해 **similarity 에 바탕을 둔 예측과 relatedness 에 바탕을 둔 예측은 같지 않다. 둘을 함께 활용하면 검색 성능을 높이고 지식을 더 포괄적으로 통합할 여지가 있다.** 클러스터링 관점마다 더 맞춤한 클러스터링 알고리즘을 제안할 수도 있지만, similarity 와 relatedness 를 결합하는 것이 효과적이고 간단한 해법이다."
+      - table:
+          caption: "Table 1: 서로 다른 클러스터 사이의 커버리지 비율. MuSiQue 의 클러스터에는 근거 패시지와 방해 패시지가 들어 있다. “all” 설정은 둘 다 정답으로 삼고, “supporting only” 는 근거 패시지만 정답으로 쓴다. 먼저 두 클러스터링 관점에서 근거 패시지 또는 모든 패시지의 커버리지를 보인다. 그다음 “supporting only” 의 similarity 와 relatedness 사이 겹침 비율을 보고해, 두 관점을 결합하는 이 연구의 동기를 제시한다."
+          head:
+            [
+              "",
+              "Similarity Coverage · Supporting Only",
+              "Similarity Coverage · All",
+              "Relatedness Coverage · Supporting Only",
+              "Relatedness Coverage · All",
+              "Overlapping Ratio · Overlap@Similarity",
+              "Overlapping Ratio · Overlap@Relatedness",
+            ]
+          rows:
+            - [
+                "Coverage",
+                "19.14%",
+                "10.70%",
+                "13.94%",
+                "8.51%",
+                "50.15%",
+                "68.85%",
+              ]
+  - heading: "4 Methodology"
+    body:
+      - "**similarity 와 relatedness 를 길잡이로 삼는 RAG 색인 프레임워크 SiReRAG 를 제안한다. Figure 2 에서 보듯 왼쪽 트리는 similarity 를 바탕으로 정보를 통합하고, 오른쪽 트리는 relatedness 를 바탕으로 정보를 통합한다.** 첫 단계로 다른 트리 설계를 검토한다. similarity 트리와 relatedness 트리, 나아가 그 밖의 경우에도 쓸 일반화된 트리 구조를 만들 수 있는지 판단하려는 것이다(4.1절). similarity 트리를 구성한 뒤에는 멀티홉 추론 데이터셋에서 명제와 그 엔티티를 추출하고, 엔티티를 바탕으로 클러스터링해서 관련된 정보를 종합한다(4.2절). SiReRAG 는 similarity 트리와 relatedness 트리를 따로 색인해서(4.3절), 데이터셋 안의 두 종류 정보를 모두 명시적으로 모델링한다."
+      - attach: figure
+      - h: "4.1 Exploring a hierarchical structure of trees"
+      - "효율을 위해 텍스트를 조직하는 구조로 트리를 유지하고, 더 구조화된 트리 설계가 성능을 올리는지 살펴본다. RAPTOR 는 모든 텍스트 청크를 맨 아래 층에, 재귀 요약을 위쪽 층에 두었다. 그러나 이 설계는 여러 수준의 데이터 추상화를 제공한다는 트리의 통념적 정의 (Zhang et al., 2002)를 충실히 따르지 않는다. 한 문서의 텍스트 청크들이 서로 다른 추상화 수준을 보일 수 있기 때문이며, 이것은 많은 문서 담화 트리(document discourse tree)가 깔고 있는 가정이다 (Maekawa et al., 2024; Liu et al., 2021). 예를 들어 연구 논문의 서론 절에 속한 텍스트 청크는 방법론 절의 청크보다 더 추상적일 가능성이 높다. 그래서 먼저 텍스트 청크를 추상도에 따라 트리의 서로 다른 층에 두는 방법을 살펴본다."
+      - "이 분석에는 멀티홉 추론 데이터셋 대신 QuALITY 데이터셋 (Pang et al., 2022)을 고른다. QuALITY 의 문서가 더 길어서 다른 데이터셋을 쓸 때보다 텍스트 청크가 많이 나오기 때문이다. GPT-4o 에 프롬프트를 주어 모든 후보 청크를 두 층의 계층으로 구분하게 한다. 추상도가 낮은 청크(주제의 세밀한 세부를 서술하는 텍스트 청크)와 추상도가 높은 청크(주제를 개관하고 세밀한 세부를 요약하는 텍스트 청크)다. 요약 노드는 여전히 둘째 층(맨 아래 층의 바로 위층)에서 시작한다. 따라서 둘째 층에는 (추상도가 낮은 청크의) 요약 노드와 추상도가 높은 청크가 함께 들어간다. RAPTOR 에서처럼 셋째 층부터 그 위의 노드는 자식 노드의 재귀 요약이다. 두 방법에 같은 텍스트 청크를 써서 RAPTOR 와 이 계층적 설계를 비교한다. 질의가 들어오면 임베딩 모델(text-embedding-3-small)로 가장 적합한 노드 10개를 검색하기만 한다. 그래서 청크의 계층 구조라는 발상은 요약 노드에 영향을 준다. 요약 노드의 자식이 달라지기 때문이다."
+      - table:
+          caption: "Table 2: QuALITY 검증 세트에서 텍스트 청크를 계층적으로 두었을 때의 QA 성능. 클러스터링의 무작위성과 LLM 의 생성 temperature 때문에, 색인 방법마다 5번씩 돌려 정확도의 평균과 표준편차를 계산한다."
+          head: ["", "Average Accuracy", "Standard Deviation"]
+          rows:
+            - ["RAPTOR", "78.88", "0.005"]
+            - ["Hierarchical Text Chunks", "78.76", "0.004"]
+      - "Table 2 에서 보듯, 5번의 실행을 평균해도 계층적 텍스트 청크를 써서 성능이 오르는 뚜렷한 경향은 관찰되지 않는다. RAPTOR 트리는 상대적으로 더 효율적이다. 계층적 텍스트 청크와 문서 담화 트리를 식별하려면 계산이 더 들기 때문이다. 그래서 **질문에 답할 올바른 정보가 색인되어 있기만 하면, 더 구조화된 트리 설계가 성능을 크게 올리지는 않는다고 결론짓는다.** RAPTOR 는 Gaussian Mixture Model 과 텍스트 청크의 표현으로 클러스터링하므로, similarity 를 바탕으로 지식을 통합하는 좋은 본보기다. **Figure 2 의 왼쪽 부분처럼, RAPTOR 를 채택해 similarity 트리를 구성한다.**"
+      - h: "4.2 Synthesizing information based on relatedness"
+      - "relatedness 쪽에서는 RAPTOR 와 다른 관점으로 정보를 종합해야 한다. 관련된 정보 조각은 언제나 어느 정도의 연결(예: 겹치는 대상)을 공유한다. 그래서 **두 텍스트 조각이 같은 엔티티(예: 사람, 장소, 제품 등)를 언급하면 둘은 관련되어 있다고 가정한다.** 예를 들어 Figure 1 의 엔티티 2 청크와 엔티티 3 청크는 similarity 를 바탕으로는 같은 그룹으로 클러스터링되기 어렵다. 하지만 둘 다 Francis Bacon 을 언급하므로 둘을 이을 수 있다."
+      - "Modeling Relatedness with Entity-Specific Propositions: 엔티티로 관련된 내용을 효과적으로 조직하려면, 먼저 텍스트 조각의 알맞은 단위를 정해야 한다. 엔티티를 보통의 텍스트 청크에 직접 연결하는 데는 주된 한계가 세 가지 있다. 첫째, 청크 하나에는 특정 엔티티의 범위를 벗어난 정보가 들어 있는 일이 많다. 그래서 한 엔티티의 정보만 짚어 내기 어렵고 잡음이 더해질 수 있다. 둘째, 색인 말뭉치의 모든 청크를 엔티티마다 모으면 엔티티 하나에 수십만 토큰이 될 수 있다. 그러면 긴 컨텍스트에서 생기는 성능 문제로 이어질 수 있다. 가운데에 있는 중요한 정보를 잃는 문제 Liu et al. (2024)나 커버리지와 인용 성능이 낮아지는 문제 Laban et al. (2024)가 그 예다. 셋째, 청크와 연결하면 중복이 생긴다. 청크 하나가 여러 엔티티 클러스터에 속할 수 있기 때문이다. 그래서 검색 단위를 다룬 최근 연구 (Liu et al., 2023; Chen et al., 2023)에서 착안해, **엔티티에 특화된 짧은 “명제”로 엔티티의 세밀한 지식을 나타내고, 이 명제로 relatedness 트리를 만드는 방법을 제안한다.**"
+      - "Extracting Propositions and Entities from Documents: **명제는 “a factual statement describing important information (preferably about some entities) from a paragraph” 로 정의한다.** 엔티티와 명제는 Distill-SynthKG 파이프라인 (Choubey et al., 2024)으로 추출하며, 그 가운데 SynthKG 워크플로를 고쳐 쓴다. 먼저 BAAI/IndustryCorpus 의 문서 10K 개에서 나온 청크를 엔티티 참조가 해소되도록 다시 쓴다. 여기에는 Meta-Llama-3-70B-Instruct (AI@Meta, 2024)와 Figure 6 의 재작성 프롬프트를 쓴다. 다음으로 같은 LLM 에 프롬프트를 주어, 다시 쓴 청크에서 엔티티를 추출하게 한다(프롬프트는 Figure 7 에 있다). 엔티티를 얻은 뒤에는 다시 그 LLM 에 프롬프트를 주어, 해당하는 명제 전부와 명제에 연결된 엔티티를 찾아내게 한다(프롬프트는 Figure 8 에 있다). 그다음 이렇게 얻은 명제와 엔티티를 모아 Mistral-7B-Instruct-v0.3 (Jiang et al., 2023)을 fine-tuning 한다. 이후 **fine-tuning 한 이 작은 모델로 멀티홉 데이터셋에서 명제와 그에 연결된 엔티티를 추출한다.**"
+      - "명제와 엔티티를 추출하는 프롬프트는 모든 명제에 연결된 엔티티가 있을 것을 요구하지 않는다. LLM 에 명제마다 엔티티를 생성하게 하면, 실제로 연결된 엔티티가 없는 명제에 보통 명사를 엔티티로 내놓는 일이 있다. 그러면 관련 없는 명제들이 보통 명사를 기준으로 클러스터링되어 relatedness 트리에 잡음이 들어갈 수 있다. 예를 들어 Figure 3 에서 보듯, LLM 이 명제 1 의 엔티티로 Drug 를 생성하는 일은 그 모호함 때문에 피하려 한다. 이어서 **relatedness 트리를 구성할 때 연결된 엔티티가 없는 명제를 제외해서, 엔티티와 연결된 고품질 명제만 쓰이게 한다.** Table 3 은 MuSiQue, 2Wiki, HotpotQA 데이터셋에서 추출한 명제와 엔티티의 주요 통계를 자세히 나누어 보인다."
+      - table:
+          caption: "Table 3: MuSiQue, 2Wiki, HotpotQA 데이터셋에서 추출한 명제와 엔티티의 주요 통계. 세 데이터셋의 청크 수, 명제 수, 엔티티 수, proposition aggregate 수, 그리고 엔티티 하나에 딸린 명제 수의 평균 · 최대 · 최소를 보인다."
+          head:
+            [
+              "Dataset",
+              "#Chunks",
+              "#Props.",
+              "#Ents",
+              "#Pops Aggs.",
+              "#Props per Entity · Avg.",
+              "#Props per Entity · Max.",
+              "#Props per Entity · Min.",
+            ]
+          rows:
+            - [
+                "MuSiQue",
+                "11,656",
+                "54,605",
+                "50,926",
+                "20,788",
+                "2.74",
+                "168",
+                "1",
+              ]
+            - [
+                "2Wiki",
+                "6,119",
+                "27,697",
+                "29,490",
+                "11,108",
+                "2.49",
+                "195",
+                "1",
+              ]
+            - [
+                "HotpotQA",
+                "9,221",
+                "47,153",
+                "46,856",
+                "18,278",
+                "2.66",
+                "165",
+                "1",
+              ]
+      - fig: "Figure 3: 연결된 엔티티가 있는 명제와 없는 명제의 예."
+        id: "S4.F3"
+      - "From Entity-specific propositions to Relatedness Tree: **같은 엔티티를 공유하는 관련 명제를 exact match(문자열 완전 일치)로 찾아 이어 붙여 proposition aggregate 를 만든다.** 같은 문서에서 나온 명제는 모두 한데 모으고 원래 순서를 유지한다. **이 proposition aggregate 를 유사 문서(pseudo-document)로 취급해 RAPTOR 와 같은 클러스터링 파이프라인을 적용하고, 그 위쪽 층에 재귀 요약을 얻어 relatedness 트리를 만든다.** 명제 대부분은 엔티티를 여럿 포함하므로, 명제 하나가 여러 엔티티 클러스터에 연결된다. 여기서 핵심 이점 두 가지가 나온다. 첫째, 명제 하나가 여러 proposition aggregate 에 속할 수 있어서 사실상 soft clustering 을 흉내 낸다. 둘째, RAPTOR 프레임워크 안에서 재귀 요약을 구성할 때, 서로 다른 proposition aggregate 가 공유하는 명제 때문에 임베딩 유사도가 높아진다. 그래서 이 proposition aggregate 들은 트리의 더 높은 층에서도 함께 클러스터링된 채로 남는다. 이 relatedness 트리가 Figure 2 에 보인 SiReRAG 의 오른쪽 부분이다. 추론 효율을 높이려고 낱개 명제 대신 묶은 명제만 색인한다는 점에 유의한다."
+      - h: "4.3 Indexing similarity and relatedness trees"
+      - "**similarity 트리와 relatedness 트리를 서로 독립적으로 구성하는 방식을 제안한다.** 이렇게 하면 한 트리의 요약 노드가 다른 트리의 클러스터에 접근하지 않으므로 설계가 더 단순해진다. 조금 더 복잡한 다른 설계도 있다. 한 트리의 요약 노드가 다른 트리의 클러스터에 접근하도록 허용하는 설계다. 이런 상호작용이 있으면 두 트리의 요약 노드가 서로 정보를 주고 보강해서, 요약 노드에 담긴 정보가 늘고 그 결과 성능이 오를 수도 있다. 그러나 이 접근은 similarity 와 relatedness 의 구분을 희생한다. 게다가 트리 사이의 상호작용을 허용하면 층마다 클러스터링할 노드가 늘고, 클러스터 하나에서 더 많은 노드를 바탕으로 요약해야 한다. 이 모두가 시스템의 전체 복잡도를 높인다. 두 설정을 모두 실험했는데, 부록 A 에서 보듯 성능 향상은 관찰되지 않았다. 그래서 평가에는 더 단순한 첫 번째 구현을 골랐다."
+      - "**트리의 노드를 모두 평탄화해서, 하나로 합친 검색 풀에 넣는다.** 다시 말해 노드가 어디에서 왔든(예: 맨 아래 층이든 위쪽 층이든, similarity 트리든 relatedness 트리든), 모든 노드를 담는 목록 하나에 더한다."
+  - heading: "5 Experiment Setup"
+    body:
+      - h: "5.1 Datasets"
+      - "SiReRAG 의 효과를 보이려고 대표적인 멀티홉 QA 데이터셋 세 개를 고른다. MuSiQue (Trivedi et al., 2022), 2WikiMultiHopQA (Ho et al., 2020), HotpotQA (Yang et al., 2018)다. HippoRAG (Gutiérrez et al., 2024)와 같은 말뭉치를 써서, 세 데이터셋의 검증 세트마다 질문 1000개를 얻는다."
+      - h: "5.2 Baselines"
+      - "**최고 수준의 검색 baseline 으로 RAPTOR, HippoRAG, GraphRAG 를 고른다.** 앞에서 논의했듯 RAPTOR 는 similarity 를 바탕으로 지식을 통합하고, 나머지 두 접근은 relatedness 에 초점을 둔다. 구체적으로 HippoRAG 에는 색인 구성 요소와 검색 구성 요소가 모두 있다. HippoRAG 의 검색기로는 보고된 QA 성능이 가장 높은 ColBERTv2 (Santhanam et al., 2022)를 쓴다. GraphRAG 는 목표(데이터셋 전체를 향한 전역 질문)가 이 연구와 다르지만, 멀티홉 QA 데이터셋에서 내는 성능을 보이려고 포함한다. 이 데이터셋들의 질의는 세밀한 세부를 묻는다. 그래서 GraphRAG 의 global search 대신 local search 기능을 쓴다. GraphRAG 의 추가 세부는 부록 F 에 적었다."
+      - h: "5.3 Evaluation metrics"
+      - "여러 모델의 QA 성능은 exact match(EM)와 F1 점수로 잰다. 두 지표 모두 생성한 답이 정답(ground truth)에 견주어 얼마나 정확한지를 평가한다. RAPTOR (Sarthi et al., 2024)처럼 검색 성능은 직접 평가하지 않는다. SiReRAG 와 RAPTOR 는 둘 다 검색 풀에 새 후보(예: 요약, proposition aggregate)를 만들어 넣는다. 그래서 서로 다른 풀에서 나온 검색 점수로 방법을 비교하면 공정하지 않다. 그 대신 QA 성능이 두 RAG 파이프라인의 전체 역량을 가장 잘 나타내는 지표다."
+      - "SiReRAG 와 RAPTOR 의 효율은 average time per query(TPQ)와 time-pool efficiency ratio(TPER)로 잰다. 두 방법이 검색 후보의 상당 부분을 공유하기 때문이다. 평균 TPQ 는 질의 하나에 답하는 데 걸린 평균 시간(초)을 재며, 방법의 추론 시간을 나타낸다. **TPER 은 두 방법 사이에서 검색 풀 크기가 늘어난 정도에 견주어 전체 추론 시간이 늘어난 정도를 계산한다.**"
+      - eq: |-
+          TPER = (Inference-Time A / Inference-Time B) / (Pool-Size A / Pool-Size B)    (1)
+      - "SiReRAG 를 방법 A 로, baseline 하나를 방법 B 로 둔다. 추론 시간의 증가가 검색 풀 크기의 증가에 비례해 커지지 않도록 하는 것이 목표다. 검색 후보의 개수 말고도 효율에서 고려할 점(예: 검색 후보의 길이와 중복)이 많기 때문이다. similarity 트리와 relatedness 트리에서 후보를 동시에 검색하도록 병렬화를 설계할 수도 있고, 그러면 검색 풀 크기의 영향이 최소로 줄어든다. **TPER 값이 1보다 작으면 효율이 적정하고, 1보다 크면 효율이 낮다.**"
+      - h: "5.4 Implementation details"
+      - "최종 답을 생성할 때는 모든 방법에서 GPT-4o 와 같은 프롬프트(“answer this question in as fewer number of words as possible.”)로 질의에 답한다. 지시를 따르는 능력을 모든 방법에서 똑같이 통제하려는 것이다. LLM 호출이 들어가는 방법에서는 LLM 으로 GPT-3.5-Turbo 나 GPT-4o 를 쓴다. 임베딩 모델로는 모든 방법에서 OpenAI 의 text-embedding-3-small 을 쓴다. 검색할 때는 모든 방법에서 주어진 질의에 맞는 상위 후보 20개를 고른다. 데이터셋에 텍스트 청크가 많고, SiReRAG 는 proposition aggregate 와 그 재귀 요약이 들어가 있어 더 많이 검색할수록 성능이 좋을 것으로 기대되기 때문이다."
+  - heading: "6 Results and Analysis"
+    body:
+      - "결과와 분석은 다음 연구 질문(research question, RQ)에 답하려 한다."
+      - list:
+          - "RQ 1: SiReRAG 는 다른 최고 수준의 baseline 과 견주어 어떤가(6.1절)?"
+          - "RQ 2: SiReRAG 의 중요한 기여인, similarity 와 relatedness 를 모두 고려하는 방법은 효과적인가(6.1절과 6.2절)?"
+          - "RQ 3: SiReRAG 의 구성 요소 하나하나는 어떤 효과를 내는가(6.2절)?"
+          - "RQ 4: SiReRAG 는 어디까지 적용할 수 있는가(6.3절)?"
+          - "RQ 5: relatedness 트리를 더했는데도 SiReRAG 는 효율적인 방법인가(6.4절)?"
+      - table:
+          caption: "Table 4: SiReRAG 와 baseline 의 QA 성능. 5.4절에서 설명했듯 모든 모델의 QA 는 GPT-4o 가 맡고, 색인 구조를 만드는 데는 서로 다른 두 LLM(괄호 안에 적었다)을 쓴다. 색인에 쓴 LLM 마다 가장 좋은 점수를 강조해 표시했다."
+          head:
+            [
+              "Model",
+              "MuSiQue · EM",
+              "MuSiQue · F1",
+              "2Wiki · EM",
+              "2Wiki · F1",
+              "HotpotQA · EM",
+              "HotpotQA · F1",
+              "Average · EM",
+              "Average · F1",
+            ]
+          rows:
+            - [
+                "HippoRAG (GPT-3.5-Turbo)",
+                "32.60",
+                "43.78",
+                "**66.40**",
+                "**74.01**",
+                "59.90",
+                "74.29",
+                "52.97",
+                "64.03",
+              ]
+            - [
+                "RAPTOR (GPT-3.5-Turbo)",
+                "35.30",
+                "47.47",
+                "54.90",
+                "61.20",
+                "58.10",
+                "72.48",
+                "49.43",
+                "60.38",
+              ]
+            - [
+                "GraphRAG (GPT-4o)",
+                "12.10",
+                "20.22",
+                "22.50",
+                "27.49",
+                "31.70",
+                "42.74",
+                "22.10",
+                "30.15",
+              ]
+            - [
+                "RAPTOR (GPT-4o)",
+                "36.40",
+                "49.09",
+                "53.80",
+                "61.45",
+                "58.00",
+                "73.08",
+                "49.40",
+                "61.21",
+              ]
+            - [
+                "SiReRAG (GPT-3.5-Turbo)",
+                "**38.90**",
+                "**52.08**",
+                "60.40",
+                "68.20",
+                "**62.50**",
+                "**77.36**",
+                "**53.93**",
+                "**65.88**",
+              ]
+            - [
+                "SiReRAG (GPT-4o)",
+                "**40.50**",
+                "**53.08**",
+                "**59.60**",
+                "**67.94**",
+                "**61.70**",
+                "**76.48**",
+                "**53.93**",
+                "**65.83**",
+              ]
+      - h: "6.1 Overall results"
+      - "전체 결과는 Table 4 에 있다. SiReRAG 가 여러 복잡한 추론 과제에 두루 통한다는 점을 보이려고, 더 많은 데이터셋(단일 홉 QA, 다른 멀티홉 QA, 모호한 질문)의 결과를 부록 E 에 실었다. 정량 점수 말고도 정성 분석을 부록 D 에서 한다."
+      - "Improvement over baselines. SiReRAG 는 RAPTOR, HippoRAG, GraphRAG 를 일관되게 앞선다. **HippoRAG 와 견준 2Wiki 를 빼면, SiReRAG 는 색인 baseline 보다 성능이 훨씬 높다(예: 평균 F1 이 RAPTOR 보다 약 5% 높고, MuSiQue 의 F1 은 HippoRAG 보다 최대 8.3% 높으며, 평균 EM 과 F1 은 GraphRAG 보다 20% 넘게 높다).** 이 결과는 멀티홉 QA 에서 SiReRAG 가 갖는 이점, 그리고 similarity 와 relatedness 를 모두 모델링하는 일의 이점을 보인다. 구체적으로 SiReRAG 가 RAPTOR 를 앞서는 것은 relatedness 트리를 넣었기 때문이다. HippoRAG 보다 전체 성능이 좋은 것은, SiReRAG 는 similarity 를 명시적으로 모델링하는 반면 HippoRAG 는 엣지가 가장 많은 노드 같은 relatedness 신호를 우선하기 때문이다. **HippoRAG 는 2Wiki 벤치마크에서 특히 강하며**, 이 점은 HippoRAG 의 원 논문에도 보고되어 있다. 그래서 2Wiki 가 HippoRAG 에 가장 잘 맞는 데이터셋이라고 보지만, 다른 데이터셋에서는 HippoRAG 의 성능 점수가 SiReRAG 보다 낮다. 한 가지 가능한 이유는 HippoRAG 논문이 언급했듯 2Wiki 의 엔티티 중심 설계가 HippoRAG 에 잘 맞는다는 것이다."
+      - "GraphRAG 는 relatedness 만 고려하며, 이 데이터셋들에서 성능 점수가 가장 낮다. 직접 확인해 보니 GraphRAG 는 “I don’t know” 라는 답을 자주 낸다. 구체적인 답을 주지 않는 쪽을 택한다는 뜻이다. GraphRAG 는 말뭉치 전체의 query-focused summarization(질의에 초점을 맞춘 요약)을 다루도록 설계되었으므로, 기존 멀티홉 QA 과제의 정확도에서는 가장 경쟁력 있는 접근이 아니다."
+      - "Effect of LLM choice. LLM 으로 GPT-4o 를 쓴 SiReRAG 와 GPT-3.5-Turbo 를 쓴 SiReRAG 의 성능을 비교하면, QA 성능은 크게 달라지지 않는다. 이 현상은 RAPTOR 에서도 같다. SiReRAG 와 RAPTOR 에서 LLM 의 선택은 요약 결과에만 영향을 주므로, 두 방법 모두 GPT-3.5-Turbo 면 충분히 좋은 선택이라고 본다. 따라서 연구자는 SiReRAG 로 색인할 때 비용 대비 효과가 더 좋은 해법을 택할 수 있다."
+      - table:
+          caption: "Table 5: SiReRAG 의 ablation study."
+          head:
+            [
+              "Variants",
+              "MuSiQue · EM",
+              "MuSiQue · F1",
+              "2Wiki · EM",
+              "2Wiki · F1",
+              "HotpotQA · EM",
+              "HotpotQA · F1",
+              "Average · EM",
+              "Average · F1",
+            ]
+          rows:
+            - [
+                "SiReRAG",
+                "**40.50**",
+                "**53.08**",
+                "**59.60**",
+                "**67.94**",
+                "**61.70**",
+                "**76.48**",
+                "**53.93**",
+                "**65.83**",
+              ]
+            - [
+                "(A): SiReRAG − Re. Summary",
+                "37.50",
+                "50.38",
+                "57.70",
+                "65.75",
+                "61.20",
+                "75.99",
+                "52.13",
+                "64.04",
+              ]
+            - [
+                "(B): SiReRAG + Proposition",
+                "39.10",
+                "51.80",
+                "58.10",
+                "65.53",
+                "60.80",
+                "75.26",
+                "52.67",
+                "64.20",
+              ]
+            - [
+                "(C): (B) − Aggregate",
+                "34.70",
+                "47.82",
+                "53.20",
+                "60.22",
+                "58.90",
+                "73.38",
+                "48.93",
+                "60.47",
+              ]
+            - [
+                "(D): (C) − Re. Summary",
+                "33.90",
+                "46.19",
+                "53.00",
+                "59.13",
+                "57.00",
+                "71.09",
+                "47.97",
+                "58.80",
+              ]
+            - [
+                "(E): Dual Clustering on Chunks",
+                "34.80",
+                "47.32",
+                "53.50",
+                "59.93",
+                "56.60",
+                "71.84",
+                "48.30",
+                "59.70",
+              ]
+      - h: "6.2 Ablation study"
+      - "SiReRAG 를 뜯어보려고 Table 5 와 같이 포괄적인 ablation 분석을 한다. 변형은 여러 가지다. (A) relatedness 트리의 재귀 요약을 뺀다. (B) 모든 명제를 검색 풀에 더하고, relatedness 트리의 묶은 명제와 재귀 요약은 모두 그대로 둔다. (C) (B)와 같지만 묶은 명제를 뺀다. (D) (C)와 같지만 relatedness 트리의 재귀 요약 설계까지 뺀다."
+      - "Entity clustering. (E)에서는 relatedness 트리를 따로 두지 않고, similarity 트리에 클러스터링 관점을 하나 더한다. 구체적으로 similarity 트리의 텍스트 청크 하나하나를, LLM 이 그 청크에서 엔티티 둘을 추출했다면 ‘This chunk mentions entity 1 and entity 2’ 로 단순화한다. 그다음 이렇게 단순화한 청크에 GMM(RAPTOR 와 같은 클러스터링 방법)을 돌린다. 클러스터링 결과가 나오면 원래 청크를 추가 클러스터로 묶어 similarity 트리에 덧붙인다. 그러면 트리의 더 높은 층이 두 클러스터링 관점을 모두 담게 된다. 이 추가 클러스터링 접근의 결과는 주로 엔티티가 좌우하므로, 엔티티 클러스터링을 적용해 similarity 트리 위에서 relatedness 를 모델링하는 셈이다. 이렇게 하면 proposition aggregate 를 없애고 그 쓸모를 살펴볼 수 있다."
+      - "Findings. 전반적으로 **모든 변형에서 성능이 떨어지며, SiReRAG 설계가 효과적임을 보여 준다.** 첫째, (A)와 (D)에서 보듯 relatedness 트리의 재귀 요약은 도움이 된다. 흥미롭게도 (B)에서 보듯 검색에 명제를 더 넣으면 성능에 나쁜 영향을 준다. SiReRAG 는 묶은 명제를 이미 갖고 있으므로, 중복된 정보를 검색 풀에 더하면 QA 성능이 떨어짐을 나타낸다. (C)에서는 **묶은 명제가 꼭 필요하다는 점도 확인된다. 묶은 명제를 빼면 성능이 크게 떨어진다.** 이것은 relatedness 로 묶은 지식을 similarity 트리에 더하면 개선이 생긴다는 중요한 지표이며, 3절에서 설명한 병목과 맞아떨어진다."
+      - "(A)와 (B)는 둘 다 Table 4 의 RAPTOR (GPT-4o)보다 성능이 좋으며, proposition aggregate 의 이점을 나타낸다. 반면 (E)는 similarity 와 relatedness 를 모두 모델링하는데도 SiReRAG 에 견주어 성능이 눈에 띄게 떨어진다. 이 결과는 relatedness 를 모델링하는 데 proposition aggregate 가 필요함을 보인다. 4.2절에서 설명했듯 proposition aggregate 는 텍스트 청크보다 잡음과 정보 중복을 더 효과적으로 줄인다. 그래서 데이터셋의 관련된 내용을 실어 나르는 효과적인 그릇이 된다."
+      - table:
+          caption: "Table 6: 특정 검색 방법을 골랐을 때 SiReRAG 의 적용 가능성. 색인을 하지 않는 모델에 SiReRAG 의 검색 풀을 넣어 주고 QA 성능이 오르는지 본다."
+          head:
+            [
+              "Variants",
+              "MuSiQue · EM",
+              "MuSiQue · F1",
+              "2Wiki · EM",
+              "2Wiki · F1",
+              "HotpotQA · EM",
+              "HotpotQA · F1",
+              "Average · EM",
+              "Average · F1",
+            ]
+          rows:
+            - [
+                "BM25",
+                "25.90",
+                "35.88",
+                "53.00",
+                "58.58",
+                "57.70",
+                "71.32",
+                "45.53",
+                "55.26",
+              ]
+            - [
+                "RAPTOR + BM25",
+                "27.00",
+                "38.91",
+                "50.60",
+                "57.00",
+                "56.90",
+                "70.88",
+                "44.83",
+                "55.60",
+              ]
+            - [
+                "SiReRAG + BM25",
+                "**35.00**",
+                "**47.66**",
+                "**58.20**",
+                "**65.72**",
+                "**61.70**",
+                "**75.88**",
+                "**51.63**",
+                "**63.09**",
+              ]
+            - [
+                "ColBERTv2",
+                "34.00",
+                "46.80",
+                "52.90",
+                "59.48",
+                "59.00",
+                "73.42",
+                "48.63",
+                "59.90",
+              ]
+            - [
+                "RAPTOR + ColBERTv2",
+                "34.20",
+                "47.17",
+                "50.30",
+                "57.51",
+                "57.90",
+                "72.31",
+                "47.47",
+                "59.00",
+              ]
+            - [
+                "SiReRAG + ColBERTv2",
+                "**38.10**",
+                "**51.32**",
+                "**56.70**",
+                "**64.74**",
+                "**60.90**",
+                "**75.72**",
+                "**51.90**",
+                "**63.93**",
+              ]
+      - h: "6.3 Applicability of SiReRAG"
+      - "특정 검색 방법을 골랐을 때 SiReRAG 를 얼마나 적용할 수 있는지 분석한다. 그래서 BM25 (Robertson & Walker, 1994)와 ColBERTv2 (Santhanam et al., 2022)를 reranking 기반의 추가 선택지로 고른다. SiReRAG 의 쓸모를 보이려고 두 방법을 SiReRAG 의 검색 풀 위에서 돌린다. 색인을 하지 않는 이 선택지들을 SiReRAG 가 어떻게 보완하는지는 Table 6 에 있다. 결과를 보면 **SiReRAG 를 쓰면 BM25 와 ColBERTv2 모두 크게 좋아진다.** 이 해법이 이런 방법의 앞 단계로서 갖는 이점을 보여 준다. 반면 RAPTOR 는 MuSiQue 에서만 QA 성능을 올리고 다른 데이터셋에서는 성능이 떨어진다. 따라서 멀티홉 추론에서는 SiReRAG 의 쓸모가 RAPTOR 를 넘어선다. self-ask (Press et al., 2023)라는 반복 검색(iterative retrieval) 방법에도 SiReRAG 를 적용했고, 부록 B 에서 보듯 성능이 크게 올랐다. 이 방법은 멀티홉 QA 에서 여러 검색 방법에 걸쳐 폭넓게 적용된다."
+      - h: "6.4 Efficiency of SiReRAG"
+      - "Table 7 에서 보듯, 5.3절에서 설명한 지표로 SiReRAG 와 RAPTOR 의 효율을 비교한다. 표의 모든 값에는 상위 후보 20개를 검색하는 시간과 GPT-4o 에 프롬프트를 주어 질의에 답하게 하는 시간이 들어 있다."
+      - "**평균적으로 RAPTOR 는 SiReRAG 보다 추론 시간이 짧다. SiReRAG 의 검색 풀이 더 크므로 예상한 결과다.** 그러나 앞에서 논의했듯 SiReRAG 는 추론 시간이 조금 더 긴 대신 성능이 훨씬 좋다. SiReRAG 가 여전히 효율이 적정한 방법인지 평가하려고 TPER 값을 계산해, 검색 풀 크기의 증가에 견준 전체 추론 시간의 증가를 잰다. **TPER 값이 모두 1보다 한참 낮으므로, SiReRAG 는 길거나 중복된 검색 후보를 많이 들이지 않고 적정한 효율을 보인다.**"
+      - table:
+          caption: "Table 7: SiReRAG 와 RAPTOR 의 효율. 두 방법이 검색 후보의 상당 부분을 공유하므로, TPER 열에서는 식 1 의 정의대로 SiReRAG 를 방법 A 로, RAPTOR 를 방법 B 로 둔다."
+          head:
+            [
+              "Model",
+              "MuSiQue · TPQ ↓",
+              "MuSiQue · TPER ↓",
+              "2Wiki · TPQ ↓",
+              "2Wiki · TPER ↓",
+              "HotpotQA · TPQ ↓",
+              "HotpotQA · TPER ↓",
+              "Average · TPQ ↓",
+              "Average · TPER ↓",
+            ]
+          rows:
+            - ["RAPTOR", "1.560", "-", "1.437", "-", "1.502", "-", "1.500", "-"]
+            - [
+                "SiReRAG",
+                "2.653",
+                "0.600",
+                "1.974",
+                "0.499",
+                "2.319",
+                "0.517",
+                "2.315",
+                "0.539",
+              ]
+  - heading: "7 Conclusion"
+    body:
+      - "이 논문은 지식 통합을 위해 멀티홉 추론 데이터셋을 색인해야 할 때, **similarity 나 relatedness 하나만 모델링하면 생기는 병목**을 밝힌다. 이 병목을 풀려고 **similarity 와 relatedness 를 모두 고려하는 혁신적인 RAG 색인 접근 SiReRAG 를 내놓는다.** SiReRAG 는 여러 멀티홉 QA 벤치마크에서 최고 수준의 색인 baseline 을 일관되게 앞선다."
+
+citations:
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive nlp tasks"
+    as: "RAG 가 전문적이고 늘 갱신되는 지식을 LLM 에 보탠다는 근거"
+    group: "RAG 일반"
+  - ref: "Gao et al., 2024"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "RAG 가 전문적이고 늘 갱신되는 지식을 LLM 에 보탠다는 근거"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Wang et al., 2024"
+    title: "Searching for best practices in retrieval-augmented generation"
+    as: "전형적인 RAG 파이프라인의 단계(청킹 ~ 응답 생성)를 든 근거"
+    group: "RAG 일반"
+    arxiv: "2407.01219"
+  - ref: "Sarthi et al., 2024"
+    title: "Raptor: Recursive abstractive processing for tree-organized retrieval"
+    as: "재귀 요약으로 비슷한 정보를 합치는 색인. similarity 트리가 따르는 방법"
+    group: "색인 방법"
+    arxiv: "2401.18059"
+    study: raptor
+  - ref: "Edge et al., 2024"
+    title: "From local to global: A graph rag approach to query-focused summarization"
+    as: "엔티티 지식 그래프로 말뭉치를 색인해 relatedness 를 종합하는 방법"
+    group: "색인 방법"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Liu et al., 2024"
+    title: "Lost in the middle: How language models use long contexts"
+    as: "긴 컨텍스트에서 LLM 이 추론에 어려움을 겪는다는 근거"
+    group: "긴 컨텍스트"
+  - ref: "Trivedi et al., 2022"
+    title: "Musique: Multihop questions via single-hop question composition"
+    as: "평가에 쓴 멀티홉 QA 데이터셋 MuSiQue"
+    group: "평가 데이터셋"
+    arxiv: "2108.00573"
+  - ref: "Ho et al., 2020"
+    title: "Constructing a multi-hop QA dataset for comprehensive evaluation of reasoning steps"
+    as: "평가에 쓴 멀티홉 QA 데이터셋 2WikiMultiHopQA"
+    group: "평가 데이터셋"
+  - ref: "Yang et al., 2018"
+    title: "HotpotQA: A dataset for diverse, explainable multi-hop question answering"
+    as: "평가에 쓴 멀티홉 QA 데이터셋 HotpotQA"
+    group: "평가 데이터셋"

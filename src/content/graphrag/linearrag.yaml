@@ -1,0 +1,335 @@
+name: LinearRAG
+paper: "LinearRAG: Linear Graph Retrieval Augmented Generation on Large-scale Corpora"
+authors:
+  - Luyao Zhuang
+  - Shengyuan Chen
+  - Yilin Xiao
+  - Huachi Zhou
+  - Yujing Zhang
+  - Hao Chen
+  - Qinggang Zhang
+  - Xiao Huang
+org: "The Hong Kong Polytechnic University"
+submitted: 2025-10-11
+venue: "ICLR 2026"
+arxiv: "2510.10114"
+version: 4
+code: https://github.com/DEEP-PolyU/LinearRAG
+license: arxiv
+family: expand
+relations:
+  cites:
+    - g-retriever
+    - gfm-rag
+    - hipporag
+    - hipporag-2
+    - kag
+    - lightrag
+    - ms-graphrag
+    - raptor
+    - rog
+    - tog
+  baselines:
+    - g-retriever
+    - gfm-rag
+    - hipporag
+    - hipporag-2
+    - lightrag
+    - ms-graphrag
+    - raptor
+why:
+  result: "QA 데이터셋 4종의 모든 지표에서 견준 방법을 전부 앞섰다. 2Wiki 의 GPT 채점 정확도가 63.70% 로, 2위 HippoRAG 의 59.90% 보다 높다. 색인과 검색에 쓰는 LLM 토큰은 0 이다."
+  contribution: "관계 추출 대신 가벼운 NER 만으로 엔티티 · 문장 · 문단을 잇는 그래프 Tri-Graph 를 만든다. 검색 때는 질문과 비슷한 문장을 타고 엔티티를 넓혀 찾고, 그 엔티티를 씨앗으로 Personalized PageRank 를 돌려 문단을 고른다."
+  problem: "그래프 RAG 는 LLM 으로 관계(트리플)를 추출해 그래프를 만든다. 이 추출은 비싸고, 틀리거나 서로 어긋나는 관계를 남긴다. 그 잡음 때문에 검색 품질이 벡터 RAG 보다 떨어지기도 한다."
+  baseline:
+    name: "그래프 RAG 8종"
+    text: "기준은 HippoRAG2 · GFM-RAG · LightRAG 를 비롯한 그래프 RAG 8종이다. 모든 방법에 같은 임베딩 모델(all-mpnet-base-v2)과 LLM(GPT-4o-mini)을 쓴다."
+kpis:
+  - label: "2Wiki 정확도(GPT 채점)"
+    value: "63.70%"
+    note: "2위 HippoRAG 59.90% · 높을수록 좋다"
+  - label: "Medical 정확도(GPT 채점)"
+    value: "63.72%"
+    note: "벡터 RAG(top-5) 61.68% · HippoRAG2 60.77%"
+  - label: "색인 시간(2Wiki)"
+    value: "249.78초"
+    note: "E²GraphRAG 534.60초 · HippoRAG2 1147.01초 · 짧을수록 좋다"
+  - label: "색인 · 검색 때 LLM 이 쓰는 토큰"
+    value: "0"
+    note: "HippoRAG2 는 입력 4.98M · 출력 1.22M (2Wiki)"
+abstract:
+  - "검색 증강 생성(RAG)은 외부 지식을 활용해 대형 언어 모델(LLM)의 환각을 줄이는 데 널리 쓰인다. 기존 RAG 시스템은 단순한 질문에는 효과적이지만, 정보가 조각나 흩어진 대규모 비정형 말뭉치에서는 어려움을 겪는다. 최근 연구는 지식 그래프를 넣어 관계 구조를 담고, 복잡한 멀티홉 추론 과제에서 더 폭넓게 검색한다. **그러나 기존의 그래프 RAG(GraphRAG) 방법은 그래프를 만들 때 불안정하고 비싼 관계 추출에 기댄다.** 그래서 틀리거나 일관되지 않은 관계가 섞인 잡음 많은 그래프가 자주 나오고, 이것이 검색 품질을 떨어뜨린다. 이 논문은 기존 그래프 RAG 시스템의 파이프라인을 다시 살펴보고 LinearRAG(Linear Graph-based Retrieval-Augmented Generation)를 제안한다. LinearRAG 는 그래프를 믿을 만하게 구축하고 문단을 정밀하게 검색하는 효율적인 프레임워크다. 구체적으로, **LinearRAG 는 가벼운 엔티티 추출과 semantic linking 만으로 Tri-Graph 라는 relation-free(관계 엣지가 없는) 계층 그래프를 만들어, 불안정한 관계 모델링을 피한다.** 이 새로운 그래프 구축 방식은 말뭉치 크기에 선형으로 확장되고 토큰을 추가로 쓰지 않아서, 원문 문단을 경제적이고 믿을 만하게 색인한다. 검색에서 LinearRAG 는 두 단계 전략을 쓴다. (i) local semantic bridging 으로 관련 엔티티를 활성화하고, 이어서 (ii) global importance aggregation 으로 문단을 검색한다. **네 데이터셋에서 한 폭넓은 실험은 LinearRAG 가 기준 모델들을 크게 앞선다는 것을 보인다.** 코드와 데이터셋은 https://github.com/DEEP-PolyU/LinearRAG 에 있다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "RAG 는 정보가 여러 문서에 고르지 않게 흩어진 대규모 비정형 말뭉치에서 어려움을 겪는다. 문서를 작은 청크로 잘라 색인하면 중요한 문맥이 끊기고, 복잡한 과제의 검색 정확도와 추론 능력이 떨어진다. 그래프 RAG 는 구조화된 그래프에 지식의 계층 구조를 담아 이 문제를 풀려 한다. RAPTOR · Microsoft 의 GraphRAG · LightRAG · HippoRAG 가 그 예다. **그런데 최근 연구들은 그래프 RAG 가 naive RAG(그래프 없이 임베딩 유사도로 문단을 찾는 RAG, 아래에서는 벡터 RAG)보다도 자주 낮은 성능을 낸다고 보고한다.**"
+      - fig: "Figure 1: RAG 시스템을 세 가지 방식으로 나눠 견준 그림."
+        id: "S1.F1"
+      - "저자들은 원인을 자동으로 만든 지식 그래프의 품질에서 찾는다. **관계 추출은 오류율이 높아서 엔티티 사이에 틀린 관계를 남긴다(local inaccuracy).** 추출할 때 전체의 일관성을 맞추는 장치도 없어서 그래프가 조각난다(global inconsistency). 커뮤니티 요약이나 topic modeling 으로 그래프를 다듬어도, 관계의 오류는 위 단계로 올라가며 커진다. **LinearRAG 는 관계 추출 대신 가벼운 엔티티 추출과 semantic linking 만으로 엔티티 · 문장 · 문단의 계층 그래프를 만든다.** 검색은 두 단계다. local semantic bridging 이 문맥상 관련된 엔티티를 활성화하고, global importance aggregation 이 Personalized PageRank 로 문단의 중요도를 모은다. 저자들은 이 설계가 색인 시간을 77% 넘게 줄이고, 벤치마크 네 데이터셋에서 최신 기준들을 앞선다고 밝힌다."
+      - quote: "The core idea of LinearRAG is to simplify the complex relational graph into a linear, easy-to-index view by focusing solely on modeling the semantics between target entities and the underlying text passages."
+      - attach: citations
+  - heading: "2 Preliminary Study"
+    body:
+      - "그래프가 RAG 시스템에 주는 영향을 살핀 예비 실험이다. 그래프 RAG 가 벡터 RAG 보다 자주 낮은 까닭을 그래프 구축의 결함에서 찾는다."
+      - h: "2.1 Performance Degradation in GraphRAG Systems"
+      - "GraphRAG-Bench 실험에서 그래프 RAG 는 관련 있을 만한 문단을 더 넓게 가져와 evidence recall(정답에 필요한 정보를 다 찾았는지)을 조금 올린다. 그 대가로 잡음과 모호한 문맥이 함께 들어온다. **LightRAG 와 HippoRAG 같은 그래프 RAG 의 context relevance(검색한 문단이 질문과 맞는 정도)는 36.86% ~ 54.61% 로, 벡터 RAG 의 62.87% 보다 크게 낮다.** 그래프의 약한 연결을 타고, “climate change impacts” 를 묻는 질문에 “economic policies” 문단이 딸려 오는 식이다."
+      - fig: "Figure 2: (a) Medical 데이터셋에서 벡터 RAG 와 그래프 RAG 의 정확도 · context relevance · evidence recall. (b) 관계 추출이 낳는 두 가지 오류의 사례."
+        id: "S2.F2"
+      - h: "2.2 Graph Quality and Error Analysis"
+      - "Figure 2(a) 의 성능 저하가 어디서 오는지 보려고 지식 그래프의 오류를 분석했다. **원인은 그래프 구축에 있었다. 명시적 관계 추출이 두 수준에서 오류를 낸다.**"
+      - list:
+          - "Local Inaccuracies — 사실과 다른 트리플이 나온다. “Einstein did not win the Nobel Prize for his theory of relativity” 가 (Einstein, won Nobel Prize for, theory of relativity) 로 뽑히는 식이다."
+          - "Global Inconsistencies — 추출이 문단마다 따로 이루어져서, 말뭉치 전체로 보면 겹치거나 모순되는 관계가 생긴다. “AI” 에 “Unsupervised Learning” · “NLP” · “CV” 가 계층 구분 없이 나란히 붙는 식이다."
+      - "이런 구조의 모호함이 검색을 잘못 이끌고 의미 잡음을 끌어들인다."
+      - h: "2.3 Discussion"
+      - "기존 그래프 RAG 파이프라인은 명시적 관계 추출과 트리플 표현에 크게 기댄다. 저자들은 여기에 근본 문제가 둘 있다고 본다. 첫째, 간결하고 정확한 트리플을 뽑는 일은 계산이 비싸고 언어적으로도 어렵다. “Rachel reluctantly agreed to go running with Phoebe” 같은 문장은 트리플 하나로 줄이면 뉘앙스를 잃는다. **둘째, 명시적 관계 추출은 필요하지 않다.** 문단들을 잇는 닻은 엔티티다. **관계의 뜻은 원문에 문맥째 남아 있어서, LLM 이 추론할 때 읽어 낸다.**"
+      - quote: "Aligned entities, rather than relations, serve as the primary anchors connecting information distributed across passages."
+  - heading: "3 The Framework of LinearRAG"
+    body:
+      - "저자들은 예비 실험에서 두 주장을 끌어낸다. 여러 문단에 나오는 같은 엔티티(aligned entities)가 흩어진 정보를 잇는 닻이다. 문맥 속의 관계는 원문 문단 안에 둘 때 가장 잘 보존된다. **이 주장에 따라 엔티티 · 문장 · 문단 노드로 그래프를 짜고, 검색을 엔티티 활성화와 문단 검색의 두 단계로 나눈다.** 그래프 구축과 검색의 비용이 모두 말뭉치 크기에 비례해서(Appendix D) 이름이 LinearRAG 다."
+      - fig: "Figure 3: LinearRAG 의 전체 흐름 — 오프라인의 Tri-Graph 구축과 온라인의 두 단계 검색."
+        id: "S2.F3"
+      - attach: figure
+      - h: "3.1 Token-free Graph Construction"
+      - "문단을 문장 부호에서 잘라 문장을 얻고, spaCy 같은 가벼운 모델의 NER 로 엔티티를 뽑는다. 문단 · 문장 · 엔티티가 Tri-Graph 의 세 가지 노드 V_p · V_s · V_e 다. **엣지는 두 가지다. 문단이 엔티티를 담고 있으면 contain 행렬 C 에, 문장이 엔티티를 언급하면 mention 행렬 M 에 적는다.**"
+      - eq: |-
+          C_ij = 1  if passage p_i contains entity e_j,  else 0    (C: |V_p| × |V_e|)    (1)
+          M_ij = 1  if sentence s_i mentions entity e_j,  else 0    (M: |V_s| × |V_e|)    (2)
+      - "새 문단이 들어오면 그 문단만 문장 분리 · NER · 엣지 추가를 거치므로, 전체 복잡도가 선형이다. C 와 M 은 희소 행렬로 저장해 메모리도 선형으로 든다. 원문 문단을 그대로 지식의 그릇으로 두어서, 저자들은 이 구축을 information-lossless 라고 부른다."
+      - quote: "Notably, NER is both precise and efficient compared with OpenIE, and can be performed using lightweight language models (e.g., BERT-based models in spaCy) without incurring LLM token costs."
+      - h: "3.2 Passage Retrieval"
+      - "그래프 검색은 정밀도와 재현율 사이의 균형이 중요하고, 멀티홉 질문에서 특히 그렇다. 그래서 엔티티를 정밀하게 활성화하는 단계와, 전체에서 중요한 문단을 불러오는 단계로 나눈다."
+      - h: "3.2.1 First Stage: Relevant Entity Activation via Semantic Bridging"
+      - "질문의 엔티티를 그래프와 직접 맞추기만 하면, 멀티홉 관계를 잇는 중간 엔티티를 놓친다. 이 단계는 세 걸음으로 그 중간 엔티티를 찾는다."
+      - list:
+          - "Initial entity activation — 질문 q 에서 뽑은 엔티티마다 그래프에서 가장 비슷한 엔티티를 찾는다. 그 유사도가 처음 활성화 점수 a_q 다."
+          - "Query-sentence relevance distribution — 질문과 말뭉치의 모든 문장 사이의 유사도를 벡터 σ_q 로 구한다."
+          - "Semantic propagation — 활성화된 엔티티를 언급한 문장에 σ_q 로 가중치를 주고, 그 문장에 함께 나온 엔티티로 점수를 넘긴다."
+      - eq: |-
+          a_q^t = MAX( Mᵀ (σ_q ⊙ (M a_q^(t−1))),  a_q^(t−1) )    (5)
+      - "**이 갱신을 n 번 되풀이하면 n 홉 떨어진 엔티티까지 활성화되고, n 은 보통 4 이하다.** 저자들은 이것을 명시적 관계 그래프 없이 하는 implicit relation matching 이라고 부른다."
+      - "Dynamic pruning. 전파가 깊어질수록 탐색 공간이 지수적으로 커지고, 관련 없는 엔티티가 새 씨앗이 된다. **그래서 새로 활성화된 엔티티는 점수가 임계값 δ 를 넘을 때만 다음 반복으로 넘기고, 넘는 엔티티가 없으면 전파를 끝낸다.**"
+      - h: "3.2.2 Second Stage: Passage Retrieval via Global Importance Aggregation"
+      - "첫 단계에서 활성화한 엔티티를 씨앗으로, 문단 – 엔티티 이분 그래프에서 Personalized PageRank(PPR)를 돌린다."
+      - eq: |-
+          I(v_i) = (1 − d) + d · Σ_{v_j ∈ B(v_i)} I(v_j) / deg(v_j)    (6)
+          I(v | v ∈ V_p) = ( λ · sim(q, v) + ln( 1 + Σ_{e_i ∈ E_a} a_q^(i) · ln(1 + N_{e_i}) / L_{e_i} ) ) · W_p    (7)
+      - "d 는 damping factor(보통 0.85)다. 엔티티 노드의 초깃값은 첫 단계의 활성화 점수다. **문단 노드의 초깃값은 질문과의 유사도 sim(q, v) 에 λ 를 곱한 값에, 그 문단에 든 활성화 엔티티 E_a 의 점수를 더한 값이다.** 엔티티 항에는 문단 안의 등장 횟수 N 과 엔티티의 hierarchical level L 이 들어간다. PPR 점수가 높은 top-k 문단이 검색 결과다."
+  - heading: "4 Experiments"
+    body:
+      - "실험은 세 질문에 답한다. 검색 품질 · 하이퍼파라미터 · 임베딩 모델 · 대규모 효율 · 사례 분석은 Appendix E 에 있다."
+      - list:
+          - "Q1 (Generation Accuracy) — 최신 그래프 RAG 보다 생성 성능이 높은가."
+          - "Q2 (Efficiency Analysis) — 비용과 시간이 얼마나 덜 드는가."
+          - "Q3 (Ablation Study) — 구성 요소마다 성능에 얼마나 기여하는가."
+      - h: "4.1 Experimental Setting"
+      - "Datasets. 멀티홉 QA 인 HotpotQA · 2WikiMultiHopQA(2Wiki) · MuSiQue 와 GraphRAG-Bench 의 Medical 데이터셋을 쓴다. 멀티홉 셋은 HippoRAG 와 같은 말뭉치에서 검증 세트 질문을 1,000개씩 고른다."
+      - "Baselines. 세 묶음이다."
+      - list:
+          - "Zero-shot LLM Inference — LLaMA3 (8B) · LLaMA3 (13B) · GPT-3.5-turbo · GPT-4o-mini 가 검색 없이 답한다."
+          - "Vanilla RAG(벡터 RAG) — 의미 기반 검색으로 상위 1 · 3 · 5개 문단을 가져온다."
+          - "GraphRAG Systems — KGP · G-Retriever · RAPTOR · E²GraphRAG · LightRAG · HippoRAG · GFM-RAG · HippoRAG2."
+      - "Evaluation Metrics. Contain-Match Accuracy(Contain-Acc.)는 정답이 응답 안에 있는지 본다. GPT-Evaluation Accuracy(GPT-Acc.)는 LLM 이 예측과 정답의 일치를 판정한다. Medical 은 정답이 긴 서술문이어서 GPT-Acc. 만 쓴다."
+      - "Implementations. 모든 방법이 같은 임베딩 모델(all-mpnet-base-v2)과 LLM(GPT-4o-mini)을 쓰고, 문단은 상위 5개를 검색한다."
+      - h: "4.2 Generation Accuracy (Q1)"
+      - "Obs. 1. 검색 없이 답한 LLM 이 모든 데이터셋에서 가장 낮다. MuSiQue 의 GPT-Acc. 가 GPT-4o-mini 15.80%, top-5 벡터 RAG 29.60% 다."
+      - "Obs. 2. 벡터 RAG 는 k 를 늘려도 오르는 폭이 줄어든다. 질문 속 엔티티와 핵심어에 치우쳐, 추론 사슬에 필요한 문서를 놓치기 때문이다. 저자들은 기준 가운데 HippoRAG2 가 대부분의 데이터셋에서 가장 높다고 적는다."
+      - "Obs. 3. **LinearRAG 가 모든 데이터셋에서 기준 전부를 앞선다. 2Wiki 의 GPT-Acc. 는 63.70% 로 2위 기준보다 약 3.80%p 높고, Contain-Acc. 는 70.20% 다.** 저자들은 그래프 RAG 의 성능이 관계 추출의 품질에 묶여 있다는 점을 까닭으로 든다."
+      - table:
+          caption: "Table 1: 네 데이터셋의 QA 정확도(%). llama · GPT 행은 검색 없이 답한 값이고, Retrieval (Top-k) 행은 벡터 RAG 다."
+          # prettier-ignore
+          head: ["Method", "HotpotQA · Contain-Acc.", "HotpotQA · GPT-Acc.", "2Wiki · Contain-Acc.", "2Wiki · GPT-Acc.", "MuSiQue · Contain-Acc.", "MuSiQue · GPT-Acc.", "Medical · GPT-Acc."]
+          # prettier-ignore
+          rows:
+            - ["llama-8B", "31.10", "27.30", "33.60", "16.20", "7.40", "8.10", "27.31"]
+            - ["llama-13B", "24.20", "16.80", "21.90", "10.50", "3.30", "4.40", "28.86"]
+            - ["GPT-3.5-turbo", "33.40", "43.20", "28.70", "31.00", "10.30", "21.90", "45.60"]
+            - ["GPT-4o-mini", "38.90", "40.20", "36.30", "31.40", "13.60", "15.80", "42.10"]
+            - ["Retrieval (Top-1)", "46.30", "49.10", "36.60", "31.70", "17.80", "21.10", "48.01"]
+            - ["Retrieval (Top-3)", "53.00", "56.00", "44.90", "39.70", "25.10", "27.50", "59.07"]
+            - ["Retrieval (Top-5)", "55.70", "58.60", "48.60", "43.00", "26.10", "29.60", "61.68"]
+            - ["KGP", "61.50", "60.90", "31.60", "30.00", "25.60", "30.10", "54.22"]
+            - ["G-retriever", "42.20", "40.60", "46.60", "27.10", "14.40", "15.50", "50.36"]
+            - ["RAPTOR", "55.90", "58.30", "50.10", "42.10", "23.30", "27.40", "55.75"]
+            - ["E²GraphRAG", "61.00", "63.90", "54.30", "38.10", "23.80", "26.20", "58.00"]
+            - ["LightRAG", "60.30", "59.50", "55.20", "39.00", "27.40", "28.60", "54.36"]
+            - ["HippoRAG", "57.00", "59.30", "66.10", "59.90", "29.30", "24.10", "55.04"]
+            - ["GFM-RAG", "62.70", "65.60", "66.80", "59.60", "29.90", "34.60", "56.07"]
+            - ["HippoRAG2", "62.90", "64.30", "62.70", "55.00", "31.00", "35.00", "60.77"]
+            - ["LinearRAG", "**64.30**", "**66.50**", "**70.20**", "**63.70**", "**33.90**", "**37.00**", "**63.72**"]
+      - h: "4.3 Efficiency Analysis (Q2)"
+      - "2Wiki 에서 색인 · 검색 단계의 LLM 토큰과 실행 시간을 견준다."
+      - "Obs. 4. 복잡한 그래프 구축은 색인과 검색 모두를 느리게 한다. LightRAG 는 색인에 4,933.22초, 검색에 10.963초가 걸린다."
+      - "Obs. 5. LLM 토큰을 줄여도 성능이 꼭 떨어지지는 않는다. HippoRAG 는 입력(prompt) 3.05M · 출력(completion) 0.98M 토큰, HippoRAG2 는 4.98M · 1.22M 토큰만 쓰고도 G-Retriever 와 LightRAG 보다 정확도가 높다."
+      - "Obs. 6. **LinearRAG 는 색인 249.78초, LLM 토큰 0 으로 파이프라인 전체에서 가장 빠르다.** **검색 시간만 보면 E²GraphRAG(0.053초)와 RAPTOR(0.062초)가 LinearRAG(0.093초)보다 짧다.** 다만 두 방법의 정확도는 46.20 과 46.10 으로, LinearRAG 의 66.95 보다 크게 낮다."
+      - quote: "In comparison, the lightweight pipeline of LinearRAG avoids LLM calls for both indexing and retrieval, which minimizes latency and eliminates token costs."
+      - table:
+          caption: "Table 2: 2Wiki 에서 잰 시간 · LLM 토큰 · 정확도. Accuracy 는 Contain-Acc. 와 GPT-Acc. 의 평균이다."
+          # prettier-ignore
+          head: ["Method", "Time (s) · Indexing", "Time (s) · Retrieval (Avg.)", "Token (×10⁶) · Prompt", "Token (×10⁶) · Completion", "Accuracy"]
+          # prettier-ignore
+          rows:
+            - ["G-retriever", "2745.94", "11.487", "6.05", "2.26", "36.85"]
+            - ["RAPTOR", "1323.57", "0.062", "0.81", "0.03", "46.10"]
+            - ["E²GraphRAG", "534.60", "**0.053**", "0.78", "0.08", "46.20"]
+            - ["LightRAG", "4933.22", "10.963", "35.52", "51.16", "47.10"]
+            - ["HippoRAG", "936.00", "1.461", "3.05", "0.98", "63.00"]
+            - ["GFM-RAG", "1202.77", "1.211", "3.05", "0.98", "63.20"]
+            - ["HippoRAG2", "1147.01", "1.694", "4.98", "1.22", "58.85"]
+            - ["LinearRAG", "**249.78**", "0.093", "**0**", "**0**", "**66.95**"]
+      - h: "4.4 Ablation Study (Q3)"
+      - "핵심 모듈 둘을 하나씩 뺀 변형을 네 데이터셋에서 견준다. 지표는 GPT-Acc. 와 Contain-Acc. 의 평균이다."
+      - list:
+          - "w/o Entity Activation — semantic bridging 을 건너뛰고, 질문에서 뽑은 엔티티를 그대로 쓴다."
+          - "w/o Global Importance Aggregation — Personalized PageRank 를 건너뛰고, 첫 단계의 활성화 점수로 바로 문서를 고른다."
+      - fig: "Figure 4: 두 변형과 전체 구성의 정확도를 네 데이터셋에서 견준 ablation 결과."
+        id: "S4.F4"
+      - "Obs. 7. **두 모듈 모두 최적 성능에 꼭 필요하다.** 첫 단계는 멀티홉 질문에 숨은 논리 관계를 드러내고, 둘째 단계는 문서의 중요도를 전체 관점에서 매긴다."
+  - heading: "5 Conclusion"
+    body:
+      - "LinearRAG 는 비싸고 오류가 많은 관계 추출을 가벼운 엔티티 추출로 바꿔, 그래프 구축을 단순하게 만든 그래프 RAG 프레임워크다. 엔티티 · 문장 · 문단의 계층 그래프 위에서 두 단계 검색이 지역 구조와 전역 구조의 정보를 함께 쓴다. **실험에서 LinearRAG 는 검색 정밀도, 생성 정확도, 확장성 모두에서 최신 기준을 꾸준히 앞선다.**"
+      - quote: "In this work, we introduce LinearRAG, a novel GraphRAG framework that simplifies graph construction by replacing costly and error-prone relation extraction with lightweight entity extraction."
+citations:
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: a survey"
+    as: "RAG 가 외부 지식 베이스로 LLM 을 보강한다는 근거(서베이)"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive nlp tasks"
+    as: "RAG 가 외부 지식 베이스로 LLM 을 보강한다는 근거"
+    group: "RAG 일반"
+  - ref: "Zhou et al., 2025a"
+    title: "Taming language models for text-attributed graph learning with decoupled aggregation"
+    as: "RAG 가 외부 지식 베이스로 LLM 을 보강한다는 근거"
+    group: "RAG 일반"
+  - ref: "Zhang et al., 2025c"
+    title: "FaithfulRAG: fact-level conflict modeling for context-faithful retrieval-augmented generation"
+    as: "RAG 가 외부 지식 베이스로 LLM 을 보강한다는 근거"
+    group: "RAG 일반"
+    arxiv: "2506.08938"
+  - ref: "Sun et al., 2024"
+    title: "Think-on-graph: deep and responsible reasoning of large language model on knowledge graph"
+    as: "검색한 문맥이 방대하고 정돈되지 않아 정확도와 일관성이 흔들린다는 근거"
+    group: "RAG 의 한계"
+    study: tog
+  - ref: "Zhang et al., 2024"
+    title: "Knowgpt: knowledge graph based prompting for large language models"
+    as: "검색한 문맥이 방대하고 정돈되지 않아 정확도와 일관성이 흔들린다는 근거"
+    group: "RAG 의 한계"
+  - ref: "Borgeaud et al., 2022"
+    title: "Improving language models by retrieving from trillions of tokens"
+    as: "문서를 작은 청크로 잘라 색인하는 접근"
+    group: "RAG 의 한계"
+  - ref: "Izacard et al., 2023"
+    title: "Atlas: few-shot learning with retrieval augmented language models"
+    as: "문서를 작은 청크로 잘라 색인하는 접근"
+    group: "RAG 의 한계"
+  - ref: "Jiang et al., 2023"
+    title: "Active retrieval augmented generation"
+    as: "문서를 작은 청크로 잘라 색인하는 접근"
+    group: "RAG 의 한계"
+  - ref: "Han et al., 2024"
+    title: "Retrieval-augmented generation with graphs (graphrag)"
+    as: "청크 분할이 문맥을 잃는다는 근거, 그래프가 지식의 계층 구조를 담는다는 근거"
+    group: "그래프 RAG 개관"
+    arxiv: "2501.00309"
+  - ref: "Zhang et al., 2025b"
+    title: "A survey of graph retrieval-augmented generation for customized large language models"
+    as: "청크 분할이 문맥을 잃는다는 근거, 그래프 RAG 패러다임의 근거(서베이)"
+    group: "그래프 RAG 개관"
+    arxiv: "2501.13958"
+  - ref: "Procko and Ochoa, 2024"
+    title: "Graph retrieval-augmented generation for large language models: a survey"
+    as: "그래프 RAG 패러다임의 근거(서베이)"
+    group: "그래프 RAG 개관"
+  - ref: "Xiao et al., 2025a"
+    title: "GraphRAG-bench: challenging domain-specific reasoning for evaluating graph retrieval-augmented generation"
+    as: "그래프 RAG 패러다임의 근거(벤치마크)"
+    group: "그래프 RAG 개관"
+    arxiv: "2506.02404"
+  - ref: "Xiang et al., 2025"
+    title: "When to use graphs in rag: a comprehensive analysis for graph retrieval-augmented generation"
+    as: "그래프 RAG 패러다임의 근거, 그래프 RAG 가 벡터 RAG 보다 자주 낮다는 보고"
+    group: "그래프 RAG 개관"
+    arxiv: "2506.05690"
+  - ref: "Sarthi et al., 2024"
+    title: "RAPTOR: recursive abstractive processing for tree-organized retrieval"
+    as: "재귀 요약으로 지식을 묶은 초기 연구, topic modeling 으로 그래프를 다듬는 예"
+    group: "그래프 RAG 방법"
+    study: raptor
+  - ref: "Edge et al., 2024"
+    title: "From local to global: a graph rag approach to query-focused summarization"
+    as: "커뮤니티 탐지와 LLM 요약으로 지식을 묶은 초기 연구, 커뮤니티 요약으로 그래프를 다듬는 예"
+    group: "그래프 RAG 방법"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Luo et al., 2025"
+    title: "GFM-rag: graph foundation model for retrieval augmented generation"
+    as: "query-dependent GNN 을 넣어 멀티홉 일반화를 높인 방법"
+    group: "그래프 RAG 방법"
+    arxiv: "2502.01113"
+    study: gfm-rag
+  - ref: "He et al., 2024"
+    title: "G-retriever: retrieval-augmented generation for textual graph understanding and question answering"
+    as: "Prize Collecting Steiner Tree 를 목적 함수로 넣은 방법"
+    group: "그래프 RAG 방법"
+    arxiv: "2402.07630"
+    study: g-retriever
+  - ref: "Guo et al., 2024"
+    title: "LightRAG: simple and fast retrieval-augmented generation"
+    as: "dual-level 색인으로 확장성과 효율을 높인 방법"
+    group: "그래프 RAG 방법"
+    arxiv: "2410.05779"
+    study: lightrag
+  - ref: "Gutiérrez et al., 2024"
+    title: "HippoRAG: neurobiologically inspired long-term memory for large language models"
+    as: "인지 과정에서 착안해 Personalized PageRank 로 멀티홉 검색을 하는 방법"
+    group: "그래프 RAG 방법"
+    study: hipporag
+  - ref: "Gutiérrez et al., 2025"
+    title: "From rag to memory: non-parametric continual learning for large language models"
+    as: "HippoRAG 를 개선한 HippoRAG2, 커뮤니티 요약으로 그래프를 다듬는 예"
+    group: "그래프 RAG 방법"
+    arxiv: "2502.14802"
+    study: hipporag-2
+  - ref: "Han et al., 2025"
+    title: "Rag vs. graphrag: a systematic evaluation and key insights"
+    as: "그래프 RAG 가 벡터 RAG 보다 자주 낮다는 보고"
+    group: "그래프 RAG 의 성능 저하"
+    arxiv: "2502.11371"
+  - ref: "Zhou et al., 2025b"
+    title: "In-depth analysis of graph-based rag in a unified framework"
+    as: "그래프 RAG 가 벡터 RAG 보다 자주 낮다는 보고"
+    group: "그래프 RAG 의 성능 저하"
+    arxiv: "2503.04338"
+  - ref: "Zhuang et al., 2025"
+    title: "LoSemB: logic-guided semantic bridging for inductive tool retrieval"
+    as: "그래프 RAG 가 벡터 RAG 보다 자주 낮다는 보고"
+    group: "그래프 RAG 의 성능 저하"
+    arxiv: "2508.07690"
+  - ref: "Wang et al., 2025"
+    title: "ArchRAG: attributed community-based hierarchical retrieval-augmented generation"
+    as: "커뮤니티 요약으로 그래프를 다듬는 예"
+    group: "그래프 RAG 방법"
+    arxiv: "2502.09891"
+indexing:
+  - name: "문장 나누기"
+    text: "문단을 문장 부호(마침표 · 느낌표 등)에서 잘라 문장으로 나눈다."
+  - name: "엔티티 뽑기"
+    text: "spaCy 같은 가벼운 NER 모델이 엔티티를 뽑는다. 이 단계에 드는 LLM 토큰은 0 이다."
+  - name: "Tri-Graph 잇기"
+    text: "엔티티 · 문장 · 문단이 노드다. 엔티티를 그 엔티티가 나온 문장과 문단에 잇는다. 두 연결을 희소 행렬 M(문장 – 엔티티)과 C(문단 – 엔티티)로 저장한다."
+  - name: "임베딩 저장"
+    text: "문단 · 문장 · 엔티티의 임베딩을 저장한다. 새 문단이 오면 그 문단만 같은 단계를 거친다."
+retrieval:
+  - name: "씨앗 엔티티"
+    text: "spaCy 로 질문에서 엔티티를 뽑고, 그래프에서 가장 비슷한 엔티티를 찾는다. 그 유사도가 처음 활성화 점수다."
+  - name: "문장 유사도"
+    text: "질문과 말뭉치의 모든 문장 사이의 유사도를 구한다."
+  - name: "Semantic bridging"
+    text: "활성화된 엔티티를 언급한 문장 가운데 질문과 비슷한 문장을 타고, 그 문장의 다른 엔티티로 점수를 넘긴다. 점수가 임계값 δ 를 넘는 엔티티만 다음 반복으로 간다."
+  - name: "Personalized PageRank"
+    text: "활성화된 엔티티를 씨앗으로 문단 – 엔티티 그래프에서 PageRank 를 돌린다. 문단의 초깃값은 질문과의 유사도와 문단에 든 활성화 엔티티의 점수를 합친 값이다."
+  - name: "문단 뽑기"
+    text: "점수가 높은 상위 k 개 문단을 LLM 에 주고 답을 쓰게 한다."

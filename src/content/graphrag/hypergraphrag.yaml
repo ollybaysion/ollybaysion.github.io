@@ -1,0 +1,758 @@
+name: HyperGraphRAG
+paper: "HyperGraphRAG: Retrieval-Augmented Generation via Hypergraph-Structured Knowledge Representation"
+authors:
+  - Haoran Luo
+  - Haihong E
+  - Guanting Chen
+  - Yandan Zheng
+  - Xiaobao Wu
+  - Yikai Guo
+  - Qika Lin
+  - Yu Feng
+  - Zemin Kuang
+  - Meina Song
+  - Yifan Zhu
+  - Luu Anh Tuan
+org: "Beijing University of Posts and Telecommunications · Nanyang Technological University 외 4곳"
+submitted: 2025-03-27
+venue: NeurIPS 2025
+arxiv: "2503.21322"
+version: 3
+code: https://github.com/LHRLAB/HyperGraphRAG
+license: cc-by-nc-sa
+family: index
+relations:
+  cites:
+    - hipporag-2
+    - kag
+    - lightrag
+    - minirag
+    - ms-graphrag
+    - pathrag
+  baselines:
+    - hipporag-2
+    - lightrag
+    - ms-graphrag
+    - pathrag
+why:
+  result: "다섯 도메인 모두에서 답의 정확도(F1) · 검색 유사도(R-S) · 생성 품질(G-E)이 견준 여섯 방법보다 높다. Medicine 도메인의 F1 이 35.35 이고, StandardRAG 는 27.90 이다."
+  contribution: "LLM 이 문서에서 하이퍼엣지를 뽑아 지식 하이퍼그래프를 만든다. 하이퍼엣지 하나는 엔티티 여러 개를 한꺼번에 잇는다. 질문과 비슷한 엔티티와 하이퍼엣지를 벡터로 찾고, 청크와 합쳐 답한다."
+  problem: "일반 그래프의 엣지 하나는 엔티티 둘만 잇는다. 그래서 기존 그래프 기반 RAG 는 엔티티 셋 이상이 얽힌 사실(n항 관계)을 이항 관계 여러 개로 쪼개고, 그 과정에서 지식이 흩어진다."
+  baseline:
+    name: "StandardRAG"
+    text: "기준은 StandardRAG 다. 문서를 청크로 자르고 벡터 유사도로 청크를 찾는 전통적인 RAG 다."
+kpis:
+  - label: "답의 정확도 F1 (Medicine)"
+    value: "35.35"
+    note: "StandardRAG 27.90 · 높을수록 좋다 · 답과 정답이 낱말 수준에서 겹치는 정도"
+  - label: "검색 유사도 R-S (Medicine)"
+    value: "70.19"
+    note: "StandardRAG 62.57 · 높을수록 좋다 · 검색한 지식이 정답 지식과 닮은 정도"
+  - label: "생성 품질 G-E (Medicine)"
+    value: "59.35"
+    note: "StandardRAG 55.66 · 높을수록 좋다 · LLM 이 일곱 차원에서 매긴 점수의 평균"
+  - label: "질문 하나에 답하는 시간"
+    value: "0.256초"
+    note: "StandardRAG 0.147초 · LightRAG 0.359초 · 짧을수록 좋다"
+abstract:
+  - "표준 검색 증강 생성(Retrieval-Augmented Generation, RAG)은 청크 기반 검색에 기댄다. GraphRAG 는 그래프 기반 지식 표현으로 이 접근을 한 걸음 발전시킨다. 그러나 **기존 그래프 기반 RAG 접근은 이항 관계(binary relation)에 묶여 있다. 일반 그래프의 엣지 하나는 엔티티 둘만 잇기 때문이다.** 그래서 현실 지식에 있는 n항 관계(n-ary relation, n ≥ 2)를 표현하는 능력이 제한된다. 이 연구에서는 **HyperGraphRAG 를 제안한다. 하이퍼엣지(hyperedge)로 n항 관계 사실을 표현하는 첫 하이퍼그래프 기반 RAG 방법이다.** HyperGraphRAG 는 지식 하이퍼그래프 구축, 검색, 생성으로 이어지는 전체 파이프라인을 갖춘다. 의학, 농업, 컴퓨터 과학, 법률 분야의 실험에서 HyperGraphRAG 는 답의 정확도, 검색 효율, 생성 품질 모두에서 표준 RAG 와 기존 그래프 기반 RAG 방법을 앞선다. 데이터와 코드는 https://github.com/LHRLAB/HyperGraphRAG 에 공개되어 있다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - fig: "Figure 1: HyperGraphRAG 를 나타낸 그림."
+        id: "S1.F1"
+      - "검색 증강 생성(Retrieval-Augmented Generation, RAG) (10, 6)은 지식 검색을 대규모 언어 모델(LLM) (17, 28)과 결합해 지식 집약적 과제에서 큰 진전을 이루었다. 그 덕에 사실을 인식하는 능력과 생성 정확도가 높아졌다. 표준 RAG 는 보통 청크 기반 검색에 기댄다. 문서를 고정 길이의 텍스트 청크로 나누고 밀집 벡터(dense vector) 유사도로 청크를 검색하는데, **이 방식은 엔티티 사이의 관계를 놓친다.** 최근에는 GraphRAG (2)가 유망한 방향으로 떠올랐다. GraphRAG 는 지식을 그래프로 구조화해 엔티티 사이의 관계를 담으며, 검색 효율과 지식 기반 생성을 개선할 잠재력이 있다 (18)."
+      - "그러나 일반 그래프의 엣지 하나는 엔티티 둘만 잇는다. 그래서 **기존 그래프 기반 RAG 접근 (2, 7, 1, 8)은 모두 이항 관계(binary relation)에 갇혀 있다. 현실의 도메인 지식에는 셋 이상의 엔티티 사이에 성립하는 n항 관계(n-ary relation)가 널리 퍼져 있는데, 이를 모델링하기에는 부족하다** (25). 의학 도메인의 예를 Figure 2 에서 볼 수 있다. “혈청 크레아티닌 수치가 115–133 μmol/L 인 남성 고혈압 환자는 경도 혈청 크레아티닌 상승으로 진단한다”라는 사실을 표현하려면, 이 사실을 이항 관계 트리플 여러 개로 쪼개야 한다. Gender:(Hypertensive patient, Male) 과 Diagnosed_with:(Hypertensive patient, Mild serum creatinine elevation) 같은 트리플이다. 이렇게 바꾸는 과정에서 표현이 성기게 흩어진다(representation sparsity)."
+      - fig: "Figure 2: 지식 표현의 비교. 표준 RAG 는 청크를 단위로 쓰고, GraphRAG 는 그래프로 이항 관계를 담고, HyperGraphRAG 는 하이퍼엣지로 n항 관계를 모델링한다."
+        id: "S1.F2"
+      - "이 한계를 넘으려고 **HyperGraphRAG 를 제안한다. Figure 1 에 보인 것처럼, 하이퍼그래프 구조의 지식 표현 위에 세운 새로운 그래프 기반 RAG 방법이다.** 이항 관계에 묶인 기존 그래프 기반 RAG 방법과 달리, HyperGraphRAG 는 하이퍼엣지로 n항 관계 사실을 표현한다. **하이퍼엣지 하나는 엔티티 n 개(n ≥ 2)를 잇는다.** 예를 들면 Hyperedge:(Hypertensive patient, Male, Serum creatinine levels between 115–133 μmol/L, Mild serum creatinine elevation) 이다. 하이퍼엣지는 저마다 자연어 설명으로 표현한다. 이 설계는 지식의 완전성, 구조의 표현력, 추론 능력을 보장하고, 그래서 지식 집약적 응용을 더 폭넓게 뒷받침한다."
+      - "HyperGraphRAG 는 세 가지 핵심 단계로 이루어진다. 첫째, 지식 하이퍼그래프 구축 방법을 제안한다. **LLM 기반 n항 관계 추출로 여러 엔티티 사이의 관계를 추출하고 구조화한다.** 이렇게 얻은 하이퍼그래프는 이분 그래프(bipartite graph) 데이터베이스에 저장한다. 효율적으로 검색하도록 엔티티와 하이퍼엣지의 벡터 데이터베이스도 따로 둔다. 둘째, 하이퍼그래프 검색 전략을 만든다. 벡터 유사도 검색으로 관련 엔티티와 하이퍼엣지를 찾아, 검색한 지식이 정확하면서 문맥에도 맞도록 한다. 마지막으로 하이퍼그래프 유도 생성(hypergraph-guided generation) 방식을 도입한다. **검색한 n항 사실을 전통적인 청크 기반 RAG 의 단락과 결합해 응답 품질을 높인다.**"
+      - "효과를 검증하려고 의학, 농업, 컴퓨터 과학, 법률 등 지식 집약적인 여러 도메인 (7)에서 실험한다. 결과를 보면 **HyperGraphRAG 는 답의 정확도, 검색 효율, 생성 품질에서 표준 RAG 와 기존 그래프 기반 RAG 방법을 앞선다.** 실제 응용에 쓰일 잠재력이 크다는 것을 보여 준다."
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "Graph-based RAG. GraphRAG (2)는 그래프 기반 검색으로 LLM 의 생성을 개선한 첫 그래프 기반 RAG 방법이다. GraphRAG 를 바탕으로 여러 방법 (26, 22, 11, 4, 23)이 저마다 다른 응용에 맞는 그래프 기반 RAG 를 만드는 데 집중한다. LightRAG (7)는 그래프 색인과 갱신으로 효율을 높인다. PathRAG (1)와 HippoRAG2 (8)는 경로 가지치기(path pruning)와 Personalized PageRank 로 검색을 다듬는다. 그러나 **이 방법들은 모두 이항 관계에 기대고 있어서 지식의 표현력이 제한된다.** 이 연구에서는 HyperGraphRAG 를 제안한다. **하이퍼그래프 구조의 지식 표현을 쓰는 첫 그래프 기반 RAG 방법이다.** Table 1 에서 기존 방법 몇 가지를 HyperGraphRAG 와 비교한다."
+      - "Hypergraph Representation. 하이퍼그래프 구조의 지식 표현은 일반 그래프가 n항 관계를 모델링할 때 드러내는 한계를 넘는 것이 목표다 (15). 초기 방법 (25, 27, 12, 21)은 여러 임베딩 기법으로 n항 관계의 엔티티를 표현한다. 이후의 방법 (5, 24, 14)은 GNN 이나 attention 으로 임베딩을 강화한다. 그러나 **기존 방법은 주로 링크 예측(link prediction)에 초점을 둔다.** 한편 하이퍼그래프는 그래프 기반 RAG 의 지식 표현을 강화할 잠재력도 보인다."
+      - table:
+          caption: "Table 1: NaiveGeneration, StandardRAG, 일부 GraphRAG 계열 baseline, 그리고 제안하는 HyperGraphRAG 의 지식 구축 방법과 검색 방법 비교. 𝒦 는 구축한 지식 전체를, K*_q 는 사용자 질문 q 가 주어졌을 때 검색한 지식을 나타낸다."
+          head: ["Method", "Knowledge Construction", "Knowledge Retrieval"]
+          rows:
+            - ["NaiveGeneration", "𝒦 = ∅.", "K*_q = ∅."]
+            - [
+                "StandardRAG",
+                "𝒦 = {c_1, …, c_N}, where c_i is a chunk.",
+                "K*_q = K_chunk = Top_k{ c ∈ 𝒦 | sim(h_q, h_c) }",
+              ]
+            - [
+                "GraphRAG (2)",
+                "𝒦 = S = {s_g | g ∈ Community(G)}, where S is the community summary set.",
+                "K*_q = Detect{s_g ∈ S | q}, where detected community summaries are retrieved.",
+              ]
+            - [
+                "LightRAG (7)",
+                "𝒦 = G = (V, E), where V & E are entity & relation sets.",
+                "K*_q = ℱ{v ∈ V, e ∈ E | q} ∪ K_chunk, where entities & relations are retrieved with chunks.",
+              ]
+            - [
+                "PathRAG (1)",
+                "𝒦 = G = (V, E), where G is the same as LightRAG’s.",
+                "K*_q = Prune{p ∈ P_q | q}, where relational paths are retrieved via pruning.",
+              ]
+            - [
+                "HippoRAG2 (8)",
+                "𝒦 = G = (V ∪ M, E), where V & M are phrase & passage nodes.",
+                "K*_q = PageRank{m ∈ M | q}, where passages are retrieved via Personalized PageRank.",
+              ]
+            - [
+                "HyperGraphRAG (ours)",
+                "𝒦 = G_H = (V, E_H), where G_H is structured as a hypergraph.",
+                "K*_q = ℱ_n{v ∈ V | q} ∪ ℱ_n{e ∈ E_H | q} ∪ K_chunk, where n-ary relational facts are retrieved with chunks.",
+              ]
+  - heading: "3 Preliminaries"
+    body:
+      - "Definition 1: RAG. 질문 q 와 도메인 지식 K 가 주어지면, 표준 RAG 는 먼저 q 를 바탕으로 K 에서 관련 문서 조각 d 를 고른다. 그다음 q 와 d 를 바탕으로 답 y 를 생성한다. 확률 모델은 다음과 같이 쓴다."
+      - eq: |-
+          P(y|q) = Σ_{d∈K} P(y|q, d) P(d|q, K)    (1)
+      - "Definition 2: Graph-based RAG. 그래프 기반 RAG 는 지식을 그래프 구조 G = (V, E) 로 표현해 검색을 최적화한다. 여기서 V 는 엔티티의 집합이고 E 는 엔티티 사이 관계의 집합이다. G 는 F = (e, V_e) ∈ G 꼴의 사실들로 이루어진다. e 는 관계이고 V_e 는 e 에 연결된 엔티티 집합이다. 질문 q 가 주어지면 검색 과정은 다음과 같이 정의한다."
+      - eq: |-
+          P(y|q) = Σ_{F∈G} P(y|q, F) P(F|q, G)    (2)
+      - "Definition 3: Hypergraph. **하이퍼그래프 G_H = (V, E_H) (29)는 일반화된 그래프다.** 여기서 V 는 엔티티 집합이고 E_H 는 하이퍼엣지 집합이다. **하이퍼엣지 e_H ∈ E_H 하나하나는 엔티티를 둘 이상 잇는다.**"
+      - eq: |-
+          V_{e_H} = (v_1, v_2, ..., v_n),   n ≥ 2    (3)
+      - "일반 그래프에서는 관계가 이항, 곧 V_e = (v_h, v_t) 다. 이와 달리 하이퍼그래프는 n항 관계 사실 F_n = (e_H, V_{e_H}) ∈ G_H 를 모델링한다."
+      - fig: "Figure 3: HyperGraphRAG 의 개요. 도메인 지식에서 지식 하이퍼그래프를 구축하고, 사용자 질문을 바탕으로 n항 사실을 검색하고, 지식이 담긴 응답을 생성한다."
+        id: "S3.F3"
+  - heading: "4 Method: HyperGraphRAG"
+    body:
+      - "이 절에서는 Figure 3 에 보인 HyperGraphRAG 를 소개한다. 지식 하이퍼그래프 구축, 하이퍼그래프 검색 전략, 하이퍼그래프 유도 생성을 차례로 다룬다."
+      - attach: figure
+      - h: "4.1 Knowledge Hypergraph Construction"
+      - "지식을 표현하고 저장하려고 지식 하이퍼그래프 구축 방법을 제안한다. 이 방법은 n항 관계 추출, 이분 그래프 꼴의 하이퍼그래프 저장, 벡터 표현 저장으로 이루어진다."
+      - "N-ary Relation Extraction. 지식 하이퍼그래프 G_H 를 구축하는 첫 단계는 자연어 문서 d ∈ K 에서 n항 관계 사실 F_n 을 여러 개 추출하는 일이다. 전통적인 hyper-relation (21), 이벤트 (13), 그 밖의 n항 관계 모델 (15)과 달리, LLM 시대에 맞게 엔티티 사이의 n항 관계를 더 풍부하고 다양하게 보존하려고 새로운 n항 관계 표현 F_n = (e_H, V_{e_H}) 를 제안한다. **이 표현은 구조화된 관계 대신 자연어 설명으로, 여러 엔티티 V_{e_H} 사이의 하이퍼엣지 e_H 를 나타낸다.** 구체적으로는 다음과 같다."
+      - list:
+          - "(a) Hyperedge: 입력 텍스트 d 가 주어지면 이를 서로 독립인 지식 조각 여러 개로 나누고, **조각 하나하나를 하이퍼엣지로 삼는다.** 곧 E_H^d = {e_1, e_2, ..., e_k} 다. 하이퍼엣지 e_i = (e_i^text, e_i^score) 는 두 부분으로 이루어진다. 하나는 자연어 설명 e_i^text 다. 다른 하나는 신뢰도 점수 e_i^score ∈ (0, 10] 이며, e_i 와 d 가 얼마나 관련 있는지를 나타낸다."
+          - "(b) Entity: 하이퍼엣지 e_i 마다 엔티티 인식을 수행해, 그 안에 든 엔티티를 모두 추출한다. 곧 V_{e_i} = {v_1, v_2, ..., v_n} 이며, V_{e_i} 는 e_i 에 딸린 엔티티 집합이다. 엔티티 v_j = (v_j^name, v_j^type, v_j^explain, v_j^score) 는 네 부분으로 이루어진다. 엔티티 이름 v_j^name ⊆ e_i^text, 유형 v_j^type, 설명 v_j^explain, 그리고 신뢰도 점수 v_j^score ∈ (0, 100] 이다. 신뢰도 점수는 추출이 얼마나 확실한지를 나타낸다."
+      - "이 하이퍼그래프 구조의 지식 표현에 따라 n항 관계 추출 프롬프트 p_ext 를 설계한다(자세한 내용은 부록 A.1 에 있다). 이 프롬프트를 받은 LLM π 는 지식 조각 분할과 엔티티 인식을 end-to-end 로 수행하고, n항 관계 사실 집합 F_n^d 를 만든다."
+      - eq: |-
+          F_n^d = {f_1, f_2, ..., f_k} ∼ π(F_n | p_ext, d)    (4)
+      - "여기서 추출한 n항 관계 사실 f_i = (e_i, V_{e_i}) 는 해당 하이퍼엣지 e_i 와 거기에 딸린 엔티티 집합 V_{e_i} 의 정보를 담는다. n항 관계 추출로 모든 문서 d ∈ K 를 하이퍼엣지와 엔티티로 바꾸어 완전한 지식 하이퍼그래프 G_H 를 만든다."
+      - "Proposition 1. 하이퍼그래프 구조의 지식 표현은 이항 표현보다 더 포괄적이다."
+      - "실험 결과는 5.4절에, 증명은 부록 B.1 에 싣는다. ∎"
+      - "Bipartite Hypergraph Storage. n항 관계를 추출한 뒤에는, 구축한 지식 하이퍼그래프 G_H 를 그래프 데이터베이스에 저장해 효율적인 질의를 뒷받침한다. **지식 하이퍼그래프 G_H = (V, E_H) 는 이분 그래프 구조 G_B = (V_B, E_B) = Φ(G_H) 로 표현해 일반 그래프 데이터베이스에 저장한다.** 여기서 Φ 는 다음과 같이 정의한 변환 함수다."
+      - eq: |-
+          Φ:  V_B = V ∪ E_H,   E_B = {(e_H, v) | e_H ∈ E_H, v ∈ V_{e_H}}    (5)
+      - "여기서 V_B 는 G_B 의 노드 집합이며, G_H 의 엔티티 집합 V 와 하이퍼엣지 집합 E_H 를 합쳐서 만든다. 엣지 집합 E_B 는 하이퍼엣지 e_H ∈ E_H 하나하나와 거기에 딸린 엔티티 v ∈ V_{e_H} 사이의 연결을 담는다."
+      - "G_B 를 바탕으로 하이퍼엣지 e_H 에 딸린 엔티티를 모두 질의하거나, 특정 엔티티 v 에 연결된 하이퍼엣지를 모두 질의하는 일을 효율적으로 할 수 있다. 그래서 일반 그래프 데이터베이스의 최적화된 질의 효율을 누리면서, 하이퍼그래프 구조의 지식 표현도 온전히 보존한다."
+      - "또한 G_B 는 동적 확장으로 증분 갱신을 할 수 있다. 곧 G_B ← G_B ∪ Φ(G_H′) 이며, G_H′ 는 새로 더한 하이퍼그래프 정보를 나타낸다. 하이퍼엣지와 엔티티를 이분 그래프 저장 형식으로 바꾸므로 그래프 데이터베이스를 매끄럽게 갱신할 수 있다."
+      - "Proposition 2. 이분 그래프는 지식 하이퍼그래프를 손실 없이 보존하고 질의할 수 있다."
+      - "증명은 부록 B.2 에 싣는다. ∎"
+      - "Vector Representation Storage. 의미 검색을 효율적으로 하려고 **하이퍼엣지 e_H ∈ E_H 와 엔티티 v ∈ V 를 같은 임베딩 모델 f 로 임베딩한다.** 그러면 하이퍼엣지와 엔티티의 벡터 표현이 질문과 같은 벡터 공간에 놓인다. Ψ 를 벡터 함수라 하면, 지식 하이퍼그래프 G_H 의 벡터 표현 저장은 Ψ(G_H) = (ℰ_H, ℰ_V) 로 정의한다. 여기서 ℰ_H 는 하이퍼엣지의 벡터 베이스(vector base)이고 ℰ_V 는 엔티티의 벡터 베이스다."
+      - eq: |-
+          Ψ:  ℰ_H = {h_{e_H} | e_H ∈ E_H},   ℰ_V = {h_v | v ∈ V}    (6)
+      - "여기서 G_H 의 하이퍼엣지 e_H 와 엔티티 v 는 각각 벡터 표현 h_{e_H} = f(e_H) 와 h_v = f(v) 로 임베딩된다."
+      - h: "4.2 Hypergraph Retrieval Strategy"
+      - "하이퍼그래프 G_H 를 구축하고 저장한 다음에는, 사용자 질문을 관련 하이퍼엣지와 엔티티에 맞추는 효율적인 검색 전략을 설계한다."
+      - "Entity Retrieval. 먼저 뒤따르는 매칭에 쓰도록 **질문 q 에서 핵심 엔티티를 추출한다.** 엔티티 추출 프롬프트 p_q_ext 를 설계하고(자세한 내용은 부록 A.2 에 있다), LLM π 와 함께 써서 엔티티 집합 V_q 를 추출한다."
+      - eq: |-
+          V_q ∼ π(V | p_q_ext, q)    (7)
+      - "엔티티를 추출한 다음에는 지식 하이퍼그래프 G_H 의 엔티티 집합 V 에서 가장 관련 있는 엔티티를 검색한다. 엔티티 검색 함수 ℛ_V 를 정의한다. **ℛ_V 는 코사인 유사도로 ℰ_V 에서 가장 관련 있는 엔티티를 검색한다.**"
+      - eq: |-
+          ℛ_V(q) = argmax^{k_V}_{v ∈ V} ( sim(h_{V_q}, h_v) ⊙ v^score )_{> τ_V}    (8)
+      - "여기서 h_{V_q} = f(V_q) 는 추출한 엔티티 집합 V_q 를 이어 붙인 텍스트의 벡터 표현이고, h_v ∈ ℰ_V 는 엔티티 v 의 벡터 표현이다. sim(·, ·) 은 유사도 함수다. ⊙ 는 유사도와 엔티티 관련성 점수 v^score 의 원소별 곱(element-wise multiplication)이며, 이 곱이 최종 순위 점수를 정한다. τ_V 는 엔티티 검색 점수의 임계값이고, k_V 는 검색하는 엔티티 수의 상한이다."
+      - "Hyperedge Retrieval. 또한 검색 범위를 넓히고 지식 하이퍼그래프 G_H 의 하이퍼엣지 집합 E_H 안에서 완전한 n항 관계를 잡아내려고 하이퍼엣지 검색 함수 ℛ_H 를 정의한다. **ℛ_H 는 q 와 관련된 하이퍼엣지의 집합을 검색한다.**"
+      - eq: |-
+          ℛ_H(q) = argmax^{k_H}_{e_H ∈ E_B} ( sim(h_q, h_{e_H}) ⊙ e_H^score )_{> τ_H}    (9)
+      - "여기서 h_q = f(q) 는 q 의 텍스트 벡터 표현이고, h_{e_H} ∈ ℰ_H 는 하이퍼엣지 e_H 의 벡터 표현이다. ⊙ 는 유사도와 하이퍼엣지 관련성 점수 e_H^score 의 원소별 곱이며, 이 곱이 최종 순위 점수를 정한다. τ_H 는 하이퍼엣지 검색 점수의 임계값이고, k_H 는 검색하는 하이퍼엣지 수의 상한이다."
+      - h: "4.3 Hypergraph-Guided Generation"
+      - "하이퍼그래프의 구조화된 지식을 온전히 활용하려고 하이퍼그래프 유도 생성 방식을 제안한다. 이 방식은 하이퍼그래프 지식 융합(hypergraph knowledge fusion)과 생성 증강(generation augmentation)으로 이루어진다."
+      - "Hypergraph Knowledge Fusion. 하이퍼그래프 지식 융합의 주된 목표는 검색한 n항 관계 지식을 넓히고 다시 짜서 빠짐없는 지식 입력을 만드는 것이다. q 는 엔티티나 하이퍼엣지의 일부에만 맞을 수 있으므로 검색 범위를 더 넓힌다. 완전한 n항 관계 사실 집합을 얻으려고 **양방향 확장 전략을 설계한다. 검색한 엔티티에서 하이퍼엣지로 넓히고, 검색한 하이퍼엣지에서 엔티티로 넓힌다.**"
+      - "먼저 q 로 검색한 엔티티 집합을 ℛ_V(q) = {v_1, v_2, ..., v_{k_V}} 라 하면, 지식 하이퍼그래프 G_H 에서 이 엔티티들을 잇는 하이퍼엣지를 모두 검색한다."
+      - eq: |-
+          ℱ*_V = ⋃_{v_i ∈ ℛ_V(q)} {(e_H, V_{e_H}) | v_i ∈ V_{e_H}, e_H ∈ E_H}    (10)
+      - "다음으로, 검색한 하이퍼엣지 ℛ_H(q) = {e_1, e_2, ..., e_{k_H}} 에 연결된 엔티티의 집합으로 넓힌다."
+      - eq: |-
+          ℱ*_H = ⋃_{e_i ∈ ℛ_H(q)} {(e_i, V_{e_i}) | V_{e_i} ⊆ V}    (11)
+      - "마지막으로, 확장한 하이퍼엣지 집합 ℱ*_V 와 확장한 엔티티 집합 ℱ*_H 를 합쳐, 검색한 n항 관계 사실의 완전한 집합 K_H = ℱ*_V ∪ ℱ*_H 를 만든다. 이 집합은 추론과 생성에 필요한 n항 관계 지식을 모두 담고 있어서 LLM 에 빠짐없는 입력을 준다."
+      - "Generation Augmentation. 하이퍼그래프 지식 융합에 이어, 응답의 정확도와 가독성을 높이도록 생성 전략을 보강한다. **하이브리드 RAG 융합 방식을 택해, 하이퍼그래프 지식 K_H 를 청크 기반으로 검색한 텍스트 조각 K_chunk 와 결합해 최종 지식 입력을 만든다.** 최종 지식 입력은 K* = K_H ∪ K_chunk 로 정의한다. 여기서 K_chunk 는 전통적인 RAG 로 검색한 청크 기반 텍스트 조각들이다."
+      - "마지막으로 검색 증강 생성 프롬프트 p_gen 을 쓴다(자세한 내용은 부록 A.3 에 있다). 이 프롬프트는 하이퍼그래프 지식 K* 와 사용자 질문 q 를 결합해 LLM π 의 입력으로 주고, 최종 응답 y* 를 생성하게 한다."
+      - eq: |-
+          y* ∼ π(y | p_gen, K*, q)    (12)
+      - "Proposition 3. 지식 하이퍼그래프 위에서 지식을 검색하면 일반 이항 그래프 기반 방법보다 검색 효율이 좋아지고, 그 결과 생성 품질이 높아진다."
+      - "실험 결과는 5.5절과 5.6절에, 증명은 부록 B.3 에 싣는다. ∎"
+  - heading: "5 Experiments"
+    body:
+      - "이 절에서는 실험 설정, 주요 결과, 분석을 제시한다. 다음 연구 질문(RQ)에 답한다. RQ1: HyperGraphRAG 는 다른 방법보다 성능이 좋은가? RQ2: HyperGraphRAG 의 주요 구성 요소는 제 역할을 하는가? RQ3: HyperGraphRAG 가 구축한 지식 하이퍼그래프는 여러 도메인에서 얼마나 효과적인가? RQ4: 하이퍼그래프 검색 전략은 검색 효율을 높일 수 있는가? RQ5: HyperGraphRAG 의 생성 품질은 얼마나 좋은가? RQ6: HyperGraphRAG 는 구축 단계와 생성 단계에서 시간과 비용이 얼마나 드는가?"
+      - h: "5.1 Experimental Setup"
+      - "Datasets. 여러 도메인에서 HyperGraphRAG 의 성능을 평가하려고, LightRAG (7)가 쓴 UltraDomain (19)에서 지식 컨텍스트 네 개를 고른다. Agriculture, Computer Science(CS), Legal, 그리고 혼합 도메인(Mix)이다. 여기에 최신 국제 고혈압 가이드라인 (16)을 Medicine 도메인의 기반 지식으로 더한다. 다섯 도메인마다 1홉, 2홉, 3홉 떨어진 지식 조각을 표본으로 뽑아 질문을 만들고, 정답은 사람이 검증했다. 그다음 **질문을 Binary Source 와 N-ary Source 로 나눈다. 질문을 만들 때 뽑은 지식에 엔티티 n 개(n > 2) 사이의 사실이 들어 있는지가 기준이다.** 자세한 내용은 부록 D 에 있다."
+      - "Baselines. HyperGraphRAG 를 공개된 baseline 방법 여섯 가지와 비교한다. NaiveGeneration (17)은 LLM 으로 응답을 바로 생성한다. StandardRAG (6)는 전통적인 청크 기반 RAG 접근이다. GraphRAG (2), LightRAG (7), PathRAG (1), HippoRAG2 (8)는 Table 1 에서 설명한 방법이며, 공개된 그래프 기반 RAG 방법 가운데 고른 네 가지다. 공정하게 비교하려고 모두 같은 생성 프롬프트를 쓴다. 프롬프트는 부록 E 에 있다."
+      - "Evaluation Metrics. HyperGraphRAG 와 baseline 의 답의 정확도, 검색 효율, 생성 품질을 핵심 지표 세 가지로 평가한다. F1, Retrieval Similarity(R-S), Generation Evaluation(G-E)이다. **F1 은 생성한 답과 정답 사이의 낱말 수준 유사도를 잰다.** FlashRAG (9)를 따른 것이다. **R-S 는 검색한 지식과, 질문을 만드는 데 쓴 정답 지식 사이의 의미 유사도를 평가한다.** RAGAS (3)와 같은 방식이다. G-E 는 HelloBench (20)에서 착안한 지표다. LLM-as-a-judge 로 생성 품질을 일곱 차원에서 평가하고 그 평균 점수를 보고한다. 자세한 내용은 부록 E 에 있다."
+      - "Implementation Details. 추출과 생성에는 OpenAI 의 GPT-4o-mini 를, 벡터 표현에는 text-embedding-3-small 을 쓴다. 검색할 때 파라미터는 다음과 같이 둔다. 엔티티 검색은 k_V = 60, τ_V = 50 이다. 하이퍼엣지 검색은 k_H = 60, τ_H = 5 다. 청크 검색은 k_C = 5, τ_C = 0.5 다. 모든 실험은 80코어 CPU 와 512GB RAM 을 갖춘 서버에서 수행했다."
+      - table:
+          caption: "Table 2: 여러 도메인에 걸친 성능 비교. 굵은 값이 최고 성능이다."
+          head:
+            [
+              "Method",
+              "Medicine · F1",
+              "Medicine · R-S",
+              "Medicine · G-E",
+              "Agriculture · F1",
+              "Agriculture · R-S",
+              "Agriculture · G-E",
+              "CS · F1",
+              "CS · R-S",
+              "CS · G-E",
+              "Legal · F1",
+              "Legal · R-S",
+              "Legal · G-E",
+              "Mix · F1",
+              "Mix · R-S",
+              "Mix · G-E",
+            ]
+          rows:
+            - [
+                "Binary Source",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+              ]
+            - [
+                "NaiveGeneration",
+                "12.63",
+                "0.00",
+                "44.70",
+                "11.71",
+                "0.00",
+                "45.76",
+                "18.93",
+                "0.00",
+                "48.79",
+                "22.91",
+                "0.00",
+                "50.00",
+                "18.58",
+                "0.00",
+                "46.14",
+              ]
+            - [
+                "StandardRAG",
+                "26.87",
+                "61.08",
+                "56.24",
+                "28.31",
+                "42.69",
+                "57.58",
+                "28.87",
+                "49.44",
+                "57.10",
+                "37.19",
+                "52.21",
+                "59.85",
+                "47.57",
+                "46.79",
+                "67.42",
+              ]
+            - [
+                "GraphRAG",
+                "17.13",
+                "54.56",
+                "48.19",
+                "20.67",
+                "40.90",
+                "52.41",
+                "23.75",
+                "37.65",
+                "53.17",
+                "31.09",
+                "34.26",
+                "54.62",
+                "23.62",
+                "25.01",
+                "48.12",
+              ]
+            - [
+                "LightRAG",
+                "12.16",
+                "52.38",
+                "44.15",
+                "17.70",
+                "41.24",
+                "50.32",
+                "22.59",
+                "41.86",
+                "51.62",
+                "33.63",
+                "45.54",
+                "56.42",
+                "29.98",
+                "34.22",
+                "54.50",
+              ]
+            - [
+                "PathRAG",
+                "14.74",
+                "52.30",
+                "45.36",
+                "21.97",
+                "42.21",
+                "53.13",
+                "25.28",
+                "41.49",
+                "53.28",
+                "32.32",
+                "43.60",
+                "55.45",
+                "40.87",
+                "33.36",
+                "60.75",
+              ]
+            - [
+                "HippoRAG2",
+                "21.12",
+                "57.50",
+                "51.08",
+                "12.60",
+                "16.85",
+                "44.56",
+                "16.94",
+                "21.05",
+                "47.29",
+                "20.10",
+                "34.13",
+                "46.77",
+                "21.10",
+                "18.34",
+                "45.83",
+              ]
+            - [
+                "HyperGraphRAG (ours)",
+                "**36.45**",
+                "**69.91**",
+                "**60.65**",
+                "**34.80**",
+                "**61.97**",
+                "**59.99**",
+                "**31.60**",
+                "**60.94**",
+                "**57.54**",
+                "**44.42**",
+                "**60.87**",
+                "**63.53**",
+                "**51.51**",
+                "**67.34**",
+                "**68.76**",
+              ]
+            - [
+                "N-ary Source",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+              ]
+            - [
+                "NaiveGeneration",
+                "13.15",
+                "0.00",
+                "41.83",
+                "13.78",
+                "0.00",
+                "47.93",
+                "18.37",
+                "0.00",
+                "48.94",
+                "20.37",
+                "0.00",
+                "48.09",
+                "15.29",
+                "0.00",
+                "45.16",
+              ]
+            - [
+                "StandardRAG",
+                "28.93",
+                "64.06",
+                "55.08",
+                "26.55",
+                "48.93",
+                "56.62",
+                "28.99",
+                "47.35",
+                "56.69",
+                "37.50",
+                "51.16",
+                "60.09",
+                "38.83",
+                "47.73",
+                "61.82",
+              ]
+            - [
+                "GraphRAG",
+                "18.07",
+                "57.22",
+                "47.09",
+                "21.90",
+                "41.27",
+                "53.49",
+                "22.90",
+                "39.97",
+                "53.76",
+                "29.12",
+                "34.11",
+                "53.76",
+                "14.93",
+                "24.32",
+                "42.32",
+              ]
+            - [
+                "LightRAG",
+                "13.43",
+                "54.67",
+                "41.86",
+                "18.78",
+                "42.44",
+                "50.92",
+                "22.85",
+                "41.19",
+                "52.20",
+                "29.64",
+                "44.47",
+                "54.65",
+                "24.08",
+                "33.22",
+                "50.83",
+              ]
+            - [
+                "PathRAG",
+                "15.14",
+                "54.08",
+                "42.77",
+                "20.64",
+                "42.53",
+                "51.83",
+                "28.18",
+                "42.29",
+                "54.97",
+                "30.27",
+                "44.47",
+                "55.26",
+                "33.27",
+                "34.11",
+                "57.47",
+              ]
+            - [
+                "HippoRAG2",
+                "21.56",
+                "61.54",
+                "48.06",
+                "12.66",
+                "20.32",
+                "45.14",
+                "17.75",
+                "26.92",
+                "48.44",
+                "16.95",
+                "34.72",
+                "45.09",
+                "21.95",
+                "18.49",
+                "46.87",
+              ]
+            - [
+                "HyperGraphRAG (ours)",
+                "**34.26**",
+                "**70.48**",
+                "**58.06**",
+                "**32.98**",
+                "**62.58**",
+                "**59.59**",
+                "**31.00**",
+                "**59.25**",
+                "**58.35**",
+                "**43.20**",
+                "**60.07**",
+                "**63.70**",
+                "**45.91**",
+                "**69.09**",
+                "**65.04**",
+              ]
+            - [
+                "Overall",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+                "",
+              ]
+            - [
+                "NaiveGeneration",
+                "12.89",
+                "0.00",
+                "43.27",
+                "12.74",
+                "0.00",
+                "46.85",
+                "18.65",
+                "0.00",
+                "48.87",
+                "21.64",
+                "0.00",
+                "49.05",
+                "16.93",
+                "0.00",
+                "45.65",
+              ]
+            - [
+                "StandardRAG",
+                "27.90",
+                "62.57",
+                "55.66",
+                "27.43",
+                "45.81",
+                "57.10",
+                "28.93",
+                "48.40",
+                "56.89",
+                "37.34",
+                "51.68",
+                "59.97",
+                "43.20",
+                "47.26",
+                "64.62",
+              ]
+            - [
+                "GraphRAG",
+                "17.60",
+                "55.89",
+                "47.64",
+                "21.28",
+                "41.08",
+                "52.95",
+                "23.33",
+                "38.81",
+                "53.47",
+                "30.11",
+                "34.18",
+                "54.19",
+                "19.27",
+                "24.67",
+                "45.22",
+              ]
+            - [
+                "LightRAG",
+                "12.79",
+                "53.52",
+                "43.00",
+                "18.24",
+                "41.84",
+                "50.62",
+                "22.72",
+                "41.53",
+                "51.91",
+                "31.64",
+                "45.00",
+                "55.53",
+                "27.03",
+                "33.72",
+                "52.67",
+              ]
+            - [
+                "PathRAG",
+                "14.94",
+                "53.19",
+                "44.06",
+                "21.30",
+                "42.37",
+                "52.48",
+                "26.73",
+                "41.89",
+                "54.13",
+                "31.29",
+                "44.03",
+                "55.36",
+                "37.07",
+                "33.73",
+                "59.11",
+              ]
+            - [
+                "HippoRAG2",
+                "21.34",
+                "59.52",
+                "49.57",
+                "12.63",
+                "18.58",
+                "44.85",
+                "17.34",
+                "23.99",
+                "47.87",
+                "18.53",
+                "34.42",
+                "45.93",
+                "21.53",
+                "18.42",
+                "46.35",
+              ]
+            - [
+                "HyperGraphRAG (ours)",
+                "**35.35**",
+                "**70.19**",
+                "**59.35**",
+                "**33.89**",
+                "**62.27**",
+                "**59.79**",
+                "**31.30**",
+                "**60.09**",
+                "**57.94**",
+                "**43.81**",
+                "**60.47**",
+                "**63.61**",
+                "**48.71**",
+                "**68.21**",
+                "**66.90**",
+              ]
+      - h: "5.2 Main Results (RQ1)"
+      - "HyperGraphRAG 의 효과를 평가하려고 여러 도메인에서 다양한 baseline 과 성능을 비교한다. 결과는 Table 2 에 있다."
+      - "Overall Comparison Across Methods. **HyperGraphRAG 는 F1, R-S, G-E 지표 모두에서 모든 baseline 을 일관되게 앞선다. StandardRAG 와 비교하면 +7.45 (F1), +7.62 (R-S), +3.69 (G-E)만큼 높다.** 흥미롭게도 **기존 그래프 기반 RAG baseline 은 StandardRAG 보다 낮은 경우가 많다.** 이항 관계 그래프에 기대는 탓에 지식이 조각나고, 검색이 성기어지고, 생성 단계에서 컨텍스트를 온전히 되살리지 못하기 때문이다."
+      - "Comparison Across Source Types. HyperGraphRAG 는 Binary 설정과 N-ary 설정 모두에서 큰 향상 폭을 유지한다. Binary Source 에서는 F1, R-S, G-E 가 각각 +8.6, +8.8, +4.4 오른다. N-ary Source 에서는 +5.3, +6.4, +2.9 오른다. 이 결과는 HyperGraphRAG 가 견고하다는 것을 확인해 준다."
+      - "Comparison Across Domains. 성능 향상은 도메인 전반에서 일관된다. Medicine 과 Legal 에서 향상 폭이 가장 크고(F1 이 +7 넘게 오른다), Agriculture 와 CS 에서도 안정적으로 앞선다. HyperGraphRAG 는 고도로 구조화된 지식 과제와 더 일반적인 지식 과제 모두에 잘 적응한다."
+      - h: "5.3 Ablation Study (RQ2)"
+      - "Figure 4 에 보인 것처럼 Medicine 도메인에서 ablation study(구성 요소를 빼고 성능을 다시 재는 실험)를 수행한다. 엔티티 검색을 뺀 경우(w/o ER), 하이퍼엣지 검색을 뺀 경우(w/o HR), 둘을 함께 뺀 경우(w/o ER & HR)를 본다. 청크 검색 융합을 뺀 경우(w/o CR)와 모든 모듈을 뺀 경우(w/o ER & HR & CR)도 본다."
+      - fig: "Figure 4: ablation study 의 결과."
+        id: "S5.F4"
+      - "Impact of Entity Retrieval (ER). ER 은 핵심 개념을 기준점으로 붙잡아 주므로 정밀한 검색에 꼭 필요하다. **ER 이 없으면 F1 이 35.4 에서 29.8 로 떨어진다.** 정확한 생성을 위해 관련 엔티티를 고르는 일이 중요하다는 것을 뒷받침한다."
+      - "Impact of Hyperedge Retrieval (HR). HR 은 복잡한 추론에 필요한, 여러 엔티티에 걸친 n항 사실을 잡아낸다. **HR 을 빼면 F1 이 35.4 에서 26.4 로 떨어진다.** HR 이 단순한 엔티티 검색을 넘어서는 고유한 역할을 한다는 것을 보여 준다."
+      - "Impact of Chunk Retrieval Fusion (CR). CR 은 비정형 텍스트를 하이퍼그래프 데이터와 합쳐 검색을 강화한다. **CR 을 빼면 F1 이 35.4 에서 29.2 로 줄어든다.** 이 융합이 더 완전하고 유창한 생성으로 이어진다는 것을 보여 준다."
+      - h: "5.4 Analysis of Hypergraph-structured Knowledge Representation (RQ3)"
+      - "Figure 5 에 보인 것처럼 다섯 도메인에서 HyperGraphRAG 의 지식 표현을 평가한다."
+      - fig: "Figure 5: (a-e) 다섯 도메인에서 구축한 지식 하이퍼그래프의 시각화. (f) 통계 비교는 HyperGraphRAG 의 표현력이 GraphRAG 와 LightRAG 보다 풍부하다는 점을 드러낸다."
+        id: "S5.F5"
+      - table:
+          caption: "Figure 5(f): 구축 통계."
+          head: ["", "Med.", "Agric.", "CS", "Legal", "Mix"]
+          rows:
+            - ["#Knowl. Token", "179k", "382k", "795k", "940k", "122k"]
+            - ["GraphRAG", "", "", "", "", ""]
+            - ["#Entity", "329", "699", "1449", "1711", "225"]
+            - ["#Community", "256", "523", "930", "517", "59"]
+            - ["LightRAG", "", "", "", "", ""]
+            - ["#Entity", "3,725", "5,032", "8,967", "5,354", "2,229"]
+            - ["#Relation", "1,304", "3,105", "5,632", "6,002", "940"]
+            - ["HyperGraphRAG", "", "", "", "", ""]
+            - ["#Entity", "7,675", "16,805", "19,913", "11,098", "6,201"]
+            - ["#Hyperedge", "4,818", "16,102", "26,902", "18,285", "4,356"]
+      - "Visualization of Knowledge Structures. 기존 그래프 기반 RAG 방법은 이항 관계만 모델링한다. 이와 달리 HyperGraphRAG 는 Figure 5(a)~5(e) 에 보인 것처럼 하이퍼엣지로 여러 엔티티를 이어서, 더 촘촘히 연결되고 표현력이 큰 네트워크를 이룬다."
+      - "Statistical Analysis. Figure 5(f) 에 보인 것처럼 HyperGraphRAG 는 모든 도메인에서 GraphRAG 와 LightRAG 를 넘어선다. 예를 들어 **CS 에서 HyperGraphRAG 는 하이퍼엣지 26,902개를 구축한다. GraphRAG 는 커뮤니티 930개, LightRAG 는 관계 5,632개다.** 지식을 담아내는 능력이 더 크다는 것을 보여 준다."
+      - h: "5.5 Analysis of Hypergraph Retrieval Efficiency (RQ4)"
+      - "Figure 6 에 보인 것처럼 검색 효율을 평가하려고 두 가지 실험을 한다. (a) top-k 값에 따라 HyperGraphRAG 의 검색 효율과 토큰 길이가 어떻게 달라지는지 살핀다. (b) 검색 길이 제한을 바꿔 가며 HyperGraphRAG 의 F1 점수를 다른 방법과 비교한다."
+      - fig: "Figure 6: Medicine 도메인에서 하이퍼그래프 검색 효율을 분석한 실험 결과. (a) top-k 가 검색 효율과 토큰 길이에 주는 영향. (b) 길이를 제한했을 때의 F1 비교."
+        id: "S5.F6"
+      - "Impact of Retrieved Hyperedge Quantity. Figure 6(a) 에 보인 것처럼 top-k 하이퍼엣지를 늘리면 F1, R-S, G-E 가 오르고 토큰 수도 함께 는다. **성능은 k = 60 근처에서 포화한다.** HyperGraphRAG 가 제한된 입력으로도 높은 검색 품질을 낸다는 뜻이다."
+      - "Performance under Constrained Retrieval Length. Figure 6(b) 에 보인 것처럼 **HyperGraphRAG 는 검색 길이를 제한해도 이항 그래프 기반 RAG 방법을 모두 앞선다.** n항 표현이 효율적이라는 것을 보여 주고, 이항 구조에 내재한 의미 손실을 드러낸다."
+      - h: "5.6 Analysis of Hypergraph-Guided Generation Quality (RQ5)"
+      - "Figure 7 에 보인 것처럼 생성 품질을 일곱 차원에서 평가한다."
+      - fig: "Figure 7: 생성 품질 평가."
+        id: "S5.F7"
+      - "Best Overall Generation Quality. **HyperGraphRAG 는 가장 높은 Overall 점수(61.5)를 얻어 모든 baseline 방법을 크게 앞선다.** 하이퍼그래프 유도 생성이 전반적으로 우위에 있다는 것을 보여 준다."
+      - "Lead on Key Dimensions. HyperGraphRAG 는 Correctness(64.8), Relevance(66.0), Factuality(64.2)에서 눈에 띄게 좋아져, 표준 RAG 와 이항 그래프 기반 방법을 모두 앞선다. 이 향상은 HyperGraphRAG 가 정확하고, 문맥을 반영하고, 지식에 근거한 응답을 만드는 능력이 크다는 것을 보여 준다."
+      - "Balanced Performance. **Diversity 점수(47.0)는 다른 차원보다 상대적으로 낮다.** 그래도 HyperGraphRAG 는 모든 baseline 을 넘는다. 차원별로 균형 잡힌 성능을 유지한다는 뜻이다. 내용의 풍부함과 구조의 일관성을 효과적으로 결합해 안정적이고 품질 높게 생성한다."
+      - h: "5.7 Analysis of Time and Cost in Construction and Generation Phases (RQ6)"
+      - "Table 3 에 보인 것처럼 HyperGraphRAG 의 효율과 비용을 평가하려고 지식 구축과 생성 측면에서 여러 방법을 비교한다. 토큰 1k 개당 걸린 시간(TP1kT), 토큰 1k 개당 비용(CP1kT), 질의 하나당 시간(TPQ), 질의 1k 개당 비용(CP1kQ)을 잰다."
+      - table:
+          caption: "Table 3: 시간과 비용 비교."
+          head:
+            [
+              "Method",
+              "Construction · TP1kT",
+              "Construction · CP1kT",
+              "Generation · TPQ",
+              "Generation · CP1kQ",
+            ]
+          rows:
+            - ["NaiveGeneration", "0 s", "0 $", "0.131 s", "0.059 $"]
+            - ["StandardRAG", "0 s", "0 $", "0.147 s", "1.016 $"]
+            - ["GraphRAG", "9.272 s", "0.0058 $", "0.221 s", "1.836 $"]
+            - ["LightRAG", "5.168 s", "0.0081 $", "0.359 s", "3.359 $"]
+            - ["PathRAG", "5.168 s", "0.0081 $", "0.436 s", "3.496 $"]
+            - ["HippoRAG2", "2.758 s", "0.0056 $", "0.240 s", "3.438 $"]
+            - ["HyperGraphRAG", "3.084 s", "0.0063 $", "0.256 s", "3.184 $"]
+      - "Time & Cost in Construction Phase. HyperGraphRAG 는 지식을 효율적으로 구축한다. **시간은 토큰 1k 개당 3.084초(TP1kT)가 걸리고, 비용은 토큰 1k 개당 $0.0063(CP1kT)이 든다.** 더 빠른 HippoRAG2(2.758s, $0.0056)와 더 느린 GraphRAG(9.272s, $0.0058) 사이에 놓인다. **비용은 GraphRAG 보다 조금 높다.** 그래도 HyperGraphRAG 는 속도, 표현력, 구조 사이에서 더 나은 균형을 이루고, n항 관계 지식을 더 간결하면서도 풍부하게 표현한다."
+      - "Time & Cost in Generation Phase. 생성 단계에서 **HyperGraphRAG 는 질의 하나당 0.256초(TPQ)가 걸리고, 질의 1k 개당 $3.184(CP1kQ)의 비용이 든다.** StandardRAG(0.147s, $1.016)보다는 어느 정도 높고, PathRAG(0.436s, $3.496)와 LightRAG(0.359s, $3.359)보다는 크게 낮다. **GraphRAG(0.221s, $1.836)와 비교하면 시간과 비용이 조금 는다.** 대신 더 나은 검색 품질과 생성 결과로 이를 만회한다. 이 결과는 HyperGraphRAG 가 생성 효율과 출력 품질 사이에서 유리한 trade-off 를 이루며, 현실의 지식 집약적 응용에 알맞다는 것을 시사한다."
+  - heading: "6 Conclusion"
+    body:
+      - "이 연구에서는 **HyperGraphRAG 를 제시한다. 지식을 하이퍼그래프로 모델링해 n항 관계 구조를 담는 검색 증강 생성 프레임워크다.** HyperGraphRAG 는 지식 하이퍼그래프 구축, 검색, 생성의 새로운 방법을 도입해 이항 그래프 기반 RAG 방법의 한계를 해결한다. 여러 도메인의 실험 결과는 **답의 정확도, 검색 관련성, 생성 품질이 일관되게 좋아진다**는 것을 보인다. 하이퍼그래프 유도 검색과 생성이 효과적이고 일반화할 수 있다는 것을 확인해 준다."
+citations:
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive nlp tasks"
+    as: "RAG 를 제안한 연구"
+    group: "RAG 일반"
+  - ref: "Gao et al., 2024"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "RAG 연구를 정리한 서베이"
+    group: "RAG 일반"
+  - ref: "OpenAI et al., 2024"
+    title: "Gpt-4 technical report"
+    as: "RAG 가 지식 검색과 결합하는 LLM 의 예"
+    group: "LLM"
+  - ref: "Zhao et al., 2024"
+    title: "A survey of large language models"
+    as: "LLM 연구를 정리한 서베이"
+    group: "LLM"
+  - ref: "Edge et al., 2024"
+    title: "From local to global: A graph rag approach to query-focused summarization"
+    as: "지식을 그래프로 구조화한 GraphRAG. 이항 관계에 갇힌 기존 방법의 하나"
+    group: "그래프 RAG"
+    study: ms-graphrag
+  - ref: "Pan et al., 2024"
+    title: "Unifying large language models and knowledge graphs: A roadmap"
+    as: "그래프가 검색 효율과 지식 기반 생성을 개선할 수 있다는 근거"
+    group: "그래프 RAG"
+  - ref: "Guo et al., 2024"
+    title: "Lightrag: Simple and fast retrieval-augmented generation"
+    as: "이항 관계에 갇힌 기존 그래프 기반 RAG 의 예. 실험 도메인의 출처"
+    group: "그래프 RAG"
+    study: lightrag
+  - ref: "Chen et al., 2025"
+    title: "Pathrag: Pruning graph-based retrieval augmented generation with relational paths"
+    as: "이항 관계에 갇힌 기존 그래프 기반 RAG 의 예"
+    group: "그래프 RAG"
+    study: pathrag
+  - ref: "Gutiérrez et al., 2025"
+    title: "From rag to memory: Non-parametric continual learning for large language models"
+    as: "이항 관계에 갇힌 기존 그래프 기반 RAG 의 예"
+    group: "그래프 RAG"
+    study: hipporag-2
+  - ref: "Wen et al., 2016"
+    title: "On the representation and embedding of knowledge bases beyond binary relations"
+    as: "현실의 도메인 지식에 n항 관계가 널리 퍼져 있다는 근거"
+    group: "n항 관계"

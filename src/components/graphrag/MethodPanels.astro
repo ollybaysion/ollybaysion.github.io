@@ -1,0 +1,57 @@
+---
+/**
+ * 방법의 도식 — 논문에서 방법을 설명하는 절 안에 선다.
+ * 본문을 요약으로 실은 연구는 도식 아래에 색인 · 검색의 단계가 번호 순서로 선다.
+ * 본문을 옮겨 실은 연구는 도식만 선다(단계는 본문이 설명한다).
+ */
+import { type Study, familyOf, figureOf } from '../../lib/graphrag/benchmarks.ts';
+import Figure from './Figure.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+	study: Study;
+}
+
+const { study } = Astro.props;
+const data = study.data;
+const family = familyOf(study);
+
+const flows = [
+	{ label: '색인', when: '질문을 받기 전에 한 번 한다', steps: data.indexing },
+	{ label: '검색', when: '질문이 올 때마다 한다', steps: data.retrieval },
+].filter((flow) => flow.steps.length > 0);
+---
+
+<div class="g-grid g-inset">
+	<Panel title={`도식 — ${family.label}`} sub={family.meaning} span={12}>
+		<figure class="g-figure wide">
+			<Figure kind={figureOf(study)} labels />
+		</figure>
+	</Panel>
+	{
+		flows.length > 0 && (
+			<Panel title="단계" span={12}>
+				<div class="g-steps">
+					{flows.map((flow) => (
+						<section>
+							<h4>
+								{flow.label}
+								<small>{flow.when}</small>
+							</h4>
+							<ol>
+								{flow.steps.map((step) => (
+									<li>
+										<div>
+											<b>{step.name}</b>
+											<span>{step.text}</span>
+										</div>
+									</li>
+								))}
+							</ol>
+						</section>
+					))}
+				</div>
+			</Panel>
+		)
+	}
+</div>

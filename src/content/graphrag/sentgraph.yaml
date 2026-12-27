@@ -1,0 +1,259 @@
+name: SentGraph
+paper: "SentGraph: Hierarchical Sentence Graph for Multi-hop Retrieval-Augmented Question Answering"
+authors:
+  - Junli Liang
+  - Pengfei Zhou
+  - Wangqiu Zhou
+  - Wenjie Qing
+  - Qi Zhao
+  - Ziwen Wang
+  - Qi Song
+  - Xiangyang Li
+org: "University of Science and Technology of China · Hefei University of Technology"
+submitted: 2026-01-06
+arxiv: "2601.03014"
+version: 3
+license: arxiv
+family: expand
+relations:
+  cites:
+    - lightrag
+    - ms-graphrag
+    - raptor
+  baselines:
+    - lightrag
+why:
+  result: "멀티홉 QA 데이터셋 4종 전부에서 비교한 방법 가운데 점수가 가장 높다. MuSiQue 의 정답 일치율(EM)은 26.80 으로, 문단 그래프를 쓰는 KGP 의 21.20 을 넘는다."
+  contribution: "문장을 노드로 삼고 원인 · 대조 같은 논리 관계를 엣지로 삼는 3층 그래프를 만들었다. 질문이 오면 이 그래프를 따라 근거 문장을 모은다."
+  problem: "청크 단위로 검색하면 질문과 무관한 문장이 많이 섞인다. 질문과 덜 비슷하지만 꼭 필요한 문장은 빠진다. 그래서 여러 문서를 이어야 하는 질문에 틀린 답을 낸다."
+  baseline:
+    name: "KGP"
+    text: "여러 문서의 문단을 그래프로 잇고, LLM 에이전트가 그 그래프를 돌며 근거를 찾는 방법이다."
+kpis:
+  - label: "HotpotQA 정답 일치율(EM)"
+    value: "48.80"
+    note: "KGP 44.00 · BGE 검색 · 높을수록 좋다"
+  - label: "MuSiQue 정답 일치율(EM)"
+    value: "26.80"
+    note: "KGP 21.20 · BGE 검색 · 높을수록 좋다"
+  - label: "2Wiki 입력 토큰 절감"
+    value: "45.26%"
+    note: "KGP 와 견준 값 · HotpotQA 29.99% · MuSiQue 30.38% · 높을수록 좋다"
+abstract:
+  - "기존의 검색 증강 생성(RAG)은 대형 언어 모델의 단일 홉 질의응답을 잘 돕는다. 그러나 여러 문서의 근거를 합쳐야 하는 멀티홉 질의응답에서는 한계가 크다. **청크 단위 검색은 질문과 무관하고 논리가 이어지지 않는 문맥을 자주 내놓는다. 그 결과 근거의 사슬이 끊기고, 답을 생성할 때 추론이 틀린다.** 이 문제를 풀고자 SentGraph 를 제안한다. **SentGraph 는 문장 사이의 세밀한 논리 관계를 명시적으로 모델링하는, 문장 단위의 그래프 기반 RAG 프레임워크다.** 구체적으로는 계층적 문장 그래프를 오프라인에서 만든다. 먼저 Rhetorical Structure Theory(수사 구조 이론)를 손질해 핵심 문장(nucleus)과 위성 문장(satellite)을 구분한다. 그다음 이 문장들을 주제 단위의 부분 그래프로 묶고, 문서를 가로지르는 엔티티 다리로 잇는다. 온라인 검색 단계에서는 그래프를 따라 근거를 고르고 경로를 넓혀, 문장 단위의 세밀한 근거를 가져온다. 멀티홉 질의응답 벤치마크 4종에서 폭넓게 실험해 SentGraph 의 효과를 보였다. 이 결과는 멀티홉 추론에서 문장 단위의 논리적 의존 관계를 명시적으로 모델링하는 일이 중요함을 뒷받침한다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "멀티홉 질문에 답하려면 여러 문서에 흩어진 근거를 모아야 한다. 검색을 여러 번 되풀이하면 근거는 늘지만 지연과 계산 비용이 커진다. 한 번 검색한 결과를 다듬는 방법은 첫 검색이 놓친 근거를 되찾기 어렵다. 그래서 문서 사이의 관계를 미리 그래프로 만들어 두는 연구가 나왔다. **그러나 이런 그래프도 대개 청크를 유사도로 잇는 데 그쳐, 핵심 문장 사이의 논리 관계를 놓친다.** 가져온 청크에는 무관한 문장이 섞이고, 질문과 겉으로 덜 비슷한 결정적 문장은 빠진다."
+      - fig: "Figure 1: 청크 단위로 그래프를 만드는 기존 방식(a)과 문장 단위로 만드는 SentGraph 의 방식(b)을 견준 그림이다."
+        id: "S1.F1"
+      - "SentGraph 는 검색 단위를 문장으로 낮춘다. 이때 문제가 셋 생긴다. 문장을 떼어 내면 대명사가 가리키는 대상을 잃는다. 문장 사이의 관계는 종류가 많아 고르기 어렵다. 모든 문장 쌍을 따지면 비용이 너무 크다. **앞의 두 문제에는 Rhetorical Structure Theory(RST, 글의 부분들이 맡는 역할과 관계를 설명하는 이론)의 관계를 추려 쓰고, 비용 문제에는 주제 · 핵심 문장 · 보충 문장의 3층 그래프를 쓴다.**"
+      - quote: "We are the first to apply Rhetorical Structure Theory to sentence-level graph construction for retrieval-augmented generation, providing a principled approach to model fine-grained logical relationships between sentences."
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - h: "2.1 Retrieval-Augmented Generation"
+      - "멀티홉 QA 의 검색 품질을 높이는 길은 크게 둘이다. IRCoT 와 KiRAG 는 추론과 검색을 번갈아 되풀이한다. 근거는 늘지만 지연에 민감한 서비스에는 쓰기 어렵다. Refiner 와 Lee et al. (2025) 의 방법은 한 번 검색한 결과를 다시 정리하거나 문단 묶음으로 고른다. **이쪽은 성능이 첫 검색의 품질에 크게 매인다.**"
+      - h: "2.2 Graph-Based RAG Methods"
+      - "KGP 는 여러 문서로 지식 그래프를 만들고 LLM 에이전트가 그 위를 돌게 한다. GraphRAG 는 엔티티와 관계를 뽑아 커뮤니티로 묶고 여러 수준의 요약을 쓴다. LightRAG 는 커뮤니티 요약 대신 저수준 · 고수준의 두 갈래로 검색한다. **이런 방법은 대부분 여러 문장이 든 청크를 다루므로, 문장 사이의 관계를 담지 못하고 무관한 문장까지 가져온다.**"
+      - quote: "They treat multi-sentence text chunks as graph nodes, which limits their ability to capture fine-grained semantic relations."
+  - heading: "3 The Proposed SentGraph Method"
+    body:
+      - "SentGraph 는 문서 안팎의 문장이 논리로 어떻게 기대는지를 그래프에 담는다. **오프라인 단계가 문장 논리 그래프를 만들고, 온라인 단계가 그 그래프에서 근거를 찾아 답을 쓴다.**"
+      - fig: "Figure 2: SentGraph 의 전체 흐름 — 오프라인에서 계층적 문장 그래프를 만들고, 온라인에서 그래프를 검색해 답을 생성한다."
+        id: "S3.F2"
+      - attach: figure
+      - h: "3.1 Offline Stage: Hierarchical Sentence Logic Graph Construction"
+      - "RST 의 관계 가운데 추론과 QA 에 별 도움이 안 되는 것을 덜어 내고 두 부류만 남긴다."
+      - list:
+          - "**N-N(Nucleus-Nucleus) — 똑같이 중요한 핵심 문장끼리의 관계다.** 연결 · 대조 · 선택 · 재진술 · 순서의 5종이다."
+          - "**N-S(Nucleus-Satellite) — 핵심 문장과 그것을 받치는 문장의 관계다.** 원인 · 결과 · 반대 · 상술 · 정황 · 평가 · 해결의 7종이다."
+      - "노드는 세 층이다. 주제 노드 V_t 는 문서 제목 같은 메타데이터에서 얻은 엔티티이고, 핵심 문장 노드 V_c 는 주요 사실을, 보충 문장 노드 V_s 는 그에 딸린 설명을 담는다. 엣지는 네 가지다. E_tt 는 다른 문서의 주제끼리, E_tc 는 주제와 핵심 문장을 잇는다. E_cc 는 N-N 관계를, E_cs 는 N-S 관계를 나타낸다."
+      - eq: |-
+          G = (V, E)
+          V = V_t ∪ V_c ∪ V_s
+          E = E_tt ∪ E_tc ∪ E_cc ∪ E_cs
+      - "문서 안에서는 LLM 이 핵심 문장과 N-N 관계를 먼저 정한다. 나머지 문장은 의미 유사도와 문맥상의 거리에 따라 핵심 문장에 배정되고, LLM 이 N-S 관계를 붙인다. **문서 사이는 LLM 이 주제 엔티티의 관계를 뽑아 주제 층에서 잇는다.**"
+      - quote: "This method alleviates context loss and relation complexity through RST-based logical relation modeling, while reducing computational overhead through hierarchical architecture design."
+      - h: "3.2 Online Stage: Graph-Based Retrieval and Answer Generation"
+      - "검색은 앵커(그래프 탐색의 출발 노드)를 고르는 일로 시작한다. 검색기가 질문과 비슷한 노드를 Top-K 개 뽑으면, LLM 이 관련이 약한 노드를 버리고 남은 근거로 충분한지 판단한다. **충분하면 바로 답을 쓰고, 모자랄 때만 경로를 넓힌다.**"
+      - "경로 확장은 앵커마다 너비 우선으로 나아간다. **엣지로 이어진 이웃 가운데 유사도로 다음 노드를 골라 경로에 붙이고,** 정해 둔 최대 길이나 확장 한도에서 멈춘다. 남은 경로의 문장을 모두 모은 것이 최종 근거이고, LLM 은 이 근거와 질문을 함께 받아 답을 쓴다."
+  - heading: "4 Experiment"
+    body:
+      - h: "4.1 Experiment Setting"
+      - "HotpotQA · 2WikiMultiHopQA(2Wiki) · MuSiQue · MultiHopRAG(MultiHop)의 멀티홉 QA 데이터셋 4종에서 평가한다. 지표는 정답과 정확히 일치한 비율인 EM 과 F1 이고, MultiHopRAG 만 Accuracy 를 쓴다. 데이터셋마다 질문 500개를 무작위로 뽑았고, 기본 LLM 은 Llama-3.1-8B-Instruct 다. 비교 대상은 검색만 하는 방법(Retrieval Only), 검색 결과를 다듬는 RankLlama 와 SetR-CoT & IRI, 그래프를 쓰는 KGP 와 LightRAG 다."
+      - h: "4.2 Main Results"
+      - "**SentGraph 는 희소 검색(BM25)과 밀집 검색(BGE) 모두에서 네 데이터셋의 최고 점수를 냈다.**"
+      - table:
+          caption: "Table 1: 멀티홉 QA 데이터셋 4종의 성능(%). Avg # Units 는 질문마다 가져온 검색 단위의 평균 개수다. 굵은 값이 가장 높다."
+          # prettier-ignore
+          head: ["Retrieval", "Model", "Retrieval Units", "Avg # Units", "HotpotQA · EM", "HotpotQA · F1", "2Wiki · EM", "2Wiki · F1", "MuSiQue · EM", "MuSiQue · F1", "MultiHop · Accuracy"]
+          # prettier-ignore
+          rows:
+            - ["BM25", "Retrieval Only", "Passage", "3.00", "9.20", "15.20", "3.40", "9.65", "1.40", "4.27", "37.20"]
+            - ["BM25", "Retrieval Only", "Sentence", "3.00", "31.20", "42.44", "23.60", "29.29", "9.60", "16.86", "61.60"]
+            - ["BM25", "RankLlama", "Passage", "5.00", "29.48", "27.82", "30.30", "21.91", "6.04", "9.26", "42.09"]
+            - ["BM25", "SetR-CoT & IRI", "Passage", "2.63", "32.20", "30.57", "32.17", "24.22", "6.62", "10.57", "44.13"]
+            - ["BM25", "KGP", "Passage", "3.00", "36.82", "49.94", "22.80", "31.21", "9.31", "18.66", "62.00"]
+            - ["BM25", "LightRAG", "Passage", "3.00", "28.66", "39.06", "17.78", "27.43", "9.83", "18.71", "26.65"]
+            - ["BM25", "SentGraph", "Sentence", "2.57", "**43.80**", "**57.13**", "**32.20**", "**39.48**", "**16.00**", "**26.83**", "**63.40**"]
+            - ["BGE", "Retrieval Only", "Passage", "3.00", "11.00", "18.09", "3.80", "10.34", "2.40", "6.86", "44.40"]
+            - ["BGE", "Retrieval Only", "Sentence", "3.00", "38.60", "50.88", "30.80", "40.01", "17.00", "28.57", "60.20"]
+            - ["BGE", "RankLlama", "Passage", "5.00", "31.88", "32.95", "32.24", "25.78", "7.61", "11.77", "43.51"]
+            - ["BGE", "SetR-CoT & IRI", "Passage", "2.91", "36.62", "38.11", "35.44", "30.35", "10.79", "15.43", "47.14"]
+            - ["BGE", "KGP", "Passage", "3.00", "44.00", "58.73", "36.80", "48.20", "21.20", "34.72", "63.40"]
+            - ["BGE", "LightRAG", "Passage", "3.00", "27.17", "37.75", "17.40", "26.99", "8.60", "17.71", "20.44"]
+            - ["BGE", "SentGraph", "Sentence", "2.70", "**48.80**", "**62.92**", "**42.00**", "**52.26**", "**26.80**", "**40.36**", "**65.60**"]
+      - "검색 단위를 문장으로 낮추기만 해도 점수가 뛴다. BM25 로 검색만 할 때 HotpotQA EM 은 문단 단위 9.20, 문장 단위 31.20 이다. 그래도 SentGraph 보다 12.6점 낮아서, 저자들은 문장 사이의 논리 관계가 따로 필요하다고 본다."
+      - "RankLlama 와 SetR-CoT & IRI 는 문단 단위 검색보다 낫지만 첫 검색의 품질에 묶인다. 비교 대상 가운데 가장 강한 것은 KGP 다. **BGE 검색에서 SentGraph 의 EM 은 KGP 보다 HotpotQA 에서 4.8점, 2Wiki 에서 5.2점, MuSiQue 에서 5.6점 높다.**"
+      - h: "4.3 Results across Different Base LLMs"
+      - "LLM 의 크기를 7B 에서 32B 까지 바꿔도 SentGraph 가 계속 가장 높다. LLM 이 커지면 모든 방법이 대체로 좋아지지만, 검색만 하는 방법은 덜 오른다. **Qwen2.5-32B 와 BGE 를 쓸 때 SentGraph 의 EM 은 MuSiQue 에서 38.80 으로, KGP 보다 10.6점 높다.** HotpotQA 에서는 차이가 2.32점으로 줄어든다."
+      - fig: "Table 2: LLM 4종(Qwen2.5 7B · 14B · 32B, Llama-3.1 8B)에서 검색만 하는 방법, KGP, SentGraph 를 견준 표다."
+        id: "S4.T2"
+      - h: "4.4 Ablation Study"
+      - "앵커 고르기(AS), 근거를 거르고 충분한지 판단하기(AER), 경로 확장(GPE)을 하나씩 더해 본다. **가장 크게 오르는 때는 AER 을 더할 때다.** EM 이 HotpotQA 에서 7.2점, 2Wiki 와 MuSiQue 에서 9.4점씩 오른다. GPE 를 더하면 차례로 4.0점, 4.6점, 1.4점이 더 오른다."
+      - fig: "Table 3: 구성 요소를 하나씩 더할 때의 EM 과 F1 이다."
+        id: "S4.T3"
+      - h: "4.5 Sentence-level Graph Construction Analysis"
+      - "성능이 문장 단위 덕인지 RST 관계 덕인지 가려 본다. KGP 의 노드를 문장으로만 바꾸면 HotpotQA EM 이 9.74 로, 문단을 쓰는 원래 KGP 보다 크게 떨어진다. **SentGraph 의 엣지를 같은 수의 무작위 연결로 바꿔도 48.80 에서 41.60 으로 내려간다.**"
+      - table:
+          caption: "Table 4: 문장 그래프를 만드는 방식에 따른 성능(%). Rand 는 엣지를 무작위로 이은 것이고, RST 는 원래의 SentGraph 다."
+          # prettier-ignore
+          head: ["Model", "HotpotQA · EM", "HotpotQA · F1", "2Wiki · EM", "2Wiki · F1", "MuSiQue · EM", "MuSiQue · F1"]
+          # prettier-ignore
+          rows:
+            - ["KGP (Sentence)", "9.74", "17.42", "1.81", "12.15", "0.81", "6.04"]
+            - ["SentGraph (Rand)", "41.60", "54.77", "34.00", "42.54", "17.20", "29.17"]
+            - ["SentGraph (RST)", "**48.80**", "**62.92**", "**42.00**", "**52.26**", "**26.80**", "**40.36**"]
+      - quote: "Furthermore, randomizing the edges also leads to a notable performance drop compared to SentGraph (RST), demonstrating that the improvement stems from explicitly modeled RST discourse relations rather than mere graph connectivity."
+      - "LLM 이 붙인 관계 100개를 뽑아 사람이 확인하니, 정확도가 N-N 은 74%, N-S 는 76% 였다."
+      - h: "4.6 Anchor Selection Analysis"
+      - "앵커를 5개에서 25개로 늘리면 EM 이 HotpotQA 에서 6.2점, 2Wiki 에서 8.8점, MuSiQue 에서 8.4점 오른다. 20개를 넘으면 오르는 폭이 작아진다. 정답 근거 문장이 앵커에 하나라도 든 비율은 K=10 에서 MuSiQue 97.2%, MultiHopRAG 69.4% 다."
+      - fig: "Figure 3: 앵커 수에 따른 데이터셋별 성능 변화다."
+        id: "S4.F3"
+      - h: "4.7 Performance and Efficiency Analysis"
+      - "**SentGraph 는 KGP 보다 입력 토큰을 HotpotQA 에서 29.99%, 2Wiki 에서 45.26%, MuSiQue 에서 30.38% 적게 쓴다.** 문장 단위로 근거를 골라 무관한 문맥이 줄어든 덕이다. 출력 토큰도 차례로 69.00%, 18.56%, 9.22% 줄어든다."
+      - fig: "Figure 4: 질문 하나에 쓰는 평균 토큰 수를 SentGraph 와 KGP 로 견준 그림이다."
+        id: "S4.F4"
+  - heading: "5 Conclusion"
+    body:
+      - "저자들은 RST 를 손질해 문장 사이의 논리 관계를 계층 그래프에 담고, 그 그래프를 따라 근거를 문장 단위로 골랐다. **그 결과 토큰을 덜 쓰면서도 멀티홉 QA 성능이 고르게 올랐다.**"
+  - heading: "Limitations"
+    body:
+      - "**SentGraph 는 텍스트만 다루고, 이미지나 표에 든 근거는 쓰지 못한다.** 과학 논문 · 기술 매뉴얼 · 의료 문서에서는 이런 근거가 중요하다. 저자들은 텍스트 · 이미지 · 정형 데이터를 한 그래프에 담고 그 사이를 오가며 추론하는 일을 다음 과제로 꼽는다."
+citations:
+  - ref: "Xiao et al., 2023"
+    title: "Evaluating reading comprehension exercises generated by llms: A showcase of chatgpt in education applications"
+    as: "LLM 이 문서 독해에 쓰일 수 있다는 근거"
+    group: "LLM 의 능력과 한계"
+  - ref: "Kumar, 2024"
+    title: "Large language models (llms): survey, technical frameworks, and future challenges"
+    as: "LLM 의 이해 · 생성 능력을 뒷받침하는 서베이"
+    group: "LLM 의 능력과 한계"
+  - ref: "Ke et al., 2025"
+    title: "Large language models in document intelligence: a comprehensive survey, recent advances, challenges, and future trends"
+    as: "LLM 을 문서 이해에 쓰는 연구의 서베이"
+    group: "LLM 의 능력과 한계"
+  - ref: "Bang et al., 2023"
+    title: "A multitask, multilingual, multimodal evaluation of chatgpt on reasoning, hallucination, and interactivity"
+    as: "LLM 이 환각을 일으키기 쉽다는 근거"
+    group: "LLM 의 능력과 한계"
+  - ref: "Huang et al., 2025"
+    title: "A survey on hallucination in large language models: principles, taxonomy, challenges, and open questions"
+    as: "LLM 이 환각을 일으키기 쉽다는 근거(서베이)"
+    group: "LLM 의 능력과 한계"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive NLP tasks"
+    as: "외부 지식으로 LLM 의 생성을 돕는 RAG"
+    group: "RAG 일반"
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "외부 지식으로 LLM 의 생성을 돕는 RAG 의 서베이"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Karpukhin et al., 2020"
+    title: "Dense passage retrieval for open-domain question answering"
+    as: "고정 길이 청크를 의미 유사도로 찾는 기존 RAG 의 예"
+    group: "RAG 일반"
+  - ref: "Gupta et al., 2024"
+    title: "A comprehensive survey of retrieval-augmented generation (rag): evolution, current landscape and future directions"
+    as: "청크 · 색인 · 검색으로 이어지는 기존 RAG 의 서베이"
+    group: "RAG 일반"
+    arxiv: "2410.12837"
+  - ref: "Yang et al., 2018"
+    title: "HotpotQA: A dataset for diverse, explainable multi-hop question answering"
+    as: "기존 RAG 가 멀티홉 QA 에서 근거를 놓친다는 근거"
+    group: "멀티홉 QA"
+  - ref: "Ho et al., 2020"
+    title: "Constructing A multi-hop QA dataset for comprehensive evaluation of reasoning steps"
+    as: "기존 RAG 가 멀티홉 QA 에서 근거를 놓친다는 근거"
+    group: "멀티홉 QA"
+  - ref: "Shao et al., 2023"
+    title: "Enhancing retrieval-augmented large language models with iterative retrieval-generation synergy"
+    as: "기존 RAG 가 멀티홉 QA 에서 근거를 놓친다는 근거"
+    group: "멀티홉 QA"
+  - ref: "Trivedi et al., 2023"
+    title: "Interleaving retrieval with chain-of-thought reasoning for knowledge-intensive multi-step questions"
+    as: "검색을 되풀이해 근거의 사슬을 잇는 방법"
+    group: "반복 검색과 검색 후 다듬기"
+  - ref: "Sarthi et al., 2024"
+    title: "RAPTOR: recursive abstractive processing for tree-organized retrieval"
+    as: "검색을 되풀이해 근거의 사슬을 잇는 방법으로 인용"
+    group: "반복 검색과 검색 후 다듬기"
+    study: raptor
+  - ref: "Fang et al., 2025"
+    title: "KiRAG: knowledge-driven iterative retriever for enhancing retrieval-augmented generation"
+    as: "반복 검색이 지연과 계산 비용을 키운다는 근거"
+    group: "반복 검색과 검색 후 다듬기"
+  - ref: "Li et al., 2024"
+    title: "Refiner: restructure retrieval content efficiently to advance question-answering capabilities"
+    as: "검색한 결과를 다듬어 품질을 높이는 방법"
+    group: "반복 검색과 검색 후 다듬기"
+    arxiv: "2406.11357"
+  - ref: "Xu et al., 2024"
+    title: "RECOMP: improving retrieval-augmented lms with context compression and selective augmentation"
+    as: "검색한 결과를 다듬어 품질을 높이는 방법"
+    group: "반복 검색과 검색 후 다듬기"
+  - ref: "Lee et al., 2025"
+    title: "Shifting from ranking to set selection for retrieval augmented generation"
+    as: "첫 검색이 놓친 근거는 되찾기 어렵다는 근거"
+    group: "반복 검색과 검색 후 다듬기"
+  - ref: "Wang et al., 2024"
+    title: "Knowledge graph prompting for multi-document question answering"
+    as: "문서 사이의 관계를 미리 그래프로 만드는 방법(KGP)"
+    group: "그래프 RAG"
+  - ref: "Edge et al., 2024"
+    title: "From local to global: a graph rag approach to query-focused summarization"
+    as: "문서 사이의 관계를 미리 그래프로 만드는 방법(GraphRAG)"
+    group: "그래프 RAG"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Guo et al., 2025"
+    title: "LightRAG: simple and fast retrieval-augmented generation"
+    as: "문서 사이의 관계를 미리 그래프로 만드는 방법(LightRAG)"
+    group: "그래프 RAG"
+    study: lightrag
+  - ref: "Yoran et al., 2024"
+    title: "Making retrieval-augmented language models robust to irrelevant context"
+    as: "무관한 문맥이 추론을 방해하고 환각을 늘린다는 근거"
+    group: "RAG 일반"
+  - ref: "Mann and Thompson, 1988"
+    title: "Rhetorical structure theory: toward a functional theory of text organization"
+    as: "문장 관계의 분류를 가져온 이론(RST)"
+    group: "담화 이론"
+indexing:
+  - name: "핵심 문장 찾기"
+    text: "문서를 문장으로 나눈다. LLM 이 주요 사실을 담은 핵심 문장을 고르고, 핵심 문장끼리의 N-N 관계를 정한다."
+  - name: "보충 문장 붙이기"
+    text: "나머지 문장을 의미 유사도와 문맥상의 거리에 따라 핵심 문장에 배정한다. LLM 이 둘 사이의 N-S 관계를 정한다."
+  - name: "문서 잇기"
+    text: "LLM 이 서로 다른 문서의 주제 엔티티 사이에서 관계를 뽑는다. 그 관계로 주제 노드끼리 잇는다."
+retrieval:
+  - name: "앵커 고르기"
+    text: "검색기가 질문과 모든 노드의 유사도를 재고, 점수가 높은 Top-K 개를 앵커 후보로 뽑는다."
+  - name: "앵커 거르기"
+    text: "LLM 이 관련이 약한 후보를 버리고 근거가 충분한지 판단한다. 충분하면 답 쓰기로 바로 간다."
+  - name: "경로 넓히기"
+    text: "근거가 모자라면 앵커에서 너비 우선으로 엣지를 따라간다. 유사도로 이웃을 골라 경로에 붙인다."
+  - name: "답 쓰기"
+    text: "남은 경로의 문장을 모두 모아 질문과 함께 LLM 에게 준다. LLM 이 그 근거로 답을 쓴다."

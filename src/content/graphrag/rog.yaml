@@ -1,0 +1,257 @@
+name: RoG
+paper: "Reasoning on Graphs: Faithful and Interpretable Large Language Model Reasoning"
+authors:
+  - Linhao Luo
+  - Yuan-Fang Li
+  - Gholamreza Haffari
+  - Shirui Pan
+org: "Monash University · Griffith University"
+submitted: 2023-10-02
+venue: ICLR 2024
+arxiv: "2310.01061"
+version: 2
+code: https://github.com/RManLuo/reasoning-on-graphs
+license: arxiv
+family: learned
+relations:
+  cites:
+    - tog
+  baselines: []
+why:
+  result: "지식 그래프 질의응답(KGQA) 벤치마크 WebQSP · CWQ 에서 첫 답이 맞은 비율(Hits@1)이 85.7 · 62.6 으로 가장 높다. 논문이 견준 기준은 DECAF 82.1 · UniKGQA 51.2 다."
+  contribution: "LLM 이 질문을 보고 관계 경로(관계를 순서대로 이은 것)를 계획으로 생성한다. 그 경로를 지식 그래프에서 따라가 실제 경로를 찾고, 같은 LLM 이 그 경로를 근거로 답한다."
+  problem: "LLM 은 최신 지식이 없고 추론 중에 환각을 일으킨다. 지식 그래프를 붙인 기존 방법은 그래프를 사실 모음으로만 쓰고, 관계가 이어진 구조를 추론에 쓰지 못했다."
+  baseline:
+    name: "UniKGQA · DECAF"
+    text: "기준은 LLM 과 지식 그래프를 함께 쓰는 앞선 방법 둘이다. 논문은 WebQSP 에서 DECAF 와, CWQ 에서 UniKGQA 와 견준다."
+kpis:
+  - label: "WebQSP Hits@1"
+    value: "85.7"
+    note: "DECAF 82.1 · UniKGQA 77.2 · 높을수록 좋다"
+  - label: "CWQ Hits@1"
+    value: "62.6"
+    note: "UniKGQA 51.2 · 높을수록 좋다"
+  - label: "CWQ F1"
+    value: "56.2"
+    note: "UniKGQA 49.1 · 높을수록 좋다"
+  - label: "ChatGPT + 계획 모듈 (WebQSP Hits@1)"
+    value: "81.51"
+    note: "ChatGPT 단독 66.77 · 높을수록 좋다"
+abstract:
+  - "대형 언어 모델(LLM)은 복잡한 과제에서 뛰어난 추론 능력을 보여 왔다. 그러나 LLM 은 최신 지식이 없고 추론 중에 환각(hallucination)을 일으킨다. 그 탓에 추론 과정이 틀릴 수 있고, 성능과 신뢰도가 떨어진다. 지식 그래프(KG)는 방대한 사실을 구조화된 형식으로 담고 있어서, 추론에 쓸 믿을 만한 지식 출처가 된다. **그런데 KG 를 쓰는 기존 LLM 추론 방법은 KG 를 사실 지식 베이스로만 다루고, KG 의 구조 정보가 추론에 중요하다는 점을 간과한다.** 이 논문에서는 LLM 과 KG 를 결합해 충실하고(faithful) 해석할 수 있는 추론을 하는 새 방법 reasoning on graphs(RoG)를 제안한다. 구체적으로는 planning-retrieval-reasoning 프레임워크를 제시한다. **RoG 는 먼저 KG 에 근거한 관계 경로(relation path)를 충실한 계획으로 생성한다. 그다음 이 계획으로 KG 에서 유효한 추론 경로(reasoning path)를 검색하고, LLM 이 그 경로로 충실한 추론을 한다.** 나아가 RoG 는 학습 때 KG 의 지식을 증류해(distill) LLM 의 추론 능력을 높인다. inference(학습을 마친 모델을 쓰는 단계) 때는 어떤 LLM 과도 매끄럽게 결합된다. KGQA(지식 그래프 질의응답) 벤치마크 데이터셋 두 개에서 폭넓게 실험한 결과, **RoG 는 KG 추론 과제에서 최고 성능(state-of-the-art)을 내고** 충실하며 해석할 수 있는 추론 결과를 생성한다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "LLM 은 계획을 세우고 단계마다 실행하는 plan-and-solve 방식으로 복잡한 과제를 푼다. 그러나 **LLM 은 지식이 모자라고 추론 중에 환각을 일으켜서, 추론 과정이 틀릴 수 있다.** 이를 메우려고 KG 를 LLM 과 함께 쓰는 KGQA 방법은 두 갈래다. semantic parsing 방법은 질문을 논리 질의로 바꿔 KG 에서 실행하는데, 생성한 질의가 실행되지 않아 답이 나오지 않는 일이 잦다. 검색 증강 방법은 KG 에서 트리플을 검색해 LLM 에 문맥으로 준다. **이 방법은 KG 를 사실 지식 베이스로만 다루고, 추론에 중요한 KG 의 구조 정보를 간과한다.** 예컨대 “Who is the brother of Justin Bieber?” 라는 질문의 답은 관계 경로(relation path, 관계를 순서대로 이은 것) `child_of → has_son` 을 따라가면 나온다."
+      - fig: "Figure 1: LLM 의 추론에서 지식 부족과 환각이 나타나는 예와, KG 의 트리플과 관계 경로로 이를 바로잡는 모습."
+        id: "S1.F1"
+      - quote: "Therefore, it is essential to enable LLMs to directly reason on KGs to achieve faithful and interpretable reasoning."
+      - "RoG(reasoning on graphs)는 planning-retrieval-reasoning 의 세 걸음으로 추론하는 방법이다. **계획 모듈(planning module)이 KG 에 근거한 관계 경로를 계획으로 생성하고, 검색-추론 모듈(retrieval-reasoning module)이 그 계획으로 KG 에서 추론 경로를 검색해 답한다.** 학습 때는 KG 의 지식을 LLM 에 증류한다. inference 때는 계획 모듈을 다른 LLM 에 그대로 붙여 쓸 수 있다(plug-and-play). KGQA 벤치마크 두 개에서 최고 성능을 냈다."
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "LLM Reasoning Prompt. Plan-and-solve 와 DecomP 는 프롬프트로 LLM 이 계획을 세우거나 과제를 나눠 풀게 한다. **그러나 환각과 지식 부족이 추론의 충실도를 떨어뜨린다.** ReACT 는 LLM 을 에이전트로 삼아 환경에서 최신 지식을 얻는다. RR 과 KD-CoT 는 KG 에서 관련 지식을 검색해 충실한 추론 계획을 만든다."
+      - "Knowledge Graph Question Answering (KGQA). 임베딩 기반 방법은 엔티티와 관계를 임베딩 공간에 두고 전용 모델 구조로 답을 추론한다. 검색 증강 방법은 KG 에서 관련 사실을 검색한다. 그 가운데 UniKGQA 는 그래프 검색과 추론을 모델 하나로 합쳐 최고 성능을 냈다. semantic parsing 방법은 질문을 SPARQL 같은 구조 질의로 바꿔 실행한다. **이 방법은 질의의 품질에 크게 기대며, 질의가 실행되지 않으면 답이 나오지 않는다.** DECAF 는 semantic parsing 과 LLM 추론을 합쳐 답을 생성한다."
+  - heading: "3 Preliminary"
+    body:
+      - "방법을 설명할 때 쓰는 개념 넷을 정의한다."
+      - list:
+          - "Knowledge Graphs (KGs) — 사실을 트리플의 집합 G = {(e, r, e′) | e, e′ ∈ E, r ∈ R} 로 담는다. E 는 엔티티의 집합, R 은 관계의 집합이다."
+          - "Relation Paths — **관계를 순서대로 이은 것**이다. z = {r_1, r_2, …, r_l} 로 적고, l 은 경로의 길이다."
+          - "Reasoning Paths — **관계 경로 z 가 KG 에서 실제로 이어진 사례**다. w_z = e_0 →(r_1) e_1 →(r_2) … →(r_l) e_l 로 적는다. z = `marry_to → father_of` 라면 Alice →(marry_to) Bob →(father_of) Charlie 가 한 사례다."
+          - "Knowledge Graph Question Answering (KGQA) — 자연어 질문 q 와 KG G 를 받아 답 a 를 예측하는 함수 a = f(q, G) 를 만드는 과제다. **질문에 나온 엔티티와 답은 KG 의 엔티티에 이미 연결되어 있다고 가정한다.**"
+  - heading: "4 Approach"
+    body:
+      - "RoG 는 두 부분으로 이루어진다. 계획 모듈은 관계 경로를 계획으로 생성하고, 검색-추론 모듈은 그 계획으로 답과 설명을 낸다."
+      - fig: "Figure 2: RoG 의 전체 흐름. 질문을 받으면 관계 경로를 계획으로 생성하고, 계획으로 KG 에서 추론 경로를 검색하고, 그 경로를 근거로 답과 설명을 낸다."
+        id: "S3.F2"
+      - attach: figure
+      - h: "4.1 Reasoning on Graphs: Planning-Retrieval-Reasoning"
+      - "**RoG 는 KG 에 근거한 계획을 얻으려고, 계획을 관계 경로로 적는다.** 관계는 엔티티보다 덜 바뀌므로, 관계 경로를 따라가면 언제나 KG 의 최신 지식을 검색한다. “Who is the child of Alice” 라는 질문에 계획 z = `marry_to → father_of` 를 생성했다면, KG 에서 Alice → Bob → Charlie 를 검색해 Charlie 라고 답한다."
+      - quote: "By treating relation paths as plans, we can make sure the plans are grounded by KGs, which enables LLMs to conduct faithful and interpretable reasoning on graphs."
+      - "RoG 의 목표는 식 (1)의 확률을 최대화하는 것이다. 뒤 항 P_θ(z | q) 는 계획 모듈이, 앞 항 P_θ(a | q, z, G) 는 검색-추론 모듈이 계산한다."
+      - eq: |-
+          P_θ(a | q, G) = Σ_{z ∈ Z} P_θ(a | q, z, G) · P_θ(z | q)    (1)
+      - h: "4.2 Optimization Framework"
+      - "**LLM 은 KG 에 어떤 관계가 있는지 모르므로, KG 에 근거한 관계 경로를 바로 생성하지 못한다.** 저자들은 instruction tuning 과제 둘을 설계하고, LLM 하나를 두 과제로 함께 학습한다."
+      - list:
+          - "Planning optimization — KG 의 지식을 LLM 에 증류한다. **질문 엔티티와 답 엔티티를 잇는 최단 경로를 KG 에서 찾고, 그 경로의 관계 순서를 정답 계획으로 삼는다.**"
+          - "Retrieval-reasoning optimization — 검색한 추론 경로를 근거로 답을 생성하게 한다. FiD 프레임워크를 따라 추론 경로 여러 개를 함께 쓴다."
+      - "최종 목적 함수는 식 (1)의 ELBO(evidence lower bound)에서 얻은 두 항의 합이다. Z* 는 최단 경로에서 얻은 관계 경로의 집합이고, Z*_K 는 거기서 뽑은 K 개다."
+      - eq: |-
+          L = log P_θ(a | q, Z*_K, G)                   ← Retrieval-reasoning
+            + (1 / |Z*|) · Σ_{z ∈ Z*} log P_θ(z | q)    ← Planning    (7)
+      - h: "4.3 Planning Module"
+      - "계획 모듈은 지시문 하나로 LLM 에게 관계 경로를 생성하게 한다: “Please generate a valid relation path that can be helpful for answering the following question: <Question>”. 관계 경로는 특수 토큰 <PATH> · <SEP> · </PATH> 로 시작 · 구분 · 끝을 표시한 문장 하나로 적는다. 학습 때는 정답 관계 경로의 토큰을 차례로 생성할 확률을 최대화한다."
+      - eq: |-
+          z = <PATH> r_1 <SEP> r_2 <SEP> … <SEP> r_l </PATH>
+      - h: "4.4 Retrieval-Reasoning Module"
+      - "Retrieval. **질문 엔티티에서 출발해 관계 경로의 관계를 순서대로 따라가는 경로를 KG 에서 찾는다.** 탐색에는 제약을 건 너비 우선 탐색(constrained breadth-first search)을 쓰고, 찾은 경로를 전부 추론에 쓴다. 검색한 추론 경로에는 질문과 무관한 잡음이 섞일 수 있다. 그래서 LLM 이 중요한 추론 경로를 가려내 답하는 추론 모듈을 둔다."
+      - "Reasoning. 추론 모듈은 질문과 추론 경로들을 지시문 프롬프트에 넣어 LLM 에게 답을 생성하게 한다. 추론 경로도 구조를 갖춘 문장으로 적어 넣는다."
+  - heading: "5 Experiment"
+    body:
+      - "실험은 세 물음에 답한다."
+      - list:
+          - "RQ1 — RoG 가 KGQA 과제에서 최고 성능을 내는가."
+          - "RQ2 — RoG 의 계획 모듈을 다른 LLM 에 붙이면 그 LLM 의 성능이 오르는가."
+          - "RQ3 — RoG 가 충실하게 추론하고 해석할 수 있는 결과를 내는가."
+      - h: "5.1 Experiment Settings"
+      - list:
+          - "Datasets. WebQSP 와 CWQ 다. 질문은 최대 4-hop 이고, 배경 KG 는 둘 다 Freebase 다."
+          - "Baselines. 다섯 묶음의 21개 방법이다: 임베딩 기반 방법, 검색 증강 방법, semantic parsing 방법, LLM, LLM+KG 방법."
+          - "Evaluation Metrics. Hits@1 은 첫 번째 예측 답이 맞은 질문의 비율이다. F1 은 답이 여럿인 질문에서 정밀도(precision)와 재현율(recall)을 함께 본다."
+          - "Implementations. **LLaMA2-Chat-7B 를 WebQSP · CWQ 의 학습 분할과 Freebase 로 3 epoch 파인튜닝했다.** 질문마다 beam search 로 관계 경로를 top-3 생성한다. 기준 방법의 수치는 UniKGQA 와 DECAF 논문에 실린 값을 가져왔고, LLM 은 zero-shot 프롬프트로 쟀다."
+      - h: "5.2 RQ1: KGQA Performance Comparison"
+      - "Main Results. **RoG 는 Hits@1 이 WebQSP 에서 85.7, CWQ 에서 62.6 으로 두 데이터셋 모두 가장 높다.** 저자들은 WebQSP 에서 DECAF 보다 Hits@1 이 4.4% 높고, CWQ 에서 UniKGQA 보다 Hits@1 과 F1 이 22.3% · 14.4% 높다고 적는다(상대 향상). WebQSP 의 F1 은 70.8 로 DECAF 의 78.8 보다 낮다. 기준 방법 가운데에서는 LLM+KG 방법이 가장 높고, 관계 경로로 검색하는 SR+NSM 이 다른 검색 증강 방법보다 높다."
+      - table:
+          caption: "Table 1: 두 KGQA 데이터셋에서 기준 방법들과 견준 성능."
+          # prettier-ignore
+          head: ["Type", "Methods", "WebQSP · Hits@1", "WebQSP · F1", "CWQ · Hits@1", "CWQ · F1"]
+          # prettier-ignore
+          rows:
+            - ["Embedding", "KV-Mem", "46.7", "34.5", "18.4", "15.7"]
+            - ["Embedding", "EmbedKGQA", "66.6", "-", "45.9", "-"]
+            - ["Embedding", "NSM", "68.7", "62.8", "47.6", "42.4"]
+            - ["Embedding", "TransferNet", "71.4", "-", "48.6", "-"]
+            - ["Embedding", "KGT5", "56.1", "-", "36.5", "-"]
+            - ["Retrieval", "GraftNet", "66.4", "60.4", "36.8", "32.7"]
+            - ["Retrieval", "PullNet", "68.1", "-", "45.9", "-"]
+            - ["Retrieval", "SR+NSM", "68.9", "64.1", "50.2", "47.1"]
+            - ["Retrieval", "SR+NSM+E2E", "69.5", "64.1", "49.3", "46.3"]
+            - ["Semantic Parsing", "SPARQL", "-", "-", "31.6", "-"]
+            - ["Semantic Parsing", "QGG", "73.0", "73.8", "36.9", "37.4"]
+            - ["Semantic Parsing", "ArcaneQA", "-", "75.3", "-", "-"]
+            - ["Semantic Parsing", "RnG-KBQA", "-", "76.2", "-", "-"]
+            - ["LLMs", "Flan-T5-xl", "31.0", "-", "14.7", "-"]
+            - ["LLMs", "Alpaca-7B", "51.8", "-", "27.4", "-"]
+            - ["LLMs", "LLaMA2-Chat-7B", "64.4", "-", "34.6", "-"]
+            - ["LLMs", "ChatGPT", "66.8", "-", "39.9", "-"]
+            - ["LLMs", "ChatGPT+CoT", "75.6", "-", "48.9", "-"]
+            - ["LLMs+KGs", "KD-CoT", "68.6", "52.5", "55.7", "-"]
+            - ["LLMs+KGs", "UniKGQA", "77.2", "72.2", "51.2", "49.1"]
+            - ["LLMs+KGs", "DECAF (DPR+FiD-3B)", "82.1", "**78.8**", "-", "-"]
+            - ["LLMs+KGs", "RoG", "**85.7**", "70.8", "**62.6**", "**56.2**"]
+      - "Ablation Study. 계획 모듈과 추론 모듈을 빼거나 바꾼 변형 넷을 견줬다. **계획 모듈을 빼면 질문만 입력으로 받는 보통의 LLM 이 되고, F1 이 WebQSP 에서 70.81 → 49.69, CWQ 에서 56.17 → 33.76 으로 떨어진다.** 추론 모듈을 빼고 검색한 경로의 답을 전부 내면 재현율은 오르지만, 경로의 잡음 탓에 정밀도가 WebQSP 에서 74.77 → 46.90 으로 떨어진다. 무작위로 검색한 추론 경로를 준 변형은 WebQSP 에서 계획 모듈을 뺀 변형보다도 낮다(F1 35.24)."
+      - table:
+          caption: "Table 2: 계획 모듈과 추론 모듈을 빼거나 바꾼 변형의 성능."
+          # prettier-ignore
+          head: ["Method", "WebQSP · Precision", "WebQSP · Recall", "WebQSP · F1", "CWQ · Precision", "CWQ · Recall", "CWQ · F1"]
+          # prettier-ignore
+          rows:
+            - ["RoG", "**74.77**", "75.84", "**70.81**", "**57.69**", "58.19", "**56.17**"]
+            - ["RoG w/o planning", "57.26", "50.16", "49.69", "35.35", "34.77", "33.76"]
+            - ["RoG w/o reasoning", "46.90", "**79.85**", "49.56", "18.88", "**67.89**", "22.26"]
+            - ["RoG w/ random plans", "38.66", "38.31", "35.24", "38.99", "39.29", "37.64"]
+            - ["RoG w/ vote reasoning", "54.80", "60.44", "47.96", "22.92", "47.98", "26.52"]
+      - h: "5.3 RQ2: Plug-and-Play RoG Planning Module"
+      - "계획 모듈이 생성한 관계 경로로 추론 경로를 검색하고, 그 경로를 다른 LLM 에 문맥으로 주어 답하게 했다. **네 LLM(ChatGPT · Alpaca-7B · LLaMA2-Chat-7B · Flan-T5-xl) 모두 재학습 없이 성능이 크게 오른다.** WebQSP 의 Hits@1 이 ChatGPT 는 66.77 → 81.51, Flan-T5-xl 은 30.95 → 67.87 이 된다."
+      - fig: "Table 3: 네 LLM 에 RoG 의 계획 모듈을 붙이기 전과 후의 Hits@1 · Recall."
+        id: "S5.T3"
+      - quote: "This demonstrates that the planning module of RoG can be seamlessly integrated with other LLMs to improve their performance without retraining."
+      - h: "5.4 RQ3: Faithful reasoning and interpretable results"
+      - "Quantitative Results. 생성하는 관계 경로의 수 K 를 바꿔 가며 쟀다. K 가 커지면 검색되는 추론 경로가 늘고, 그 경로가 덮는 답도 는다(재현율). **그러나 경로가 늘면 잡음과 검색 시간도 늘어서 정밀도가 떨어지고, 최종 F1 에는 거의 보탬이 되지 않는다.** 그래서 실험에서는 K = 3 으로 둔다."
+      - fig: "Figure 3: K 에 따른 추론 경로의 평균 개수(막대), 검색한 경로가 답을 덮는 비율(실선), 추론 모듈의 답이 정답을 덮는 비율(점선)."
+        id: "S5.F3"
+      - "Case studies. Table 4 의 질문 “What type of government is used in the country with Northern District?” 에 ChatGPT+CoT 는 지식이 모자라 답하지 못한다. RoG 는 아래 추론 경로를 검색해 답하고, 그 경로로 설명을 단다. Table 5 에서는 ChatGPT+CoT 가 환각으로 틀린 답을 낸다. **RoG 는 검색한 추론 경로에 잡음이 섞여 있어도 맞는 경로를 가려내 답한다.**"
+      - eq: |-
+          Northern District → location.administrative_division.first_level_division_of → Israel
+                            → government.form_of_government.countries → Parliamentary system
+      - fig: "Table 4: 지식이 모자라 답하지 못한 ChatGPT+CoT 와 RoG 의 답을 견준 예."
+        id: "S5.T4"
+      - fig: "Table 5: 환각을 일으킨 ChatGPT+CoT 와 RoG 의 답을 견준 예."
+        id: "S5.T5"
+  - heading: "6 Conclusion"
+    body:
+      - "RoG 는 LLM 과 KG 를 결합해 충실하고 해석할 수 있는 추론을 하는 방법이다. planning-retrieval-reasoning 프레임워크는 **LLM 이 최신 지식을 쓰면서, 그래프에 근거한 계획을 따라 추론하게 한다.** KGQA 벤치마크 두 개의 실험에서 추론 능력과 해석 가능성이 앞선다는 결과를 얻었다."
+      - quote: "RoG not only enhances the reasoning capability of LLMs by distilling knowledge from KGs through training but also enables seamless integration with any LLMs during inference."
+citations:
+  - ref: "Brown et al., 2020"
+    title: "Language models are few-shot learners"
+    as: "LLM 이 여러 NLP 과제에서 성능이 높다는 근거"
+    group: "LLM 의 추론"
+  - ref: "Bang et al., 2023"
+    title: "A multitask, multilingual, multimodal evaluation of chatgpt on reasoning, hallucination, and interactivity"
+    as: "LLM 이 여러 NLP 과제에서 성능이 높다는 근거"
+    group: "LLM 의 추론"
+    arxiv: "2302.04023"
+  - ref: "Wei et al., 2022"
+    title: "Chain-of-thought prompting elicits reasoning in large language models"
+    as: "LLM 이 추론으로 복잡한 과제를 푼다는 근거"
+    group: "LLM 의 추론"
+  - ref: "Huang & Chang, 2023"
+    title: "Towards reasoning in large language models: A survey"
+    as: "LLM 이 추론으로 복잡한 과제를 푼다는 근거"
+    group: "LLM 의 추론"
+  - ref: "Wang et al., 2023c"
+    title: "Plan-and-solve prompting: Improving zero-shot chain-of-thought reasoning by large language models"
+    as: "계획을 세우고 단계마다 실행하는 plan-and-solve 방식의 출처"
+    group: "LLM 의 추론"
+    arxiv: "2305.04091"
+  - ref: "Khot et al., 2022"
+    title: "Decomposed prompting: A modular approach for solving complex tasks"
+    as: "복잡한 과제를 하위 과제로 나눠 차례로 푸는 방식의 출처"
+    group: "LLM 의 추론"
+  - ref: "Hong et al., 2023"
+    title: "Faithful question answering with monte-carlo planning"
+    as: "LLM 이 지식 부족과 환각으로 추론을 그르친다는 근거"
+    group: "환각과 지식 부족"
+  - ref: "Wang et al., 2023b"
+    title: "Knowledge-driven cot: Exploring faithful reasoning in llms for knowledge-intensive question answering"
+    as: "LLM 이 지식 부족과 환각으로 추론을 그르친다는 근거"
+    group: "환각과 지식 부족"
+    arxiv: "2308.13259"
+  - ref: "Pan et al., 2024"
+    title: "Unifying large language models and knowledge graphs: A roadmap"
+    as: "KG 를 붙여 LLM 의 추론 능력을 높인 연구"
+    group: "KG 를 쓰는 추론"
+  - ref: "Luo et al., 2023a"
+    title: "Chatrule: Mining logical rules with large language models for knowledge graph reasoning"
+    as: "KG 를 붙여 LLM 의 추론 능력을 높인 연구"
+    group: "KG 를 쓰는 추론"
+    arxiv: "2309.01538"
+  - ref: "Sun et al., 2019"
+    title: "Pullnet: Open domain question answering with iterative retrieval on knowledge bases and text"
+    as: "KG 의 지식으로 답을 얻는 KGQA 과제의 출처"
+    group: "KG 를 쓰는 추론"
+  - ref: "Lan & Jiang, 2020"
+    title: "Query graph generation for answering multi-hop complex questions from knowledge bases"
+    as: "질문을 논리 질의로 바꿔 KG 에서 실행하는 semantic parsing 방법"
+    group: "semantic parsing 방법"
+  - ref: "Ye et al., 2022"
+    title: "Rng-kbqa: Generation augmented iterative ranking for knowledge base question answering"
+    as: "질문을 논리 질의로 바꿔 KG 에서 실행하는 semantic parsing 방법"
+    group: "semantic parsing 방법"
+  - ref: "Li et al., 2023"
+    title: "Graph reasoning for question answering with triplet retrieval"
+    as: "KG 에서 트리플을 검색해 LLM 에 주는 검색 증강 방법"
+    group: "검색 증강 방법"
+  - ref: "Jiang et al., 2023"
+    title: "Reasoninglm: Enabling structural subgraph reasoning in pre-trained language models for question answering over knowledge graph"
+    as: "KG 에서 트리플을 검색해 LLM 에 주는 검색 증강 방법"
+    group: "검색 증강 방법"
+  - ref: "Yu et al., 2022a"
+    title: "Decaf: Joint decoding of answers and logical forms for question answering over knowledge bases"
+    as: "생성한 논리 질의가 실행되지 않는 일이 잦다는 근거"
+    group: "semantic parsing 방법"
+  - ref: "Jiang et al., 2022"
+    title: "Unikgqa: Unified retrieval and reasoning for solving multi-hop question answering over knowledge graph"
+    as: "검색 증강 방법이 KG 의 구조 정보를 간과한다는 근거"
+    group: "검색 증강 방법"
+indexing:
+  - name: "정답 경로 뽑기"
+    text: "학습 질문마다 KG 에서 질문 엔티티와 답 엔티티를 잇는 최단 경로를 찾는다. 그 경로의 관계 순서가 정답 관계 경로다."
+  - name: "계획 학습"
+    text: "LLM(LLaMA2-Chat-7B)이 질문을 받아 정답 관계 경로를 생성하도록 파인튜닝한다. LLM 이 KG 의 관계를 이때 익힌다."
+  - name: "추론 학습"
+    text: "같은 LLM 이 질문과 추론 경로를 받아 답을 생성하도록 파인튜닝한다. 두 과제를 함께 3 epoch 학습한다."
+  - name: "설명 학습"
+    text: "데이터셋마다 1,000개를 뽑아 ChatGPT 로 설명이 달린 답을 만들고 학습 데이터에 넣는다."
+retrieval:
+  - name: "계획 생성"
+    text: "파인튜닝한 LLM 이 질문을 보고 관계 경로를 beam search 로 3개 생성한다."
+  - name: "경로 검색"
+    text: "질문 엔티티에서 출발해 관계 경로의 관계를 순서대로 따라간다(제약을 건 너비 우선 탐색). 끝까지 이어진 경로가 추론 경로다."
+  - name: "추론"
+    text: "질문과 검색한 추론 경로 전부를 LLM 에 준다. LLM 이 중요한 경로를 가려내 답을 생성한다."
+  - name: "설명"
+    text: "설명용 프롬프트를 쓰면 LLM 이 답과 함께 근거로 삼은 추론 경로를 풀어 적는다."

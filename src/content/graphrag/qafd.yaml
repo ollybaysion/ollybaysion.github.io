@@ -1,0 +1,390 @@
+name: QAFD-RAG
+paper: "Query-Aware Flow Diffusion for Graph-Based RAG with Retrieval Guarantees"
+authors:
+  - Zhuoping Zhou
+  - Davoud Ataee Tarzanagh
+  - Sima Didari
+  - Wenjun Hu
+  - Baruch Gutow
+  - Oxana Verkholyak
+  - Masoud Faraki
+  - Heng Hao
+  - Hankyu Moon
+  - Seungjai Min
+org: "Samsung SDS Research America"
+submitted: 2026-04-21
+venue: ICLR 2026
+arxiv: "2605.18775"
+version: 1
+license: cc-by
+family: expand
+relations:
+  cites:
+    - g-retriever
+    - gnn-rag
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - pathrag
+    - raptor
+    - rog
+    - subgraphrag
+  baselines:
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - raptor
+why:
+  result: "여러 문서를 이어야 답하는 HotpotQA 에서 F1 73.42 로 HippoRAG 의 58.67 을 앞섰다. 2WikiMultiHopQA 에서는 69.41 대 70.33 으로 조금 뒤진다."
+  contribution: "질의와 잘 맞는 엣지로 흐름을 더 많이 보내는 그래프 탐색을 만들었다. 학습이 필요 없고, 관련 부분 그래프를 높은 확률로 찾는다는 것을 증명했다."
+  problem: "기존 그래프 RAG 는 질의가 무엇이든 같은 방식으로 이웃이나 커뮤니티를 가져온다. 그래서 무관한 노드가 섞이고, 찾은 결과의 품질을 보장할 수 없다."
+  baseline:
+    name: "그래프 RAG 4종"
+    text: "GraphRAG, LightRAG, HippoRAG, RAPTOR 다. 모두 그래프나 트리를 색인으로 쓰며, 같은 말뭉치와 프롬프트로 견주었다."
+kpis:
+  - label: "HotpotQA F1"
+    value: "73.42"
+    note: "HippoRAG 58.67 · 높을수록 좋다"
+  - label: "MuSiQue F1"
+    value: "47.99"
+    note: "GraphRAG 39.40 · 높을수록 좋다"
+  - label: "Spider 2.0 Snowflake 실행 정확도"
+    value: "23.70%"
+    note: "Spider-Agent 16.30% · 높을수록 좋다"
+abstract:
+  - "그래프 기반 검색 증강 생성(Retrieval-Augmented Generation, RAG) 시스템은 서로 연결된 지식 구조를 활용해, 평면적인 검색이 잘 다루지 못하는 복잡한 관계를 포착하고 multi-hop 추론을 가능하게 한다. 그러나 **기존 그래프 기반 방법은 대부분 다음 문제를 하나 이상 안고 있다. (i) 설계가 휴리스틱이어서 부분 그래프의 품질이나 관련성을 이론으로 보장하지 못한다. (ii) 질의의 전체적인 의미를 무시하는 정적 탐색 전략을 써서, 의도와 상관없이 이웃이나 커뮤니티를 검색한다.** 이 논문은 Query-Aware Flow Diffusion RAG(QAFD-RAG)를 제안한다. 학습이 필요 없는 프레임워크이며, 그래프 순회를 질의마다 그 전체적인 의미에 맞춰 동적으로 조정한다. 핵심 혁신은 query-aware 순회다. **그래프를 탐색하는 동안 엣지의 양 끝점이 질의 임베딩과 얼마나 잘 맞는지에 따라 엣지에 동적으로 가중치를 준다.** 그래서 흐름은 의미상 관련 있는 경로를 따라가고, 구조로는 연결되어 있지만 무관한 영역은 피한다. 이렇게 얻은 질의별 추론 부분 그래프 덕분에 query-aware 그래프 검색의 통계적 보장을 처음으로 제시한다. 곧 신호 대 잡음 조건이 심하지 않으면 **QAFD-RAG 가 관련 부분 그래프를 높은 확률로 복원한다**는 것을 보인다. 알고리즘은 지수적으로 빠르게 수렴하며, 복잡도는 전체 그래프가 아니라 검색한 부분 그래프의 크기에 따라 늘어난다. 질의응답과 text-to-SQL 과제의 실험에서 최고 수준의 그래프 기반 RAG 방법보다 일관되게 나은 결과를 보인다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "검색 증강 생성(RAG)은 생성 과정에 외부 지식을 결합해 언어 모델(LM)을 강화한다 (Fan et al., 2024; Gao et al., 2023b). 먼저 검색기가 질의와 관련된 정보를 모은다. 그다음 이 정보를 입력과 합쳐 생성기에 넘긴다 (Karpukhin et al., 2020). 이 방식은 질의응답(QA)에 특히 쓸모가 있다 (Xiong et al., 2020; Zhu et al., 2021). 의료, 법률, 금융, 교육 같은 분야에서 더해진 맥락이 정확도를 높이기 때문이다 (Xu et al., 2024; Zhang et al., 2023). 최근 대규모 언어 모델(LLM)이 발전하면서 RAG 는 신뢰할 수 있는 AI 에 점점 더 중요해졌다. RAG 는 환각을 줄이고 (Tonmoy et al., 2024), 투명성 (Kim and Lee, 2024), 적응성 (Shi et al., 2024; Wang et al., 2023), 프라이버시 (Zeng et al., 2024a; Zeng et al., 2024b), 공정성 (Shrestha et al., 2024), 신뢰성 (Fang et al., 2024a)을 높이는 데 도움을 준다."
+      - "기존 RAG 는 비정형 문서 검색에 효과적이다. 그러나 현실의 지식은 데이터베이스 스키마, 소셜 네트워크, 생의학 저장소처럼 그래프 구조를 띠는 경우가 많다. **이런 구조에는 multi-hop 의존성, 계층, 복잡한 상호작용처럼 유사도 기반 검색이 놓치는 관계 정보가 담겨 있다.** 그래프 지향 RAG 는 커뮤니티 탐지와 그래프 신경망 같은 기법으로 이런 성질을 활용한다 (Edge et al., 2024; Wang et al., 2024). 유사도 검색을 넘어 위상 관계와 의미 관계까지 포착하는 것이다 (Fan et al., 2024; Gao et al., 2023b). 그 결과 고급 multi-hop 추론이 가능해진다. 이런 추론은 text-to-SQL 생성, 과학적 발견, 의료 진단처럼 관계를 이해하는 일이 사실을 검색하는 일만큼 중요한 과제에 꼭 필요하다 (Chen et al., 2025b; Wigh et al., 2022; Zhang et al., 2024c). 전체 개요는 Han et al. (2024)의 서베이를 본다."
+      - "그러나 **기존 그래프 기반 RAG 방법 (Han et al., 2024)은 설계가 휴리스틱이어서 부분 그래프의 품질이나 관련성을 이론으로 보장하지 못하거나, 순회하는 동안 질의의 전체적인 의미를 무시하는 정적 탐색 전략을 쓴다.** 두 문제를 모두 안고 있기도 하다. Figure 1 에서 보듯 GraphRAG (Edge et al., 2024)는 질의와의 관련성을 따지지 않고 커뮤니티 탐지를 똑같이 적용한다. LightRAG (Guo et al., 2024)는 의미가 맞는지 보지 않고 시드 노드 주변의 ego-network(한 노드와 그 이웃으로 된 그래프)를 추출한다. 이와 달리 **QAFD-RAG 는 엣지 가중치를 다시 매기고 의미가 맞는 경로를 따라 질량을 퍼뜨려 질의의 의미를 반영한다.** 추론 사슬 위의 노드(Apple → Mac → macOS)는 더 진한 색으로 강조되고, 무관한 노드(Amazon River, Fuji)는 흐름이 억제되어 흐려진다. 이 재가중은 확산을 의미 필터로 바꾸어, 사용자의 의도에 맞는 작고 해석하기 쉬운 부분 그래프를 만든다. 반면 질의를 고려하지 않는 방법은 무관한 노드를 포함하거나, 멀지만 관련 있는 정보를 빠뜨리거나, 일관된 추론 경로 대신 구조 없는 목록을 돌려주는 일이 많다. 이론적 토대가 없는 이런 휴리스틱은 성능도 예측하기 어렵다."
+      - fig: "Figure 1: Wikipedia 페이지(Apple 과일, Apple Inc., Amazon River, Amazon.com)에서 그래프 기반 RAG 방법을 비교한 그림. 질의는 “Introduce Steve Jobs’s products in Apple.” 이다. GraphRAG (Edge et al., 2024)는 커뮤니티 전체를 검색해서 관련 노드(예: Mac, macOS)와 무관한 노드(예: Amazon River, Apple 과일)를 섞는다. LightRAG (Guo et al., 2024)는 1-hop 이웃에 집중한다. 그래서 관련 노드(예: Steve Jobs, iPhone)와 함께, 구조로는 가깝지만 무관한 노드(예: Fuji)도 포함한다. QAFD-RAG 는 질의의 전체적인 의미로 엣지 가중치를 다시 매긴다. 무관한 1-hop 이웃을 억제하고, Amazon River, Amazon.com, Apple 과일 클러스터로 순회가 넘어가는 것을 막는다. 그 결과로 얻은 부분 그래프는 일관성이 있다. 엣지의 굵기는 가중치를, 노드의 질량은 중요도(가장 높음, 가장 낮음)를 나타낸다. 식 (5) 다음의 논의를 본다."
+        id: "S0.F1"
+      - "이런 한계를 놓고 다음을 묻는다. Q: **Under what conditions can we establish recovery guarantees for retrieving subgraphs that adapt to a query’s holistic meaning in graph-based RAG?**"
+      - "이 물음에 답하려고 그래프 확산 이론, 그중에서도 flow diffusion(흐름 확산)에 눈을 돌린다. flow diffusion 은 시드 노드의 질량을 그래프 엣지를 따라 이웃으로 퍼뜨리는 과정이다 (Lovász, 1993; Chung, 1997; Fortunato, 2010; Spielman and Teng, 2013; Fountoulakis et al., 2023b). 스펙트럼 확산 방법은 보장이 강하고 효율적이어서 클러스터링과 커뮤니티 탐지에 효과적이다. 그러나 질의가 있는 상황에서는 연구된 적이 없다. 이 논문은 그래프 기반 RAG 에 맞게 확산을 다시 정식화해, 흐름과 순회를 질의의 전체적인 의미와 연결한다. 구체적으로 **Query-Aware Flow Diffusion RAG(QAFD-RAG)를 제안한다. 원리에 바탕을 둔 flow diffusion 으로 그래프를 동적으로, 질의에 맞춰 순회하는 프레임워크다.** 이 연구의 주요 기여는 다음과 같다."
+      - list:
+          - "C1. Query-Aware Flow Diffusion Framework: 그래프 기반 RAG 를 위한, 원리에 바탕을 둔 flow diffusion 방법을 처음으로 소개한다. 이 방법은 정렬 정도에 따른 엣지 가중치로 질의의 의미를 반영한다. QAFD-RAG 는 흐름 확률을 온라인으로 조정해 순회를 의미상 관련 있는 영역으로 이끈다. 복잡도는 전체 그래프가 아니라 검색한 부분 그래프의 크기에 따라 늘어난다(Figure 1, 2)."
+          - "C2. Optimization and Statistical Guarantees: query-aware 순회를 처음으로 엄밀하게 분석하고 증명 가능한 보장을 제시한다. 이 결과(Theorem 3)는 질의에 따라 정해지는 유일한 정상 분포로 지수적으로 수렴함을 보인다. 복원 보장(Theorem 7)은 신호 대 잡음 조건이 심하지 않으면 관련 부분 그래프를 높은 확률로 검색함을 보장한다."
+          - "C3. Experimental Validation: QAFD-RAG 를 일반 QA(Table 1, 5), multi-hop QA(Table 3), 긴 문서 요약(Table 2), text-to-SQL(Table 4)에서 평가한다. 이 벤치마크들에서 **QAFD-RAG 는 최고 수준의 그래프 기반 RAG baseline 을 일관되게 앞서고, text-to-SQL baseline 보다도 낫다.**"
+      - "Notation. ℝᵈ 는 d차원 유클리드 공간이고, ℝᵈ₊ 와 ℝᵈ₊₊ 는 각각 원소가 모두 음이 아닌 영역(nonnegative orthant)과 모두 양수인 영역(strictly positive orthant)이다. 벡터와 행렬은 굵은 글씨(예: a, A)로, 그 원소는 aᵢ 와 aᵢⱼ 로 쓴다. 행렬 A 에서 A_{i:} 와 A_{:j} 는 i번째 행과 j번째 열이고, A ≻ 0 과 A ⪰ 0 은 양의 정부호와 양의 준정부호를 뜻한다. 벡터에서는 ‖a‖₁ := Σᵢ |aᵢ| 이고 ‖a‖ := (Σᵢ |aᵢ|²)^(1/2) 이다. 행렬에서는 ‖A‖_F := (Σᵢ,ⱼ |aᵢⱼ|²)^(1/2) 이다. n ∈ ℕ 에서 [n] := {1, …, n} 으로 정의한다. 표준 점근 표기 O, Ω, Θ, o, ω 를 쓴다(n → ∞ 일 때). ◁ 는 임의의 유한 집합에서 동점을 가르는 고정된 결정적 순서다. 유한 집합 U 와 점수 f : U → ℝ 가 있을 때 Top-k_{u∈U}(f(u)) 는 U 에서 점수가 가장 큰 원소 k 개를 돌려주며, 동점은 ◁ 로 가른다. 같은 뜻으로, u₍₁₎, …, u₍|U|₎ 가 (f(u), ◁) 의 내림차순으로 정렬되어 있으면 Top-k_{u∈U}(f(u)) := {u₍₁₎, …, u₍ₖ₎} 이다."
+      - attach: citations
+  - heading: "2 Methodology"
+    body:
+      - fig: "Figure 2: 두 단계로 된 QAFD-RAG 프레임워크. 색인 단계는 문서에서 KG 를 구축한다. 질의 단계는 QAFD 를 적용해 부분 그래프를 추출하고, 이를 프롬프트에 넣어 응답을 생성한다."
+        id: "S2.F2"
+      - attach: figure
+      - h: "2.1 Framework Overview"
+      - "QAFD-RAG 는 RAG 과제를 위한, 학습이 필요 없는 그래프 기반 추론 프레임워크다. 이 프레임워크는 두 단계로 동작한다. 색인 단계(Indexing Stage, IS)는 원본 문서에서 지식 그래프(KG)를 구축한다 (Chen et al., 2025a; Guo et al., 2024). 질의 단계(Query Stage, QS)에는 이 논문의 핵심 기여인 query-aware flow diffusion 이 들어간다. 이 메커니즘은 질의의 의미를 그래프 순회에 통합해, 통계적 보장이 있는 적응형 검색을 가능하게 한다. 최고 수준(SOTA)의 RAG 방법 가운데 GraphRAG (Edge et al., 2024)는 정적 커뮤니티 탐지를 적용하고, LightRAG (Guo et al., 2024)는 ego-net 을 추출한다(Figure 1). 이들과 달리 **QAFD-RAG 는 질의와 맞는 정도에 따라 엣지 가중치를 동적으로 다시 매기고 흐름을 확산시켜, 무관한 클러스터를 억제하고 추론 경로를 부각한다.**"
+      - "IS 에서 IS-Step 1: Document Chunking 은 문서를 맥락이 보존되는 청크로 나눈다. IS-Step 2: Entity and Relationship Extraction 은 LLM 프롬프트로 구조화된 KG 를 구축한다. QS 에서 QS-Step 1: Keyword Extraction 은 넓은 범위를 담으려고 개념어와 표층어(예: Feminism, Elaine Benes)를 뽑는다(Figure 2, Step 1). 다음으로 QS-Step 2: Seed Node Selection and QAFD 는 Algorithm 1 에 자세히 적은 대로, 질의 키워드와의 유사도로 노드에 점수를 매긴다. 예를 들어 Figure 1 에서는 Steve Jobs(0.95), Apple(0.92), iPhone(0.88)이 선택되고 무관한 노드(예: Amazon, 0.15)는 제외된다. **점수가 가장 높은 노드들이 시드가 되고, 여기에 질량을 주입해 flow diffusion 으로 퍼뜨린다**(Figure 2, Step 2). 2.2절에서 설명하는 query-aware 엣지 가중 메커니즘은 구조와 의미를 섞어 엣지 가중치를 동적으로 다시 매긴다. 그래서 무관한 확장(Apple → Amazon River/과일)은 억제되고 의미 있는 확장은 강화된다. 이 확산 과정을 제약 있는 최적화 문제로 정식화하고, push–relabel 알고리즘(Algorithm 2)으로 효율적으로 푼다. 복원 보장과 알고리즘 복잡도는 3절에서 다룬다. 마지막으로 QS-Step 3: Response Generation 은 검색한 커뮤니티(예: Elaine Benes, Feminism)를 요약하고 후속 LLM 에 프롬프트로 준다. 그 결과 추론 경로를 따라 근거가 있고 일관된 답을 얻는다."
+      - h: "2.2 Query-Aware Flow Diffusion"
+      - "부분 그래프 검색을 QAFD 문제로 다룬다. 자연어 질의 q ∈ 𝒬 와 지식 그래프 𝒢 = (𝒱, ℰ, ℛ) 가 주어진다. 𝒱 는 엔티티, ℰ 는 엣지, ℛ 은 관계다. **과제는 후속 언어 모델 처리에 관련된 추론 경로를 담은 부분 그래프 𝒢_q ⊆ 𝒢 를 검색하는 것이다.** 먼저 그래프 확산 이론의 flow diffusion 을 되짚는다 (Lovász, 1993; Chung, 1997; Spielman and Teng, 2013; Fountoulakis et al., 2023b)."
+      - "Definition 1 (Flow Diffusion). **flow diffusion 은 시드 노드에 있는 초기 “질량(mass)” 또는 “정보”를 그래프의 엣지를 따라 퍼뜨린다.** 각 스텝에서 질량은 엣지 가중치에 따라 이웃들에게 나뉜다. 그래서 강하게 연결된 노드는 더 많이 받고, 약하게 연결된 노드는 더 적게 받는다."
+      - "Algorithm 1: Seed Node Selection"
+      - list:
+          - "1: 입력: 질의 q, 노드 임베딩 {eᵥ}_{v∈𝒱} 가 있는 그래프 𝒢 = (𝒱, ℰ, ℛ), 임베딩 함수 h(·), 유사도 H_sim(·, ·), 시드의 수 N"
+          - "2: 출력: |𝒮_𝒱| = N 인 시드 엔티티 𝒮_𝒱 ⊆ 𝒱"
+          - "3: LLM 으로 q 에서 키워드 𝒦_q = {w₁, …, w_|𝒦_q|} 를 추출한다"
+          - "4: 모든 i = 1, …, |𝒦_q| 에서 e_{q,i} = h(wᵢ) 를 계산한다"
+          - "5: for all v ∈ 𝒱 do"
+          - "6: score(v, q) ← max_{i ∈ {1, …, |𝒦_q|}} H_sim(e_{q,i}, eᵥ)"
+          - "7: end for"
+          - "8: 𝒮_𝒱 ← Top-N_{v∈𝒱}(score(v, q))"
+          - "9: return 𝒮_𝒱"
+      - "직관적으로 flow diffusion 은 물이나 염료가 파이프를 따라 움직이는 모습과 닮았다. 흐름은 대부분 굵은 파이프(가중치가 큰 엣지)를 따라가고, 가는 파이프로는 조금만 흐른다. flow diffusion 은 클러스터링과 커뮤니티 탐지에서 많이 연구되었지만, 질의가 있는 상황에서는 탐구된 적이 없다. 이 논문은 그래프 기반 RAG 에 맞게 확산을 다시 정식화해 순회를 질의의 의미와 연결한다. 첫 단계는 시드 노드 선택이다. 확산 방법에서는 보통 시드가 미리 주어진다고 가정하기 때문이다 (Spielman and Teng, 2013; Wang et al., 2017). 시드 선택은 flow diffusion 의 출발점이 될, 질의와 관련된 엔티티를 찾는다. 의미 유사도에 기반한 접근을 택하고, 독립성을 가정해 시드의 효용이 근사적으로 더해진다고 본다. Algorithm 1 을 본다. 𝒬 를 질의 공간, 𝒲 를 어휘 공간이라 하자. LLM 프롬프트로 질의 q ∈ 𝒬 를 키워드 𝒦_q := {w₁, …, w_|𝒦_q|} 로 보내는 함수를 g : 𝒬 → 2^𝒲 로 정의한다(부록 A4, A5). 𝒦_𝒱 := {kᵥ : v ∈ 𝒱} 는 노드 식별자다. h : 𝒲 ∪ 𝒱 ∪ 𝒬 → ℝᵈ 는 질의 키워드, 그래프 노드, 질의를 ℝᵈ 로 보내는 임베딩 함수다."
+      - eq: |-
+          ℰ_q := { h(wᵢ) }_{i=1..|𝒦_q|} = { e_{q,i} ∈ ℝᵈ }_{i=1..|𝒦_q|}
+          ℰ_𝒱 := { h(v) }_{v∈𝒱} = { eᵥ ∈ ℝᵈ }_{v∈𝒱}
+      - "그다음 의미 관련성을 재는 유사도 함수 H_sim : ℝᵈ × ℝᵈ → ℝ 를 정의한다. 흔한 선택지는 코사인 유사도 e · e′ / (‖e‖ ‖e′‖), 내적 e · e′, RBF 커널 exp(−γ ‖e − e′‖²) 이다. **질의 q 에서 노드 v 의 관련성 점수는 키워드들과의 유사도 가운데 최댓값이다**(Step 6). 그다음 점수가 가장 높은 엔티티 N 개를 고르고, 동점은 임의로 가른다(Step 8). 작은 그래프에서는 키워드와 시드를 LLM 프롬프트 하나로 추출할 수 있는 경우가 많다(부록 A5). 큰 그래프(예: Table 11)에는 Algorithm 1 을 적용하며, 실행 시간은 𝒪(|𝒱| |𝒦_q| d + |𝒱| log N) 이다."
+      - "Dynamic Query-Aware Edge Weights. 시드 𝒮_𝒱 와 질의 q ∈ 𝒬 가 주어지면 flow diffusion 을 수행해 추론 부분 그래프를 추출한다. 기존 확산은 질의 맥락을 무시하는 정적 엣지 가중치를 써서 어디나 똑같이 탐색한다. 핵심 통찰은 **엣지를 query-aware 게이트로 만드는 것이다. 이 게이트는 구조적 연결성과 질의와의 정렬을 모두 써서 흐름의 세기를 조절하고**, 그 덕분에 복원 보장이 가능해진다. 각 q ∈ 𝒬, 엣지 (u, v) ∈ ℰ, a, b, c ≥ 0 에서 query-aware 엣지 가중치는 다음과 같다."
+      - eq: |-
+          w̄(q, u, v) := c · H_sim(h(u), h(v)) ∘ ( a + b · ( H_sim(h(u), h(q)) ∘ H_sim(h(v), h(q)) ) )    (1)
+      - "여기서 h(·) 는 임베딩 함수, H_sim 은 유사도 척도, ∘ 는 이항 연산(덧셈 또는 곱셈)이고, a, b, c ≥ 0 은 하이퍼파라미터다."
+      - "구조 신호와 의미 신호의 균형을 서로 다르게 잡는 세 가지 변형을 살펴본다."
+      - eq: |-
+          w̄_Mean(q, u, v)    := (1/3) · ( H_sim(h(u), h(v)) + H_sim(h(u), h(q)) + H_sim(h(v), h(q)) )    (2a)
+          w̄_Product(q, u, v) := H_sim(h(u), h(v)) · H_sim(h(u), h(q)) · H_sim(h(v), h(q))    (2b)
+          w̄_Hybrid(q, u, v)  := H_sim(h(u), h(v)) · ( a + b · ( H_sim(h(u), h(q)) + H_sim(h(v), h(q)) ) )    (2c)
+      - "여기서 H_sim(h(u), h(v)) 는 구조적(노드–노드) 유사도를 담고, H_sim(h(u), h(q)) ∘ H_sim(h(v), h(q)) 는 질의가 노드 u, v 와 얼마나 관련 있는지를 잰다. Product 와 Hybrid 의 곱셈 상호작용은 **질의와 관련된 노드 사이의 엣지를 증폭하고 무관한 영역으로 가는 엣지를 지수적으로 억제해, 확산을 의미 필터로 바꾼다.** 가중치는 온라인으로 계산한다. 질의가 도착하면 먼저 그 임베딩을 계산하고, 순회 중에 만나는 엣지의 가중치 w̄(q, u, v) 만 갱신한다. 실험에서는 w̄_Hybrid(q, u, v) 의 결과가 조금 더 좋다."
+      - "QAFD’s Primal–Dual Formulation. 시드 노드와 동적 가중치 w̄(q, u, v) 를 계산하는 방법이 마련되었으므로, flow diffusion(Definition 1)을 제약 있는 최적화 문제로 정식화한다. **이 문제는 노드마다 질량 보존을 강제하면서 전체 흐름 비용을 최소화한다.** f ∈ ℝ^|ℰ| 는 엣지 흐름, W̄(q) ∈ ℝ^(|ℰ|×|ℰ|) 는 query-aware 엣지 가중치의 대각 행렬, B ∈ ℝ^(|𝒱|×|ℰ|) 는 𝒢 의 접속 행렬(incidence matrix)이다. 최적화 문제는 다음과 같다."
+      - eq: |-
+          min_{f ∈ ℝ^|ℰ|}  (1/2) fᵀ W̄(q) f    subj. to    Δ + B W̄(q) f ≤ T,    ∀q ∈ 𝒬    (3)
+      - "여기서 Δ ∈ ℝ^|𝒱| 는 소스 질량의 주입을, T ∈ ℝ^|𝒱| 는 싱크 용량을 나타낸다. 이전 정식화 (Wang et al., 2017; Fountoulakis et al., 2020; Fountoulakis et al., 2023b)에서는 W̄(q) 가 질의와 무관하고, 대부분 단위 행렬로 제한된다. Definition 1 에 따라 싱크 용량 벡터 T 는 각 노드가 이웃으로 확산하기 전에 질량을 얼마나 담을 수 있는지를 정한다. 흔한 선택은 Tᵥ = degree(v) 로 두는 차수 기반 용량이다. 이렇게 하면 차수가 높은 노드가 연결성에 비례해 질량을 더 많이 쌓는다. 어떤 상수 β > 0 으로 Tᵥ = β 를 두는 균일 용량도 대안이며, 구조적으로 두드러진 정도와 상관없이 모든 노드를 똑같이 다룬다. 소스 벡터 Δ 는 노드들의 초기 질량 분포를 조절한다. 흔한 선택은 소스 노드 v ∈ 𝒮_𝒱 에서 Δᵥ = α Σ_{u∈𝒱} Tᵤ 로, 그 밖에는 Δᵥ = 0 으로 두는 것이다. α > 0 은 소스의 세기를 조절한다."
+      - "승수 벡터 x ∈ ℝ₊^|𝒱| 를 쓰면 식 (3)에 대응하는 라그랑지안은 다음과 같다."
+      - eq: |-
+          ℒ(f, x; q) = (1/2) fᵀ W̄(q) f + xᵀ ( Δ + B W̄(q) f − T ),    ∀q ∈ 𝒬    (4)
+      - "∂ℒ/∂f = 0 으로 두면 원문제와 쌍대문제의 관계 f = −Bᵀx 를 얻는다. 이를 식 (4)에 대입하고 L(q) = B W̄(q) Bᵀ 로 두면 다음 쌍대문제가 나온다."
+      - eq: |-
+          min_{x ∈ ℝ₊^|𝒱|}  F(x; q) := (1/2) xᵀ L(q) x + xᵀ (T − Δ),    ∀q ∈ 𝒬    (5)
+      - "Algorithm 2: Query-Aware Flow Diffusion"
+      - list:
+          - "1: 입력: 노드 임베딩 {eᵥ}_{v∈𝒱} 가 있는 그래프 𝒢 = (𝒱, ℰ), 시드 노드 s ∈ 𝒱(Algorithm 1 로 구한다), 질의 q 와 임베딩 e_q ← h(q), α, ϵ ≥ 0"
+          - "2: 출력: 노드 중요도 점수 x ∈ ℝ^|𝒱|"
+          - "3: m ← 0, x ← 0 으로 초기화한다"
+          - "4: 모든 v ∈ 𝒱 의 싱크 용량을 Tᵥ = deg(v) 로 둔다"
+          - "5: 소스 질량을 mₛ = α · Σ_{v∈𝒱} Tᵥ 로 둔다"
+          - "6: while Σᵥ max(0, mᵥ − Tᵥ) > ϵ do"
+          - "7: v ∈ {u : mᵤ > Tᵤ} 를 균등 무작위로 고른다"
+          - "8: excess ← mᵥ − Tᵥ, wᵥ ← 0"
+          - "9: for u ∈ neighbors(v) do"
+          - "10: 식 (1)로 w̄(q, v, u) 를 계산한다"
+          - "11: wᵥ ← wᵥ + w̄(q, v, u)"
+          - "12: end for"
+          - "13: xᵥ ← xᵥ + excess / wᵥ, mᵥ ← Tᵥ"
+          - "14: for u ∈ neighbors(v) do"
+          - "15: mᵤ ← mᵤ + excess · w̄(q, v, u) / wᵥ"
+          - "16: end for"
+          - "17: end while"
+          - "18: return x"
+      - "T 와 Δ 의 제약을 목적 함수에 넣은 식 (5)를 쓰는 편이 더 편할 때가 많다. **이 문제의 해가 노드 중요도 점수 x ∈ ℝ₊^|𝒱| 이며, 엔티티마다 질의와 얼마나 관련 있는지를 나타낸다.** 직관적으로 f 는 엣지 흐름의 세기를 나타내며, Figure 1(오른쪽)에서 더 굵은 엣지로 보인다. x 는 노드의 질량 또는 중요도를 나타내며, Figure 1(오른쪽)에서 색으로 보인다. 초록에 가까운 노드가 가장 관련 있고 노란 노드가 가장 덜 관련 있으며, 중간 색은 중간 정도의 중요도다."
+      - "Algorithm 2 는 질의와 시드 노드가 주어졌을 때 쌍대 목적 함수 (5)를 좌표별로 최적화하며 갱신한다. v ∈ 𝒮_𝒱 에서 Δᵥ = α Σ_{u∈𝒱} Tᵤ 로, 그 밖에는 Δᵥ = 0 으로 둔다. **각 스텝에서 질량이 넘치는 노드 v(mᵥ > Tᵥ)를 균등 무작위로 고르고, xᵥ 를 늘려 목적 함수를 줄인다.** 질량 벡터 m 은 F(x) 의 기울기를 추적한다. x = 0 에서 m = Δ 로 초기화하며, 이때 ∇F(0) = T − Δ 이다. 더 일반적으로 m = Δ − L(q)x 이고, ∇F(x, q) = T − m 으로 이어진다. 조건 mᵥ > Tᵥ 는 ∂F/∂xᵥ < 0 과 동치이므로 갱신할 때마다 목적 함수가 줄어든다. push 연산은 상보 여유성(complementary slackness)을 강제한다. 곧 활성인 xᵥ > 0 은 용량이 찬 노드(mᵥ = Tᵥ)에 대응하고, 쌍대 최적성을 만족한다."
+      - "Locality Preservation and On-Demand Computation. 시드 노드 𝒮_𝒱 를 고른 뒤, Algorithm 2 는 flow diffusion 의 국소성을 보존하면서 온라인 그래프 순회를 가능하게 한다. 이 성질은 노드가 수백만 개인 대규모 KG 에서 매우 중요하다. 전체 전처리가 필요한 SOTA RAG (Edge et al., 2024)와 달리, QAFD-RAG 는 순회하는 동안 관련 엔티티와 관계를 동적으로 찾아낸다. 질량이 노드 v 에서 이웃으로 흐를 때 알고리즘은 다음과 같이 한다. (i) 식 (1)로 query-aware 엣지 가중치 w̄(q, v, u) 를 필요할 때 계산한다. (ii) 질량이 u 에 닿을 때만 임베딩 eᵤ 와 속성을 가져온다. (iii) 싱크 용량 Tᵤ 를 동적으로 정한다. **이 지연 평가(lazy evaluation) 덕분에 복잡도는 전체 그래프가 아니라 탐색한 부분 그래프에 따라 늘어난다.**"
+      - "Extension to Multi-Subquery Formulation. multi-hop 추론이 필요한 복잡한 질의에는 식 (1)의 임베딩 하나로 부족할 수 있다. 그래서 **이런 질의를 여러 하위 질의로 분해한다.** 복잡한 질의에는 따로 풀고 나서 합칠 수 있는 서로 다른 추론 측면이 들어 있는 경우가 많기 때문이다. 예를 들어 Spider 2.0 (Lei et al., 2024)에 이런 질의가 있다. “Please help me find the film category with the highest total rental hours in cities whose names either start with ’A’ or contain a hyphen.” 이 질의는 도시 걸러 내기, 주소와 고객으로 연결하기, 대여 기록 찾기, 대여 기록을 영화에 대응시키기, 합계가 가장 높은 영화 카테고리 찾기로 분해된다. 이렇게 분해하면 추론 측면을 따로 다룬 뒤에 합치므로, 순회할 때 더 효과적인 임베딩을 쓸 수 있다. 복잡한 질의 q 가 주어지면 LLM 기반 분해(Prompt A5)로 K 개의 하위 질의 𝒬_K = {q₁, q₂, …, q_K} 로 나눈다. 각 qᵢ 는 특정한 추론 측면을 담는다. 그다음 하위 질의마다 따로 flow diffusion 을 적용한다. 각 qₖ 에서 다음을 계산한다."
+      - eq: |-
+          w̄(qₖ, u, v) = c · H_sim(h(u), h(v)) ∘ [ a + b · ( H_sim(h(u), h(qₖ)) ∘ H_sim(h(v), h(qₖ)) ) ]    (6)
+      - "그다음 하위 질의마다 흐름 최적화 문제를 푼다. 식 (5)에서 다음을 얻는다."
+      - eq: |-
+          min_{x⁽ᵏ⁾ ∈ ℝ₊^|𝒱|}  F(x⁽ᵏ⁾; qₖ) := (1/2) (x⁽ᵏ⁾)ᵀ L⁽ᵏ⁾(qₖ) x⁽ᵏ⁾ + (x⁽ᵏ⁾)ᵀ (T⁽ᵏ⁾ − Δ⁽ᵏ⁾),    ∀qₖ ∈ 𝒬_K    (7)
+      - "여기서 L⁽ᵏ⁾(qₖ) = B W̄⁽ᵏ⁾(qₖ) Bᵀ 는 qₖ 의 가중 라플라시안이고, W̄⁽ᵏ⁾(qₖ) 는 엣지 가중치 w̄(qₖ, u, v) 의 대각 행렬이다. 이 문제를 풀면 하위 질의별 중요도 점수 x⁽ᵏ⁾ 가 나온다. 그 지지 집합(support)은 𝒱_support⁽ᵏ⁾ = {v ∈ 𝒱 : xᵥ⁽ᵏ⁾ > ϵ̲} 이며, ϵ̲ > 0 은 무시할 만큼 작은 값을 걸러 낸다. **최종 검색 부분 그래프는 모든 하위 질의의 결과를 합친 𝒢_q = ⋃ₖ₌₁ᴷ 𝒢_{qₖ} 이다.** 각 𝒢_{qₖ} 는 𝒱_support⁽ᵏ⁾ 와 그 엣지로 만든다. 예시는 Figure 5 를 본다."
+  - heading: "3 Optimization and Statistical Guarantees"
+    body:
+      - "이제 수렴과 국소성에 초점을 맞추어 Algorithm 2 의 이론적 보장을 제시한다."
+      - "Lemma 2. x⁽ᵏ⁾∗ 를 식 (7)의 최적해라 하자. Algorithm 2 가 만드는 모든 반복해의 지지 집합은 supp(x⁽ᵏ⁾∗) 안에 포함된다. 또한 |supp(x⁽ᵏ⁾∗)| ≤ ‖Δ⁽ᵏ⁾‖₁ 이다."
+      - "d̄ 를 supp(x∗) 에 속한 노드의 최대 차수라 하자. 각 반복은 노드 u ∈ supp(x∗) 와 그 이웃만 건드린다. 따라서 Lemma 2 에 따르면 **탐색하는 노드의 수는 끝까지 많아야 ‖Δ‖₁ 이다.** 그러므로 ‖Δ‖₁ 이 작고 d̄ 가 n 에 선형으로 늘지 않으면 Algorithm 2 는 국소적으로 머물며, 부분 그래프의 크기는 ‖Δ‖₁ 이 조절한다."
+      - "Theorem 3. 하위 질의 qₖ 에서 |supp(x⁽ᵏ⁾∗)| < |𝒱| 이라고 가정하자. 여기서 x⁽ᵏ⁾∗ 는 식 (7)의 해다. τ⁽ᵏ⁾, γ⁽ᵏ⁾, η⁽ᵏ⁾ 를 아래와 같이 두면, τ⁽ᵏ⁾ 번 반복한 뒤 마지막 줄의 부등식을 얻는다."
+      - eq: |-
+          τ⁽ᵏ⁾ = O( ‖Δ⁽ᵏ⁾‖₁ · (γ⁽ᵏ⁾ / η⁽ᵏ⁾) · log(1/ξ) )
+          γ⁽ᵏ⁾ = max_{u ∈ supp(x⁽ᵏ⁾∗)} Σ_{v∼u} w̄(qₖ, u, v)
+          η⁽ᵏ⁾ ≤ min_{(u,v) ∈ supp(B x⁽ᵏ⁾∗)} w̄(qₖ, u, v)
+
+          𝔼[ F(x^((k), τ⁽ᵏ⁾); qₖ) ] − F(x⁽ᵏ⁾∗; qₖ) ≤ ξ
+      - "Corollary 4. **Algorithm 2 는 O(d̄ · ‖Δ‖₁ · log(1/ϵ)) 번의 반복으로 x⁽ᵏ⁾∗ 에 수렴한다.** 여기서 d̄ 는 KG 의 최대 차수, ‖Δ‖₁ 은 주입한 질량의 총량, ϵ 은 원하는 정확도다."
+      - "Theorem 3 은 수렴이 γ⁽ᵏ⁾/η⁽ᵏ⁾ 에 달려 있음을 보인다. γ⁽ᵏ⁾ 는 query-aware 가중 차수의 최댓값이고, η⁽ᵏ⁾ 는 최적 지지 집합에 있는 엣지 가중치의 최솟값이다. w̄(qₖ, u, v) 가 질의에 따라 달라지므로 수렴도 하위 질의마다 그 의미에 맞춰진다. 정적 가중치를 쓰는 기존 확산과 다른 점이다. ϵ 만큼 정확한 해에 이르는 실행 시간은 O(d̄ ‖Δ‖₁ (γ⁽ᵏ⁾/η⁽ᵏ⁾) log(1/ϵ)) 이다. **d̄, ‖Δ‖₁, γ⁽ᵏ⁾/η⁽ᵏ⁾ 가 n 에 준선형(sublinear)이면 Algorithm 2 는 준선형 시간에 끝나고, 대규모 KG 로 확장된다.** 복잡도가 O(|𝒱|²) 인 전수 부분 그래프 방법과 그래프 기반 RAG 방법보다 나은 결과이며, QAFD-RAG 가 효율과 의미 적응성을 함께 갖춤을 보인다."
+      - "Statistical Guarantees under a Random Graph Model. 신호 대 잡음 조건이 알맞으면, 복원한 추론 경로의 품질을 보장할 수 있다."
+      - "분석은 확률적 틀에 기댄다. 이 틀에서 관련 노드와 질의의 임베딩 eᵤ, eᵥ, e_{qₖ} 는 구조화된 확률 모델을 따른다. 이 가정이 제한적으로 보일 수 있지만, 이 임베딩은 단순한 텍스트를 넘어 노드와 질의의 다양한 특성을 담을 수 있다. 노드에 속성이 있는 그래프를 분석하는 수학적 토대는 여러 선행 연구가 폭넓게 발전시켰다. 그래프 클러스터링 (Andersen and Peres, 2009; Allen-Zhu et al., 2013; Andersen et al., 2016; Shi et al., 2017; Wang et al., 2017; Fountoulakis et al., 2020; Liu and Gleich, 2020), 확산 과정 (Fountoulakis et al., 2020; Yang and Fountoulakis, 2023; Fountoulakis et al., 2021), 그래프 모델 추정 (Tarzanagh and Michailidis, 2018; Zhou et al., 2024) 연구다. **이 논문의 새로움은 질의의 의미를 이 틀에 넣은 데 있다.** 그래서 질의에 따라 달라지는 엣지 가중치가 순회의 동역학을 어떻게 만드는지 분석하고, 부분 그래프 복원 보장을 제시할 수 있다."
+      - "Definition 5. 노드 집합이 𝒱 인 스키마 그래프가 주어졌을 때, 각 질의 qₖ 에서 관련 노드(질의에 필요한 테이블/열)의 집합을 ℛₖ ⊆ 𝒱 로 정의하고 rₖ = |ℛₖ| 로 둔다. 무작위 그래프는 다음 엣지 확률에 따라 생성된다. 노드 쌍 (u, v) 마다 엣지를 독립적으로 뽑는다. u, v ∈ ℛₖ 이면 확률이 ρ₁ 이고, 정확히 한 노드만 ℛₖ 에 있으면 확률이 ρ₂ 이다. 그 밖에는 원래의 스키마 구조를 따른다. 각 노드 u ∈ 𝒱 에서 eᵤ = μᵤ + zᵤ 이다. μᵤ ∈ ℝᵈ 는 결정적 벡터다. zᵤ ∈ ℝᵈ 는 무작위 잡음이며, 그 좌표 z_{uℓ} 은 서로 독립이고 평균이 0인 sub-Gaussian 이다. 각 좌표의 분산 대리값(variance proxy)은 σ_ℓ 이다."
+      - eq: |-
+          Prob( |z_{uℓ}| ≥ t ) ≤ 2 exp( −t² / (2σ_ℓ²) ),    for all t ≥ 0
+      - "각 qₖ 에서도 같은 잡음 모델을 써서 e_{qₖ} = μ_{qₖ} + z_{qₖ} 로 둔다. 관련 집합 ℛₖ 의 노드에서는 모든 u, v ∈ ℛₖ 에서 μᵤ = μᵥ = μ_{qₖ} 로 둔다. 마지막으로 질의 qₖ 에서 w̄(qₖ, u, v) = w̄_Product(qₖ, u, v) 로 정의한다. 여기서 H_sim(a, b) = exp(−γ ‖a − b‖²) 은 RBF 커널 유사도 함수다. w̄_Product 의 인수마다 서로 다른 대역폭 γᵢ 도 허용한다."
+      - "이 정식화는 분석을 간단하게 하려고 골랐다. 실제로는 응용에 따라 코사인 유사도 같은 다른 척도를 쓸 수 있다. 이 절 전체에서 다음과 같이 정의한다."
+      - eq: |-
+          σ̂ := max_{1 ≤ ℓ ≤ d} σ_ℓ    and    μ̂ := min_{u ∈ ℛₖ, v ∉ ℛₖ} ‖μᵤ − μᵥ‖    (8)
+      - "Assumption A (Knowledge Graph Structure and Signal-to-Noise). 지식 그래프는 다음을 만족한다. (1) 질의 qᵢ 와 관련된 엔티티는 연결된 부분 그래프 ℛᵢ 를 이룬다. (2) 임베딩 공간은 신호 대 잡음비 μ̂/σ̂ = ω(√(d log|𝒱|)) 로 의미 유사도를 보존한다. (3) 분산은 Σ_{ℓ=1..d} σ_ℓ² / σ̂² = O(log|𝒱|) 로 집중된다. (4) 무관한 엔티티의 임베딩은 질의 임베딩과 잘 떨어져 있다."
+      - "Lemma 6 (Query-Aware Edge Weight Separation). Assumption A 아래에서 유사도 함수의 파라미터가 i ∈ {1, 2, 3} 에서 γᵢ σ̂² = o(log⁻¹|𝒱|) 를 만족하면, 적어도 1 − O(|𝒱|⁻²) 의 확률로 다음이 성립한다. (i) 모든 u, v ∈ ℛₖ 에서 w̄(qₖ, u, v) ≥ (1 − o(1)) 이다. (ii) 모든 u ∈ ℛₖ, v ∈ 𝒱 ∖ ℛₖ 에서 w̄(qₖ, u, v) ≤ exp(−ω(log|𝒱|)) 이다."
+      - "Lemma 6 은 Assumption A 의 신호 대 잡음 조건에서 query-aware 엣지 가중치 w̄(qₖ, u, v) 가 관련 노드 ℛₖ 와 무관한 노드 𝒱 ∖ ℛₖ 를 갈라놓음을 보인다. 유사도 파라미터 γᵢ 를 log|𝒱| 에 반비례하게 잡으면, 이 보조정리는 높은 확률로 다음을 보장한다. **(i) ℛₖ 안의 엣지는 사실상 그대로여서 추론 경로가 보존된다. (ii) 관련 노드와 무관한 노드 사이의 엣지는 지수적으로 작아져서, 맥락상 무관한 영역으로 확산하는 것을 막는다.**"
+      - "Theorem 7. Lemma 6 의 조건 아래에서 다음 둘 중 하나를 가정하자. (i) ℛₖ 에서 유도된 부분 그래프가 연결되어 있다. (ii) 어떤 δ ∈ (0, 1) 과 ϵ > 0 에서 ρ₁ ≥ (4 + ϵ) log rₖ / (δ² (rₖ − 1)) 이다. 임의의 β > 0 에서 소스 질량을 Δₛ⁽ᵏ⁾ = (1 + β) Σ_{u∈ℛₖ} Tᵤ 로 두면, 높은 확률로 다음이 성립한다."
+      - eq: |-
+          ℛₖ ⊆ supp(x⁽ᵏ⁾∗)    and    Σ_{u ∈ supp(x⁽ᵏ⁾∗) ∖ ℛₖ} Tᵤ ≤ β Σ_{u∈ℛₖ} Tᵤ    (9)
+      - "Theorem 7 은 **query-aware flow diffusion 이 질의와 관련된 부분 그래프 ℛₖ 를, 정밀도를 조절하면서 안정적으로 복원함**을 보인다. 이 정리는 두 가지를 보장한다. Complete recovery(ℛₖ ⊆ supp(x⁽ᵏ⁾∗))는 질의 qₖ 와 의미상 관련된 모든 노드가 양의 흐름을 받아 포함되도록 한다. 그래서 필수 정보를 하나도 잃지 않는다. Limited leakage(Σ_{u ∈ supp(x⁽ᵏ⁾∗) ∖ ℛₖ} Tᵤ ≤ β Σ_{u∈ℛₖ} Tᵤ)는 무관한 영역으로 새는 흐름의 상한을 정한다. trade-off 파라미터 β 가 이 균형을 조절한다. β 가 작을수록 초점이 더 좁아지고, β 가 클수록 정밀도를 조금 내주는 대신 주변 맥락을 허용한다. 이 결과들을 종합하면 QAFD-RAG 의 query-aware 엣지 가중은 의미 필터로 작동한다. 관련 추론 경로에 흐름을 모으고, 무관한 영역으로 확산하는 것을 최소화한다."
+      - table:
+          caption: "Table 1: UltraDomain 에서 QAFD-RAG 와 baseline 을 GPT-4o 가 채점한 다섯 차원(0–100)으로 비교한 결과. 행은 데이터셋별로, 열은 지표별로 묶었다. 값은 5회 평가의 평균(± 표준편차)이다. 데이터셋과 지표마다 최고 값을 굵게 적었다. 나머지는 부록 A2.1.1 에 이어진다."
+          # prettier-ignore
+          head: ["Dataset", "Method", "Comprehensive.", "Diversity", "Logicality", "Relevance", "Coherence"]
+          # prettier-ignore
+          rows:
+            - ["Agriculture", "GraphRAG", "87.30 (±4.46)", "82.85 (±4.73)", "90.80 (±5.84)", "94.01 (±6.62)", "90.08 (±3.23)"]
+            - ["Agriculture", "LightRAG", "83.65 (±5.97)", "77.71 (±7.34)", "88.85 (±3.76)", "93.55 (±4.16)", "88.67 (±2.57)"]
+            - ["Agriculture", "RAPTOR", "83.32 (±8.67)", "76.65 (±12.08)", "89.54 (±3.63)", "94.56 (±3.41)", "89.47 (±3.01)"]
+            - ["Agriculture", "HippoRAG", "82.51 (±5.14)", "76.26 (±9.23)", "88.84 (±3.26)", "94.09 (±2.48)", "88.79 (±2.73)"]
+            - ["Agriculture", "QAFD-RAG", "**89.93 (±3.36)**", "**84.95 (±4.26)**", "**92.10 (±2.53)**", "**95.67 (±3.28)**", "**92.00 (±1.62)**"]
+            - ["Biology", "GraphRAG", "85.76 (±10.80)", "81.05 (±10.39)", "88.94 (±11.70)", "93.00 (±12.50)", "88.57 (±11.10)"]
+            - ["Biology", "LightRAG", "83.92 (±4.13)", "78.28 (±6.46)", "88.40 (±4.24)", "93.31 (±5.42)", "88.09 (±2.86)"]
+            - ["Biology", "RAPTOR", "83.57 (±6.20)", "77.10 (±9.41)", "88.33 (±5.62)", "93.62 (±6.42)", "88.67 (±4.21)"]
+            - ["Biology", "HippoRAG", "83.07 (±4.15)", "76.91 (±7.25)", "88.07 (±3.69)", "93.62 (±3.53)", "88.52 (±2.90)"]
+            - ["Biology", "QAFD-RAG", "**89.44 (±3.92)**", "**85.13 (±4.11)**", "**91.19 (±4.20)**", "**95.05 (±4.71)**", "**91.33 (±2.59)**"]
+            - ["Cooking", "GraphRAG", "86.23 (±7.00)", "79.10 (±8.72)", "90.79 (±2.68)", "95.14 (±2.91)", "90.63 (±1.75)"]
+            - ["Cooking", "LightRAG", "82.11 (±7.56)", "74.97 (±9.46)", "87.49 (±5.82)", "92.27 (±5.88)", "87.98 (±4.09)"]
+            - ["Cooking", "RAPTOR", "83.15 (±6.99)", "75.30 (±9.79)", "88.52 (±5.12)", "93.59 (±5.48)", "88.83 (±3.87)"]
+            - ["Cooking", "HippoRAG", "82.52 (±4.55)", "74.13 (±7.25)", "88.40 (±3.20)", "93.71 (±2.66)", "88.57 (±2.61)"]
+            - ["Cooking", "QAFD-RAG", "**89.25 (±3.82)**", "**83.42 (±5.25)**", "**91.35 (±2.73)**", "**95.45 (±2.83)**", "**91.58 (±2.04)**"]
+            - ["History", "GraphRAG", "84.18 (±10.30)", "78.88 (±9.97)", "88.18 (±11.63)", "92.35 (±13.51)", "88.40 (±10.71)"]
+            - ["History", "LightRAG", "82.24 (±6.04)", "76.42 (±7.51)", "86.98 (±5.75)", "92.18 (±6.17)", "87.18 (±4.24)"]
+            - ["History", "RAPTOR", "82.08 (±7.43)", "75.59 (±9.75)", "87.67 (±4.63)", "92.94 (±4.93)", "88.13 (±3.58)"]
+            - ["History", "HippoRAG", "80.45 (±6.95)", "74.61 (±8.22)", "86.37 (±6.36)", "91.54 (±8.22)", "86.97 (±4.77)"]
+            - ["History", "QAFD-RAG", "**87.75 (±3.96)**", "**83.14 (±4.40)**", "**90.04 (±3.93)**", "**93.77 (±6.25)**", "**90.55 (±2.37)**"]
+            - ["Legal", "GraphRAG", "84.96 (±9.72)", "**78.74 (±10.28)**", "88.67 (±8.58)", "91.01 (±10.90)", "88.44 (±5.77)"]
+            - ["Legal", "LightRAG", "79.63 (±11.25)", "67.63 (±11.86)", "86.06 (±7.47)", "90.77 (±10.17)", "86.12 (±6.10)"]
+            - ["Legal", "RAPTOR", "81.43 (±9.67)", "64.97 (±13.91)", "88.34 (±6.54)", "93.29 (±9.18)", "87.70 (±6.16)"]
+            - ["Legal", "HippoRAG", "82.23 (±8.85)", "64.28 (±11.31)", "88.56 (±7.64)", "**93.60 (±9.45)**", "87.95 (±6.39)"]
+            - ["Legal", "QAFD-RAG", "**86.19 (±5.86)**", "77.14 (±7.42)", "**90.06 (±5.06)**", "93.30 (±9.66)", "**89.99 (±3.35)**"]
+  - heading: "4 Experimental Evaluation"
+    body:
+      - "QAFD-RAG 를 지식 그래프 질의응답과 text-to-SQL 벤치마크에서 강력한 baseline 과 비교해 평가한다. 특히 query-aware 검색 성능과 스키마 연결(schema linking) 능력에 중점을 둔다."
+      - h: "4.1 Knowledge Graph Question Answering Results"
+      - h: "4.1.1 Baselines for KG-QA"
+      - "QAFD-RAG 를 최근의 그래프 지향 RAG 시스템 네 개와 똑같은 설정(말뭉치, 프롬프트, 평가)에서 비교한다. GraphRAG (Edge et al., 2024)는 검색한 문서를 커뮤니티 탐지로 클러스터링하고 계층적 컨텍스트를 만든다. LightRAG (Guo et al., 2024)는 색인 그래프에서 dual-level 검색을 수행한다. HippoRAG (Jimenez Gutierrez et al., 2024)는 passage 수준의 KG 를 구축하고, Personalized PageRank 를 적용해 multi-hop 검색을 한 스텝에 끝낸다. RAPTOR (Sarthi et al., 2024)는 재귀적 클러스터링과 생성 요약으로 계층적 검색 트리를 만들어, 여러 수준에서 근거를 고를 수 있게 한다."
+      - h: "4.1.2 LLM Configuration and Hyperparameters"
+      - "따로 밝히지 않으면 엔티티/관계 추출, 계층적 키워드 추출, 클러스터 요약에는 모두 GPT-4o-mini 를 쓰고, 임베딩에는 모두 text-embedding-3-small(1536차원)을 쓴다. 설정은 시드 노드 40개, 확산 질량 α = 50, a = 1 과 b = 1/4 인 hybrid query-aware 엣지 가중치(식 (2c))로 고정한다. 추가 구현 세부는 부록 A4 에 있다."
+      - h: "4.1.3 Datasets and Evaluation Protocol"
+      - "QAFD-RAG 를 세 가지 주요 설정에서 평가한다. General QA 는 긴 문맥 추론과 암묵적 추론을 아우르는 UltraDomain 하위 집합 열 개 (Qian et al., 2024)를 쓴다(Agriculture, Biology, Cooking, History, Legal, Mathematics, Mix, Music, Philosophy, Physics). 답은 GPT-4o 가 Comprehensiveness, Diversity, Logicality, Relevance, Coherence 의 다섯 축에서 0–100 점으로 채점하며, 응답마다 독립적으로 다섯 번 평가한다(부록 A4). Long-Document Summarization 에는 SQuALITY (Wang et al., 2022)를 쓴다. 이 데이터셋의 답은 질문에 초점을 맞춘 생성 요약이고, 사람이 쓴 여러 참조 요약과 견주어 평가한다. BLEU-1, BLEU-2, ROUGE-1-F1, ROUGE-2-F1, METEOR 를 보고한다(부록 A2.1.5). Multi-Hop QA 는 HotpotQA (Yang et al., 2018), 2WikiMultiHopQA (Ho et al., 2020), MuSiQue (Trivedi et al., 2022)에서 평가한다. 이 데이터셋들은 여러 문서의 근거와 명시적 사슬을 결합해야 풀 수 있다. 공식 평가 스크립트로 Exact Match(EM)와 F1 을 보고한다(부록 A4.1)."
+      - table:
+          caption: "Table 2: SQuALITY 긴 문서 요약에서 QAFD-RAG 와 baseline 방법의 성능 비교."
+          # prettier-ignore
+          head: ["Method", "BLEU-1", "BLEU-2", "ROUGE-1 F1", "ROUGE-2 F1", "METEOR"]
+          # prettier-ignore
+          rows:
+            - ["GraphRAG", "33.91", "16.12", "26.38", "4.08", "24.38"]
+            - ["HippoRAG", "33.22", "16.74", "27.29", "3.92", "23.41"]
+            - ["RAPTOR", "32.10", "16.58", "25.13", "3.49", "22.87"]
+            - ["LightRAG", "34.17", "17.41", "**28.59**", "4.31", "23.27"]
+            - ["QAFD-RAG", "**35.44**", "**18.63**", "28.43", "**4.79**", "**25.59**"]
+      - h: "4.1.4 Expected Results and Analysis"
+      - "UltraDomain 하위 집합 열 개에서(Table 1, 5) **QAFD-RAG 는 다섯 축을 아우른 전체 평균이 가장 높고, Comprehensiveness, Logicality, Coherence 에서 꾸준히 앞선다.** baseline 들은 서로 보완하는 강점을 보인다. RAPTOR 는 계층적 추상화가 도메인에 맞으면 Relevance/Coherence 에서 뛰어날 수 있다. HippoRAG 는 국소 근거로 Relevance 에서 좋은 성능을 낸다. GraphRAG/LightRAG 는 이웃을 확장해 Diversity 를 높일 수 있지만, Logicality 를 희생하는 일이 많다. 전체적으로 질의와 맞는 부분 그래프에 검색을 집중하면 유창성을 해치지 않으면서 사실과 더 잘 맞는다. 반면 baseline 들은 도메인에 따라 정밀도와 재현율을 맞바꾼다."
+      - "SQuALITY 벤치마크에서(Table 2) QAFD-RAG 는 BLEU-1, BLEU-2, ROUGE-2 F1, METEOR 를 포함한 자동 지표 대부분에서 가장 높은 성능을 낸다. GraphRAG, HippoRAG, RAPTOR, LightRAG 보다 충실하고 일관된 긴 요약을 쓴다는 뜻이다. ROUGE-1 F1 은 LightRAG 가 가장 높다. 그래도 QAFD-RAG 의 질의에 맞춘 검색은 지표 전반에서 더 강하고, 다양한 서사 질문에서 정밀도와 포괄 범위의 균형을 더 안정적으로 잡는다. HotpotQA, MuSiQue, 2WikiMultiHopQA 를 보면, **QAFD-RAG 는 HotpotQA 와 MuSiQue 에서 가장 높은 F1 과 EM 점수를 내고, 2WikiMultiHopQA 에서는 HippoRAG 와 견줄 만하다**(Table 3). F1 과 EM 의 이런 향상은 query-aware 확산이 엄격한 일치 기준에서 정답 근거를 더 안정적으로 복원함을 보여 준다. HippoRAG 도 personalized PageRank 로 강한 multi-hop 추론을 보인다. 그러나 QAFD-RAG 는 질의에 맞춘 가지치기로 더 촘촘한 근거 사슬과 안정적인 정밀도–재현율 균형을 얻어, multi-hop 추론 과제 전반에서 더 낫거나 견줄 만한 성능을 낸다."
+      - h: "4.2 Text-to-SQL Results"
+      - table:
+          caption: "Table 3: Multi-Hop QA 성능(F1, EM)."
+          # prettier-ignore
+          head: ["Method", "HotpotQA · F1", "HotpotQA · EM", "2WikiMultihopQA · F1", "2WikiMultihopQA · EM", "MuSiQue · F1", "MuSiQue · EM"]
+          # prettier-ignore
+          rows:
+            - ["GraphRAG", "33.40", "14.00", "15.20", "7.00", "39.40", "17.60"]
+            - ["LightRAG", "8.80", "0.00", "8.20", "1.00", "1.40", "0.10"]
+            - ["RAPTOR", "52.30", "25.00", "38.80", "12.00", "28.10", "10.50"]
+            - ["HippoRAG", "58.67", "45.27", "**70.33**", "**61.16**", "38.33", "27.55"]
+            - ["QAFD-RAG", "**73.42**", "**58.10**", "69.41", "59.50", "**47.99**", "**33.50**"]
+      - "서로 다른 패러다임의 방법들과 비교한다. CHASE-SQL (Pourreza et al., 2024)은 여러 경로의 LLM 추론(divide-and-conquer, execution-plan CoT, instance-aware few-shot)과, 쌍으로 견주어 고르는 에이전트를 써서 SQL 을 생성하고 순위를 매긴다. DIN-SQL (Pourreza and Rafiei, 2024)은 템플릿 매칭을 곁들인 분해 프레임워크를 쓴다. Spider-Agent (Lei et al., 2024)는 ReAct 방식의 스키마 탐색과 반복적 SQL 생성을 적용한다. CodeS (Li et al., 2024b)는 프롬프트 엔지니어링을 이용한 코드 생성에 중점을 둔다. DAIL-SQL (Gao et al., 2023a)은 마스킹한 질문과 질의의 유사도로 few-shot 코드 예시를 고르고 배열해 Text-to-SQL 정확도를 높인다. 모든 방법은 GPT-4o LLM 호출을 쓴다."
+      - table:
+          caption: "Table 4: SQLite 와 Snowflake 테스트 세트 135개에서 잰 SQL 실행 정확도."
+          # prettier-ignore
+          head: ["Method", "SQLite (%)", "Snowflake (%)"]
+          # prettier-ignore
+          rows:
+            - ["CHASE-SQL", "11.85", "5.92"]
+            - ["DIN-SQL", "2.74", "0.18"]
+            - ["DAIL-SQL", "0.00", "0.00"]
+            - ["CodeS", "0.00", "0.00"]
+            - ["Spider-Agent", "21.50", "16.30"]
+            - ["**QAFD-RAG / + SQL-Agent**", "**26.70**", "**23.70**"]
+      - "평가에는 Spider 2.0 (Lei et al., 2024)을 쓴다. 실제 기업 환경을 대표하는 다양한 스키마 구조를 담은 종합 데이터셋이다. 이 벤치마크에는 여러 테이블에 걸친 추론과 고급 분석 연산이 필요한 복잡한 SQL 질의가 들어 있다. 분석은 Spider 2.0 Local Test Set 에 집중한다. 이 세트에는 긴 조인 사슬과 복잡한 질의 구조가 특징인 SQLite 와 Snowflake 인스턴스 135개가 들어 있다. Table 4 는 두 테스트 세트의 실행 정확도를 보고한다. 여기서 SQL-Agent 는 Spider-Agent (Lei et al., 2024) SQL 생성기의 변형이다. Spider-Agent 는 탐색과 추론을 ReAct 방식 에이전트에 맡긴다. 이와 달리 **이 논문의 방법은 데이터베이스마다 지식 그래프로 바꾸고 QAFD 를 적용해 관련 테이블과 열을 찾는다.** 그다음 SQL-Agent 가 맞춤 프롬프트와 QAFD-RAG 의 부분 그래프로 SQL 을 생성한다. 프롬프트 예시는 Prompt A5 에 있다."
+  - heading: "5 Conclusion, Limitations, and Future Work"
+    body:
+      - "이 논문은 적응형 그래프 순회를 위해 엣지 가중치를 질의에 맞춰 다시 매기는, 학습이 필요 없는 프레임워크 QAFD-RAG 를 제시했다. 기여는 다음과 같다. (1) 그래프 기반 RAG 를 위한, 원리에 바탕을 둔 첫 flow diffusion, (2) 부분 그래프 복원의 이론적 보장, (3) LLM 호출을 줄이면서 여러 벤치마크에서 얻은 일관된 향상이다. **QAFD-RAG 는 사전 학습된 임베딩에 의존하며, 이 임베딩은 특정 도메인에서 성능이 떨어질 수 있다.** 또한 **임베딩 기반 flow diffusion 은 명시적인 논리 부정을 다루기 어려울 수 있다.** 임베딩은 논리 연산자가 아니라 의미 관련성을 담기 때문이다. QAFD-RAG 는 LLM 기반 키워드 추출(Prompt A4.3)과 응답 필터링(Prompt A4.4)으로 이 문제를 일부 완화하지만, 여전히 중요한 과제로 남아 있다."
+      - "QAFD-RAG 는 모듈식이어서 기존 시스템의 검색 구성 요소를 그대로 갈아 끼울 수 있다. **GraphRAG 의 정적 Leiden 클러스터링을 대체하고, HippoRAG 의 Personalized PageRank 를 query-aware 엣지 가중으로 강화하고, LightRAG 의 single-hop 검색을 multi-hop flow diffusion 으로 확장할 수 있다.** 모두 재학습 없이 할 수 있고, 이론적 보장도 함께 얻는다. 향후 연구로는 질의–답 쌍에서 엣지 가중치를 학습하는 일, 시간 그래프와 멀티모달 그래프로 확장하는 일이 있다. 그래프를 순회하는 동안 논리적 구분을 담아내는 대조 임베딩이나 기호–신경 하이브리드 접근도 탐구해야 한다."
+citations:
+  - ref: "Fan et al., 2024"
+    title: "A survey on rag meeting llms: towards retrieval-augmented large language models"
+    as: "RAG 가 외부 지식으로 언어 모델을 강화한다는 근거로 든 서베이"
+    group: "RAG 일반"
+  - ref: "Gao et al., 2023b"
+    title: "Retrieval-augmented generation for large language models: a survey"
+    as: "RAG 가 외부 지식으로 언어 모델을 강화한다는 근거로 든 서베이"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Karpukhin et al., 2020"
+    title: "Dense passage retrieval for open-domain question answering"
+    as: "검색한 정보를 입력과 합쳐 생성기에 넘기는 흐름의 근거"
+    group: "RAG 일반"
+    arxiv: "2004.04906"
+  - ref: "Xiong et al., 2020"
+    title: "Answering complex open-domain questions with multi-hop dense retrieval"
+    as: "RAG 가 질의응답에 특히 쓸모 있다는 근거"
+    group: "RAG 의 쓰임"
+    arxiv: "2009.12756"
+  - ref: "Zhu et al., 2021"
+    title: "Retrieving and reading: a comprehensive survey on open-domain question answering"
+    as: "RAG 가 질의응답에 특히 쓸모 있다는 근거"
+    group: "RAG 의 쓰임"
+    arxiv: "2101.00774"
+  - ref: "Xu et al., 2024"
+    title: "Ram-ehr: retrieval augmentation meets clinical predictions on electronic health records"
+    as: "의료 같은 분야에서 더해진 맥락이 정확도를 높인 예"
+    group: "RAG 의 쓰임"
+    arxiv: "2403.00815"
+  - ref: "Zhang et al., 2023"
+    title: "Enhancing financial sentiment analysis via retrieval augmented large language models"
+    as: "금융 같은 분야에서 더해진 맥락이 정확도를 높인 예"
+    group: "RAG 의 쓰임"
+  - ref: "Tonmoy et al., 2024"
+    title: "A comprehensive survey of hallucination mitigation techniques in large language models"
+    as: "RAG 가 환각을 줄인다는 근거"
+    group: "신뢰할 수 있는 AI"
+    arxiv: "2401.01313"
+  - ref: "Kim and Lee, 2024"
+    title: "RE-rag: improving open-domain qa performance and interpretability with relevance estimator in retrieval-augmented generation"
+    as: "RAG 가 투명성을 높인다는 근거"
+    group: "신뢰할 수 있는 AI"
+    arxiv: "2406.05794"
+  - ref: "Shi et al., 2024"
+    title: "Retrieval-enhanced knowledge editing for multi-hop question answering in language models"
+    as: "RAG 가 적응성을 높인다는 근거"
+    group: "신뢰할 수 있는 AI"
+    arxiv: "2403.19631"
+  - ref: "Wang et al., 2023"
+    title: "Knowledge editing for large language models: a survey"
+    as: "RAG 가 적응성을 높인다는 근거"
+    group: "신뢰할 수 있는 AI"
+    arxiv: "2310.16218"
+  - ref: "Zeng et al., 2024a"
+    title: "Mitigating the privacy issues in retrieval-augmented generation (rag) via pure synthetic data"
+    as: "RAG 가 프라이버시를 높인다는 근거"
+    group: "신뢰할 수 있는 AI"
+    arxiv: "2406.14773"
+  - ref: "Zeng et al., 2024b"
+    title: "The good and the bad: exploring privacy issues in retrieval-augmented generation (rag)"
+    as: "RAG 가 프라이버시를 높인다는 근거"
+    group: "신뢰할 수 있는 AI"
+    arxiv: "2402.16893"
+  - ref: "Shrestha et al., 2024"
+    title: "FairRAG: fair human generation via fair retrieval augmentation"
+    as: "RAG 가 공정성을 높인다는 근거"
+    group: "신뢰할 수 있는 AI"
+  - ref: "Fang et al., 2024a"
+    title: "Enhancing noise robustness of retrieval-augmented language models with adaptive adversarial training"
+    as: "RAG 가 신뢰성을 높인다는 근거"
+    group: "신뢰할 수 있는 AI"
+    arxiv: "2405.20978"
+  - ref: "Edge et al., 2024"
+    title: "From local to global: a graph rag approach to query-focused summarization"
+    as: "질의와 상관없이 커뮤니티 탐지를 똑같이 적용하는 기존 방법"
+    group: "그래프 RAG"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Wang et al., 2024"
+    title: "Knowledge graph prompting for multi-document question answering"
+    as: "커뮤니티 탐지 · 그래프 신경망으로 관계 구조를 활용하는 그래프 RAG 의 예"
+    group: "그래프 RAG"
+  - ref: "Chen et al., 2025b"
+    title: "Graph generative pre-trained transformer"
+    as: "관계 이해가 사실 검색만큼 중요한 과제의 예"
+    group: "관계 추론이 필요한 과제"
+    arxiv: "2501.01073"
+  - ref: "Wigh et al., 2022"
+    title: "A review of molecular representation in the age of machine learning"
+    as: "관계 이해가 사실 검색만큼 중요한 과제의 예"
+    group: "관계 추론이 필요한 과제"
+  - ref: "Zhang et al., 2024c"
+    title: "To-tree: parsing pdf text blocks into a tree"
+    as: "관계 이해가 사실 검색만큼 중요한 과제의 예"
+    group: "관계 추론이 필요한 과제"
+  - ref: "Han et al., 2024"
+    title: "Retrieval-augmented generation with graphs (graphrag)"
+    as: "그래프 RAG 의 전체 개요를 담은 서베이"
+    group: "그래프 RAG"
+    arxiv: "2501.00309"
+  - ref: "Guo et al., 2024"
+    title: "LightRAG: simple and fast retrieval-augmented generation"
+    as: "의미가 맞는지 보지 않고 시드 노드의 주변을 추출하는 기존 방법"
+    group: "그래프 RAG"
+    arxiv: "2410.05779"
+    study: lightrag
+  - ref: "Lovász, 1993"
+    title: "Random walks on graphs: a survey"
+    as: "시드의 질량을 엣지를 따라 퍼뜨리는 flow diffusion 의 이론적 바탕"
+    group: "그래프 확산 이론"
+  - ref: "Chung, 1997"
+    title: "Spectral graph theory"
+    as: "시드의 질량을 엣지를 따라 퍼뜨리는 flow diffusion 의 이론적 바탕"
+    group: "그래프 확산 이론"
+  - ref: "Fortunato, 2010"
+    title: "Community detection in graphs"
+    as: "시드의 질량을 엣지를 따라 퍼뜨리는 flow diffusion 의 이론적 바탕"
+    group: "그래프 확산 이론"
+  - ref: "Spielman and Teng, 2013"
+    title: "A local clustering algorithm for massive graphs and its application to nearly linear time graph partitioning"
+    as: "시드의 질량을 엣지를 따라 퍼뜨리는 flow diffusion 의 이론적 바탕"
+    group: "그래프 확산 이론"
+  - ref: "Fountoulakis et al., 2023b"
+    title: "Flow-based algorithms for improving clusters: a unifying framework, software, and performance"
+    as: "시드의 질량을 엣지를 따라 퍼뜨리는 flow diffusion 의 이론적 바탕"
+    group: "그래프 확산 이론"

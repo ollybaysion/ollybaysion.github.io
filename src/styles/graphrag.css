@@ -1,0 +1,2383 @@
+/*
+ * GraphRAG 연구 대시보드 — 블로그 무대와 따로 선 화면.
+ *
+ * 들어오는 길만 블로그(CLI의 /graphrag)이고 생김새는 여기서 정한다.
+ * 본보기는 shadcn/ui 의 dashboard-01(new-york-v4 · neutral)이다:
+ * 메뉴가 바탕에 서고, 본문이 그 위에 둥근 면으로 얹힌다. 본문 맨 위에 가는 머리 줄,
+ * 그 아래 카드 격자. 회색 단계 · 크기 · 간격 · 둥글기는 그 본보기의 값을 옮겼다.
+ *
+ * 색은 자료에만 쓴다 — 연구 하나에 색 하나(--g-s1…8). 틀(메뉴 · 카드 · 글)은 회색으로만 선다.
+ */
+
+.g-html {
+  color-scheme: dark;
+
+  /* 바탕과 면 — 본보기의 sidebar · background · card · muted */
+  --g-side: #171717;
+  --g-bg: #0a0a0a;
+  --g-surface: #171717;
+  --g-raise: #262626;
+  --g-inset: #0e0e0e;
+  --g-line: rgb(255 255 255 / 0.1);
+  --g-line-2: rgb(255 255 255 / 0.16);
+  --g-hover: rgb(255 255 255 / 0.045);
+  /* 한 단 더 짙은 테두리, 그리고 손끝이 올라간 단추 · 카드 · 앞뒤 링크의 바탕 */
+  --g-line-3: rgb(255 255 255 / 0.24);
+  --g-btn-hover: rgb(255 255 255 / 0.09);
+  --g-card-hover: #101010;
+  --g-pager-hover: #1c1c1c;
+  /* 형광펜, 도식 판의 점 눈금, 스크롤 막대, 풍선의 그림자 */
+  --g-mark: rgb(250 204 21 / 0.17);
+  --g-dot-grid: rgb(255 255 255 / 0.07);
+  --g-scroll: #3d3d3d;
+  --g-tip-shadow: 0 10px 28px rgb(0 0 0 / 0.5);
+  /* 도식의 회색 — 선, 물러난 선, 고르지 않은 노드 */
+  --g-rf-line: #3a3a3a;
+  --g-rf-mid: #555;
+  --g-rf-node: #707070;
+
+  /* 글 — foreground · muted-foreground, 그리고 한 단 더 물러난 회색 */
+  --g-text: #fafafa;
+  --g-text-2: #a1a1a1;
+  --g-text-read: #d4d4d4;
+  --g-text-3: #8a8a8a;
+
+  /*
+   * 연구의 색 — 카드 면(#171717)에서 검증한 순서다(색각 이상 · 대비).
+   * 자리는 yaml의 slot이 고른다. 순서를 바꾸거나 색을 지어 넣지 않는다.
+   */
+  --g-s1: #338ced;
+  --g-s2: #e76624;
+  --g-s3: #00a888;
+  --g-s4: #d28e05;
+  --g-s5: #e24d8b;
+  --g-s6: #0aac23;
+  --g-s7: #9887ef;
+  --g-s8: #eb6263;
+  /* 견주는 기준(그래프 없이 답한 값)과, 강조에서 물러난 연구. */
+  --g-base: #858585;
+  --g-mute: #525252;
+  /* 기준보다 높다 · 낮다 — 부호와 함께만 쓴다. */
+  --g-up: #53c556;
+  --g-down: #eb6263;
+
+  /* 둥글기 — 카드 · 표와 상자 · 단추 */
+  --g-r-xl: 14px;
+  --g-r-lg: 10px;
+  --g-r-md: 8px;
+  --g-shadow: 0 1px 2px rgb(0 0 0 / 0.24);
+
+  /* 라틴 글자와 숫자는 Geist, 한글은 Noto Sans KR 이 맡는다. */
+  --g-sans:
+    "Geist", "Noto Sans KR", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --g-mono:
+    "Geist Mono", "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo,
+    monospace;
+
+  background: var(--g-side);
+  scrollbar-color: var(--g-scroll) var(--g-side);
+}
+
+/*
+ * 밝은 테마 — 머리 줄의 단추가 건다(html 의 data-g-theme="light").
+ * 회색 단계는 같은 본보기(neutral)의 밝은 값이다: 메뉴 바탕 #fafafa, 본문과 카드 #ffffff,
+ * 물러난 면 #f5f5f5. 갈래의 색은 흰 면에서 검증한 밝은 단계로 바꾼다 — 주황 · 청록 ·
+ * 노랑 · 분홍은 흰 면과의 대비가 3:1 아래라서, 색은 늘 이름표 옆에만 선다.
+ */
+.g-html[data-g-theme="light"] {
+  color-scheme: light;
+
+  --g-side: #fafafa;
+  --g-bg: #ffffff;
+  --g-surface: #ffffff;
+  --g-raise: #f5f5f5;
+  --g-inset: #fafafa;
+  --g-line: rgb(0 0 0 / 0.1);
+  --g-line-2: rgb(0 0 0 / 0.16);
+  --g-line-3: rgb(0 0 0 / 0.28);
+  --g-hover: rgb(0 0 0 / 0.035);
+  --g-btn-hover: rgb(0 0 0 / 0.07);
+  --g-card-hover: #fafafa;
+  --g-pager-hover: #f5f5f5;
+
+  --g-text: #0a0a0a;
+  --g-text-2: #525252;
+  --g-text-read: #262626;
+  --g-text-3: #6b6b6b;
+
+  --g-s1: #257de0;
+  --g-s2: #f47230;
+  --g-s3: #00b894;
+  --g-s4: #f2a600;
+  --g-s5: #ee7fac;
+  --g-s6: #008a17;
+  --g-s7: #6a4ce2;
+  --g-s8: #ec4647;
+  --g-base: #8a8a8a;
+  --g-mute: #c4c4c4;
+  --g-up: #008a17;
+  --g-down: #d32f2f;
+
+  --g-shadow: 0 1px 2px rgb(0 0 0 / 0.05);
+  --g-mark: rgb(250 204 21 / 0.36);
+  --g-dot-grid: rgb(0 0 0 / 0.09);
+  --g-scroll: #c9c9c9;
+  --g-tip-shadow: 0 10px 28px rgb(0 0 0 / 0.14);
+  --g-rf-line: #bdbdbd;
+  --g-rf-mid: #a8a8a8;
+  --g-rf-node: #8c8c8c;
+}
+
+.g-body {
+  margin: 0;
+  background: var(--g-side);
+  color: var(--g-text);
+  font-family: var(--g-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-font-smoothing: antialiased;
+}
+
+.g-body *,
+.g-body *::before,
+.g-body *::after {
+  box-sizing: border-box;
+}
+
+.g-body a {
+  color: inherit;
+}
+
+.g-body :focus-visible {
+  outline: 2px solid var(--g-text);
+  outline-offset: 2px;
+}
+
+.g-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.g-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c, var(--g-base));
+}
+
+/* ── 틀: 바탕에 선 메뉴 + 둥근 면으로 얹힌 본문 ── */
+
+.g-app {
+  display: grid;
+  grid-template-columns: 256px minmax(0, 1fr);
+  min-height: 100dvh;
+}
+
+.g-side {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100dvh;
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.g-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: var(--g-r-md);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.g-brand:hover {
+  background: var(--g-raise);
+}
+
+.g-brand svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.g-side nav {
+  display: grid;
+  gap: 8px;
+}
+
+.g-nav-label {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--g-text-2);
+}
+
+.g-nav {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.g-nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--g-r-md);
+  text-decoration: none;
+}
+
+.g-nav a:hover,
+.g-nav a[aria-current="page"] {
+  background: var(--g-raise);
+}
+
+.g-nav a[aria-current="page"] {
+  font-weight: 500;
+}
+
+.g-nav svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+/* 갈래 이름 앞의 점이 그 갈래의 색이다. 연구 이름은 갈래 이름의 글자와 왼쪽을 맞춘다. */
+.g-nav-label .g-dot {
+  margin-right: 8px;
+}
+
+.g-nav-label:has(.g-dot) + .g-nav a {
+  padding-left: 24px;
+}
+
+.g-nav .yr {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--g-text-3);
+}
+
+.g-side-foot {
+  margin-top: auto;
+}
+
+.g-side-foot a {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: var(--g-r-md);
+  color: var(--g-text-2);
+  text-decoration: none;
+}
+
+.g-side-foot a:hover {
+  background: var(--g-raise);
+  color: var(--g-text);
+}
+
+.g-main {
+  min-width: 0;
+  margin: 8px 8px 8px 0;
+  background: var(--g-bg);
+  border-radius: var(--g-r-xl);
+  box-shadow: var(--g-shadow);
+}
+
+/* 본문 맨 위의 머리 줄 — 지금 보는 곳, 오른쪽에 그 쪽의 단추. */
+.g-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 max(24px, calc((100% - 1320px) / 2));
+  border-bottom: 1px solid var(--g-line);
+}
+
+.g-top-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+/* 지금 보는 연구의 이름 — 한 줄에 서고, 자리가 모자라면 끝을 줄인다. */
+.g-top-title .here {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.g-top-title a {
+  flex: none;
+  white-space: nowrap;
+  color: var(--g-text-2);
+  text-decoration: none;
+}
+
+.g-top-title a:hover {
+  color: var(--g-text);
+}
+
+.g-top-title .sep {
+  color: var(--g-text-3);
+}
+
+.g-links {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.g-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  background: var(--g-hover);
+  border: 1px solid var(--g-line-2);
+  border-radius: var(--g-r-md);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.g-btn:hover {
+  background: var(--g-btn-hover);
+}
+
+/* 밝기를 바꾸는 단추 — 머리 줄의 맨 오른쪽. 지금 테마의 그림(달 · 해)을 보인다. */
+.g-theme {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-left: auto;
+  padding: 0;
+  color: var(--g-text-2);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--g-r-md);
+  cursor: pointer;
+}
+
+.g-links + .g-theme {
+  margin-left: 0;
+}
+
+.g-theme:hover {
+  color: var(--g-text);
+  background: var(--g-btn-hover);
+}
+
+.g-theme:focus-visible {
+  outline: 2px solid var(--g-text-2);
+  outline-offset: 2px;
+}
+
+.g-theme svg {
+  width: 16px;
+  height: 16px;
+}
+
+.g-theme .sun,
+.g-html[data-g-theme="light"] .g-theme .moon {
+  display: none;
+}
+
+.g-html[data-g-theme="light"] .g-theme .sun {
+  display: block;
+}
+
+.g-btn span {
+  font-family: var(--g-mono);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--g-text-2);
+}
+
+/* 본문은 1320px 까지 넓어지고, 그보다 넓은 면에서는 가운데에 선다. */
+.g-page {
+  padding: 24px max(24px, calc((100% - 1320px) / 2)) 64px;
+}
+
+/* ── 쪽 머리 — 연구의 이름과 서지 ── */
+
+.g-head {
+  margin: 8px 0 28px;
+}
+
+.g-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.g-head h1 .g-dot {
+  width: 10px;
+  height: 10px;
+}
+
+.g-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 0;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--g-text-2);
+}
+
+.g-meta li + li::before {
+  margin: 0 10px;
+  color: var(--g-text-3);
+  content: "·";
+}
+
+.g-meta b {
+  margin-right: 6px;
+  font-weight: 400;
+  color: var(--g-text-3);
+}
+
+/* ── 카드 격자 ── */
+
+.g-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.g-span-3 {
+  grid-column: span 3;
+}
+
+.g-span-4 {
+  grid-column: span 4;
+}
+
+.g-span-5 {
+  grid-column: span 5;
+}
+
+.g-span-6 {
+  grid-column: span 6;
+}
+
+.g-span-7 {
+  grid-column: span 7;
+}
+
+.g-span-12 {
+  grid-column: 1 / -1;
+}
+
+.g-section {
+  grid-column: 1 / -1;
+  margin: 20px 0 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+}
+
+.g-grid > .g-section:first-child {
+  margin-top: 0;
+}
+
+.g-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+  padding: 24px 0;
+  background: var(--g-surface);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-xl);
+  box-shadow: var(--g-shadow);
+}
+
+.g-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 0 24px;
+}
+
+/* 제목과 조건 글은 남는 폭을 다 쓴다 — 조건 글이 길어도 기준 표시는 제목 줄 오른쪽에 남는다. */
+.g-panel-head > div:first-child {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.g-panel-head h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.g-panel-head p {
+  margin: 4px 0 0;
+  color: var(--g-text-2);
+}
+
+/* 제목 줄 오른쪽 — 이 카드의 값이 무엇과 견준 것인지(기준)와 수치의 출처. */
+.g-panel-side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+  margin-left: auto;
+  padding-top: 1px;
+}
+
+.g-basetag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--g-line-2);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--g-text-2);
+  white-space: nowrap;
+}
+
+.g-basetag b {
+  font-weight: 500;
+  color: var(--g-text);
+}
+
+.g-src {
+  flex: none;
+  font-size: 12px;
+  color: var(--g-text-2);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.g-src:hover {
+  color: var(--g-text);
+}
+
+.g-panel-body {
+  flex: 1;
+  min-width: 0;
+  padding: 0 24px;
+}
+
+.g-panel-foot {
+  padding: 16px 24px 0;
+  border-top: 1px solid var(--g-line);
+  font-size: 13px;
+  color: var(--g-text-2);
+}
+
+.g-panel-foot p {
+  margin: 0;
+}
+
+/* ── 수치 카드 — 이름, 큰 값, 그 값을 읽는 법 ── */
+
+.g-stat {
+  gap: 0;
+  padding: 24px;
+}
+
+.g-stat .label {
+  margin: 0;
+  color: var(--g-text-2);
+}
+
+.g-stat .value {
+  margin: 8px 0 0;
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+
+.g-stat .value small {
+  margin-left: 4px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--g-text-2);
+}
+
+.g-stat .note {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--g-text-2);
+}
+
+/* 풀이가 따라오는 카드에서는 이 줄이 풀이의 머리다. */
+.g-stat .note.strong {
+  margin-top: 20px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--g-text);
+}
+
+/* 풀이 — 그 수가 무엇이고 왜 보는가. */
+.g-stat .detail {
+  margin: 6px 0 0;
+  line-height: 1.65;
+  color: var(--g-text-2);
+}
+
+/* ── 연구 — 갈래마다 한 줄: 왼쪽에 갈래의 도식과 뜻, 오른쪽에 그 갈래의 연구 카드 ── */
+
+.g-families {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 16px;
+}
+
+.g-family {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 20px;
+  padding: 20px;
+  background: var(--g-surface);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-xl);
+  box-shadow: var(--g-shadow);
+}
+
+.g-family > header h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.g-family > header p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--g-text-2);
+}
+
+/* 도식이 서는 자리 — 점 눈금이 깔린 어두운 판. */
+.g-family-fig,
+.g-figure {
+  background:
+    radial-gradient(circle at 1px 1px, var(--g-dot-grid) 1px, transparent 0) 0
+      0 / 16px 16px,
+    var(--g-inset);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-lg);
+}
+
+.g-family-fig {
+  padding: 12px 16px;
+}
+
+/* 도식만 든 카드에서는 판이 카드의 남는 높이를 다 채우고, 도식이 그 가운데에 선다. */
+.g-panel-body:has(> .g-figure) {
+  display: flex;
+}
+
+.g-figure {
+  display: grid;
+  flex: 1;
+  align-items: center;
+  margin: 0;
+  padding: 16px 20px;
+}
+
+/* 줄을 다 쓰는 도식 — 그림이 너무 커지지 않게 가운데에 세운다. */
+.g-figure.wide svg {
+  max-width: 600px;
+  margin: 0 auto;
+}
+
+.g-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(264px, 1fr));
+  gap: 12px;
+  align-content: start;
+}
+
+.g-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  background: var(--g-bg);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-lg);
+  text-decoration: none;
+  transition:
+    border-color 0.15s,
+    background-color 0.15s;
+}
+
+.g-card:hover,
+.g-card:focus-visible {
+  background: var(--g-card-hover);
+  border-color: var(--g-line-3);
+}
+
+.g-card-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.g-card-head h3 .go {
+  margin-left: auto;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--g-text-3);
+  transition: transform 0.15s;
+}
+
+.g-card:hover .go {
+  color: var(--g-text);
+  transform: translateX(3px);
+}
+
+.g-card-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--g-text-3);
+}
+
+/* 성과 한 줄 — 카드의 남는 높이를 쓴다. 옆 카드와 아랫줄이 맞는다. */
+.g-card-claim {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--g-text-read);
+}
+
+.g-card-base {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--g-text-2);
+}
+
+.g-card-base > span:first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 이름이 길면 이름만 줄을 바꾼다 — "기준" 두 글자와 점은 제 너비를 지킨다. */
+.g-card-base .k,
+.g-card-base .g-dot {
+  flex: none;
+}
+
+.g-card-base b {
+  font-weight: 500;
+  color: var(--g-text);
+}
+
+/* 이 연구의 쪽에 실린 것 — 본문을 옮긴 글인지 요약인지. */
+.g-card-base .mode {
+  flex: none;
+  padding: 0 8px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--g-text-3);
+  border: 1px solid var(--g-line-2);
+  border-radius: 999px;
+}
+
+/* ── 표 위의 글 — 열의 뜻, 점수의 뜻, 기준이 무엇인지 ── */
+
+.g-guide {
+  display: grid;
+  gap: 6px;
+  max-width: 860px;
+  margin: 0 0 20px;
+}
+
+.g-guide p {
+  margin: 0;
+  line-height: 1.7;
+  color: var(--g-text-2);
+}
+
+.g-guide b {
+  font-weight: 600;
+  color: var(--g-text);
+}
+
+/* ── 막대 ── */
+
+.g-facets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 24px 32px;
+}
+
+/* 지표마다 — 그 값이 무엇이고 왜 보는가. 글의 길이가 달라도 막대는 같은 높이에서 시작한다. */
+.g-facet {
+  display: flex;
+  flex-direction: column;
+}
+
+.g-facet h4 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.g-facet .why {
+  flex: 1;
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--g-text-2);
+}
+
+.g-bars {
+  --room: 8.5ch;
+
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.g-bars th {
+  width: 1%;
+  padding: 6px 14px 6px 0;
+  font-weight: 400;
+  color: var(--g-text-2);
+  text-align: left;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.g-bars th small {
+  display: block;
+  font-size: 12px;
+  color: var(--g-text-3);
+}
+
+.g-bars td {
+  padding: 6px 0;
+  vertical-align: middle;
+}
+
+/* 막대가 자라는 칸 — 왼쪽 테두리가 0의 축이다. 줄끼리 붙어 한 줄로 이어진다. */
+.g-bars td.plot {
+  position: relative;
+  border-left: 1px solid var(--g-line-2);
+}
+
+/* 오른쪽 여백(--room)은 막대 끝에 붙는 값의 자리다. */
+.g-plot {
+  position: relative;
+  height: 14px;
+  margin-right: var(--room);
+}
+
+.g-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--lo, 0%);
+  width: var(--w);
+  min-width: 2px;
+  background: var(--c);
+  border-radius: 0 4px 4px 0;
+}
+
+.g-bar.float {
+  border-radius: 4px;
+}
+
+.g-val {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--hi) + 8px);
+  transform: translateY(-50%);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.g-bars tr:hover th {
+  color: var(--g-text);
+}
+
+.g-bars tr:hover .g-bar {
+  filter: brightness(1.18);
+}
+
+/*
+ * 기준선 — 칸의 위에서 아래까지 서서 줄끼리 이어진다. 자리는 값의 자리(--room)를 뺀 폭에서 잰다.
+ * 이름과 값은 표의 맨 아래 줄에 적는다.
+ */
+.g-refline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc((100% - var(--room)) * var(--r));
+  border-left: 1.5px dashed var(--g-text-3);
+}
+
+.g-bars tfoot td {
+  padding: 2px 0 0;
+}
+
+.g-bars tfoot .g-plot {
+  height: 16px;
+}
+
+.g-reflabel {
+  position: absolute;
+  top: 2px;
+  left: var(--at);
+  transform: translateX(-50%);
+  font-size: 12px;
+  color: var(--g-text-3);
+  white-space: nowrap;
+}
+
+/* ── 기준과 견주는 표 — 테두리를 두른 표, 머리 줄은 한 단 밝은 면 ── */
+
+.g-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-lg);
+}
+
+/* 패널 안에 선 표 — 패널이 이미 테두리를 두르니 스크롤만 맡는다. */
+.g-scroll.bare {
+  border: 0;
+  border-radius: 0;
+}
+
+.g-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.g-matrix th,
+.g-matrix td {
+  padding: 10px 14px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.g-matrix thead th,
+.g-matrix thead td {
+  background: var(--g-raise);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 열 묶음의 이름 — 열 이름 위에 한 줄 더 선다. */
+.g-matrix thead .grp th {
+  padding-bottom: 0;
+  font-size: 12px;
+  color: var(--g-text-2);
+  text-align: left;
+}
+
+.g-matrix thead .grp + tr th {
+  padding-top: 2px;
+}
+
+.g-matrix tbody th {
+  font-weight: 500;
+  text-align: left;
+}
+
+.g-matrix tbody th a {
+  text-decoration: none;
+}
+
+.g-matrix tbody th a:hover {
+  text-decoration: underline;
+}
+
+.g-matrix tbody th .name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.g-matrix tbody th small {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--g-text-3);
+}
+
+.g-matrix tbody td,
+.g-matrix tbody th {
+  border-top: 1px solid var(--g-line);
+  vertical-align: top;
+}
+
+/* 표가 옆으로 밀릴 때 줄의 이름은 제자리에 남는다. */
+.g-matrix tbody th,
+.g-matrix thead td {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+
+.g-matrix tbody th {
+  background: var(--g-surface);
+}
+
+.g-matrix td {
+  min-width: 84px;
+}
+
+/* 열 묶음이 바뀌는 자리. */
+.g-matrix .gs {
+  border-left: 1px solid var(--g-line);
+}
+
+.g-matrix .v {
+  display: block;
+  font-weight: 500;
+}
+
+.g-matrix .d {
+  display: block;
+  margin-top: 1px;
+  font-size: 12px;
+}
+
+.g-matrix .d.up {
+  color: var(--g-up);
+}
+
+.g-matrix .d.down {
+  color: var(--g-down);
+}
+
+.g-matrix tr.ref th,
+.g-matrix tr.ref .v,
+.g-matrix tr.muted th,
+.g-matrix tr.muted .v {
+  font-weight: 400;
+  color: var(--g-text-2);
+}
+
+.g-matrix tr.muted .d {
+  color: var(--g-text-3);
+}
+
+.g-matrix tbody td:hover {
+  background: var(--g-hover);
+}
+
+/* 차이 막대 — 칸 너비의 가는 줄이 축, 가운데 눈금이 기준이다. 오른쪽이 높고 왼쪽이 낮다. */
+.g-dbar {
+  position: relative;
+  display: block;
+  height: 4px;
+  margin-top: 7px;
+  background: linear-gradient(var(--g-line), var(--g-line)) center / 100% 1px
+    no-repeat;
+}
+
+.g-dbar::before {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 50%;
+  width: 1px;
+  background: var(--g-text-3);
+  content: "";
+}
+
+.g-dbar i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--w);
+  min-width: 2px;
+  background: var(--c);
+}
+
+.g-dbar i.up {
+  left: 50%;
+  border-radius: 0 2px 2px 0;
+}
+
+.g-dbar i.down {
+  right: 50%;
+  border-radius: 2px 0 0 2px;
+}
+
+/* 끊긴 막대 — 끝을 터서 "여기서 더 간다"를 알린다. */
+.g-dbar i.over::after {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--g-surface);
+  content: "";
+}
+
+.g-dbar i.over.up::after {
+  right: 4px;
+}
+
+.g-dbar i.over.down::after {
+  left: 4px;
+}
+
+/* ── 작은 표 ── */
+
+.g-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.g-table th,
+.g-table td {
+  padding: 10px 12px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.g-table th:first-child,
+.g-table td:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.g-table th:last-child,
+.g-table td:last-child {
+  padding-right: 0;
+}
+
+.g-table thead th {
+  padding-top: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--g-text-2);
+}
+
+.g-table tbody th {
+  font-weight: 500;
+}
+
+.g-table tbody th small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--g-text-3);
+}
+
+.g-table tbody td,
+.g-table tbody th {
+  border-top: 1px solid var(--g-line);
+}
+
+.g-table .up {
+  color: var(--g-up);
+}
+
+.g-table .down {
+  color: var(--g-down);
+}
+
+.g-table a {
+  color: var(--g-text-3);
+  text-decoration: none;
+}
+
+.g-table a:hover {
+  color: var(--g-text);
+}
+
+/* ── 글 — 풀어 쓴 문단. 굵은 첫 문장(lead)이 요지이고 굵은 낱말은 처음 나오는 용어다. ── */
+
+.g-prose p {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.8;
+  color: var(--g-text-2);
+}
+
+.g-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.g-prose b {
+  font-weight: 600;
+  color: var(--g-text);
+}
+
+.g-prose .lead {
+  margin-bottom: 12px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.55;
+  letter-spacing: -0.01em;
+  color: var(--g-text);
+}
+
+/* ── 연구 하나 — 왼쪽에 논문, 오른쪽에 논문의 차례 ── */
+
+.g-paper {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 208px;
+  gap: 56px;
+  align-items: start;
+}
+
+.g-paper-main {
+  min-width: 0;
+}
+
+.g-family-tag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--g-text-2);
+}
+
+.g-paper-title {
+  max-width: 780px;
+  margin: 6px 0 12px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--g-text-2);
+}
+
+/* 왜 읽나 — 성과 · 기여 · 문제 · 기준. 한 줄씩이다. 성과가 가장 크게 선다. */
+.g-brief {
+  display: grid;
+  margin: 0 0 20px;
+  border-top: 1px solid var(--g-line);
+}
+
+.g-brief > div {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--g-line);
+}
+
+.g-brief dt {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 26px;
+  color: var(--g-text-3);
+}
+
+.g-brief dd {
+  max-width: 860px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 26px;
+}
+
+.g-brief > div:first-child dt {
+  line-height: 30px;
+}
+
+.g-brief > div:first-child dd {
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 30px;
+  letter-spacing: -0.015em;
+}
+
+.g-brief-base {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-right: 10px;
+  padding: 0 9px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
+  vertical-align: 2px;
+  border: 1px solid var(--g-line-2);
+  border-radius: 999px;
+}
+
+.g-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-bottom: 36px;
+}
+
+.g-kpi-row .g-stat {
+  padding: 18px 20px;
+}
+
+.g-kpi-row .g-stat .value {
+  font-size: 24px;
+}
+
+/* ── 논문의 글 — 읽는 글은 780px 까지, 표와 차트는 칸의 너비를 다 쓴다 ── */
+
+.g-article {
+  --read: 780px;
+}
+
+/* 이 글이 무엇인가 — 옮긴 글인지 요약인지, 원문과 라이선스. */
+.g-source {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  justify-content: space-between;
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--g-text-2);
+  background: var(--g-surface);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-lg);
+}
+
+.g-source > .ref {
+  color: var(--g-text-3);
+  white-space: nowrap;
+}
+
+.g-source a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.g-source a:hover {
+  color: var(--g-text);
+}
+
+.g-sec {
+  padding-top: 40px;
+  scroll-margin-top: 8px;
+}
+
+/* 절의 제목 — 논문의 번호와 제목 그대로. */
+.g-sec > h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin: 0 0 20px;
+  padding-bottom: 12px;
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  border-bottom: 1px solid var(--g-line);
+}
+
+.g-sec > h2 .no {
+  font-family: var(--g-mono);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--g-text-3);
+}
+
+.g-sec > h3 {
+  max-width: var(--read);
+  margin: 32px 0 12px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+
+.g-sec > p,
+.g-sec > ul {
+  max-width: var(--read);
+  margin: 0 0 16px;
+  font-size: 15.5px;
+  line-height: 1.85;
+  color: var(--g-text-read);
+}
+
+.g-sec > ul {
+  padding-left: 22px;
+}
+
+.g-sec > ul li + li {
+  margin-top: 6px;
+}
+
+.g-abstract > p {
+  font-size: 16.5px;
+  line-height: 1.9;
+  color: var(--g-text);
+}
+
+/* 형광펜 — 줄거리를 이루는 문장. 이것만 따라 읽어도 논문이 이어진다. */
+.g-article mark {
+  padding: 1px 2px;
+  margin: 0 -2px;
+  color: var(--g-text);
+  background: var(--g-mark);
+  border-radius: 3px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.g-article code {
+  padding: 1px 5px;
+  font-family: var(--g-mono);
+  font-size: 0.9em;
+  background: var(--g-raise);
+  border-radius: 4px;
+}
+
+/* 원문을 그대로 인용한 문장 — 왼쪽에 갈래의 색 띠. */
+.g-quote {
+  max-width: var(--read);
+  margin: 0 0 16px;
+  padding: 2px 0 2px 16px;
+  border-left: 2px solid var(--study, var(--g-line-2));
+}
+
+.g-quote p {
+  margin: 0;
+  font-size: 15.5px;
+  line-height: 1.75;
+}
+
+.g-quote p::before {
+  content: "“";
+}
+
+.g-quote p::after {
+  content: "”";
+}
+
+.g-eq {
+  max-width: var(--read);
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  overflow-x: auto;
+  font-family: var(--g-mono);
+  font-size: 13.5px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  background: var(--g-surface);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-md);
+}
+
+/* 논문의 그림 — 설명만 옮기고 원문의 그 그림으로 잇는다. */
+.g-sec > .g-figref {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 10px 14px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--g-text-2);
+  border: 1px dashed var(--g-line-2);
+  border-radius: var(--g-r-md);
+}
+
+.g-figref span {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.g-figref a {
+  flex: none;
+  font-size: 12.5px;
+  color: var(--g-text-2);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.g-figref a:hover {
+  color: var(--g-text);
+}
+
+/* 논문의 표 */
+.g-ptable {
+  margin: 8px 0 24px;
+}
+
+.g-ptable figcaption {
+  max-width: var(--read);
+  margin-bottom: 10px;
+  font-size: 13.5px;
+  line-height: 1.7;
+  color: var(--g-text-2);
+}
+
+.g-ptable .g-table th,
+.g-ptable .g-table td {
+  padding: 8px 14px;
+}
+
+.g-ptable .g-table thead th {
+  background: var(--g-raise);
+}
+
+/* 논문이 굵게 적은 값 — 그 열의 최고 값. */
+.g-ptable .g-table td.best {
+  font-weight: 600;
+  color: var(--g-text);
+}
+
+.g-ptable .g-table thead th.txt,
+.g-ptable .g-table td.txt {
+  min-width: 160px;
+  text-align: left;
+  white-space: normal;
+}
+
+/* 본문 안에 선 패널 — 도식과 차트. */
+.g-inset {
+  margin: 8px 0 24px;
+}
+
+#outside {
+  margin-top: 56px;
+  scroll-margin-top: 8px;
+}
+
+/* ── 서론이 인용한 연구 ── */
+
+.g-cites {
+  margin: 28px 0 8px;
+}
+
+.g-cites > header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.g-cites h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.g-cites > header span {
+  font-size: 13px;
+  color: var(--g-text-3);
+}
+
+.g-cite-table {
+  width: 100%;
+  font-size: 13.5px;
+  line-height: 1.6;
+  border-collapse: collapse;
+}
+
+.g-cite-table th,
+.g-cite-table td {
+  padding: 9px 14px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--g-line);
+}
+
+.g-cite-table thead th {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--g-text-2);
+  white-space: nowrap;
+  background: var(--g-raise);
+}
+
+.g-cite-table tbody th {
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.g-cite-table td {
+  color: var(--g-text-read);
+}
+
+.g-cite-table td:last-child {
+  min-width: 220px;
+  color: var(--g-text-2);
+}
+
+/* 묶음의 이름 — 서론에서 맡은 자리. */
+.g-cite-table tr.grp th {
+  padding-top: 14px;
+  font-size: 12px;
+  color: var(--g-text-3);
+  background: var(--g-surface);
+}
+
+.g-cite-table tr.grp small {
+  margin-left: 8px;
+  font-family: var(--g-mono);
+  font-size: 11px;
+}
+
+.g-cite-table tbody:last-child tr:last-child > * {
+  border-bottom: 0;
+}
+
+.g-cite-table a {
+  color: inherit;
+  text-decoration-color: var(--g-line-2);
+  text-underline-offset: 3px;
+}
+
+.g-cite-table a:hover {
+  color: var(--g-text);
+}
+
+.g-cite-table .g-inlink {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 20px;
+  color: var(--g-text);
+  text-decoration: none;
+  white-space: nowrap;
+  border: 1px solid var(--g-line-2);
+  border-radius: 999px;
+}
+
+/* ── 논문의 차례 — 글을 내려 읽는 동안 제자리에 남는다 ── */
+
+.g-toc {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100vh - 32px);
+  padding-top: 8px;
+  overflow-y: auto;
+}
+
+.g-toc > p {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--g-text-3);
+}
+
+.g-toc ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  border-left: 1px solid var(--g-line);
+}
+
+.g-toc a {
+  display: flex;
+  gap: 8px;
+  padding: 5px 0 5px 14px;
+  margin-left: -1px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--g-text-2);
+  text-decoration: none;
+  border-left: 1px solid transparent;
+}
+
+.g-toc a:hover {
+  color: var(--g-text);
+}
+
+/* 지금 읽는 절. */
+.g-toc a[aria-current="true"] {
+  color: var(--g-text);
+  border-left-color: var(--g-text);
+}
+
+.g-toc .no {
+  flex: none;
+  /* 번호 칸의 너비 — 그 논문에서 가장 긴 번호(로마 숫자 VII 등)에 맞춘다. */
+  min-width: var(--no-w, 10px);
+  font-family: var(--g-mono);
+  font-size: 12px;
+  color: var(--g-text-3);
+}
+
+.g-toc .no:empty {
+  display: none;
+}
+
+.g-toc li.out {
+  padding-top: 8px;
+  margin-top: 8px;
+  border-top: 1px solid var(--g-line);
+}
+
+/* ── 방법의 단계 — 색인과 검색이 나란히 서고, 단계는 번호 순서로 내려간다 ── */
+
+.g-steps {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px 32px;
+}
+
+.g-steps h4 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.g-steps h4 small {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--g-text-2);
+}
+
+.g-steps ol {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.g-steps li {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 0 12px;
+  counter-increment: step;
+}
+
+.g-steps li::before {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--g-raise);
+  border-radius: 50%;
+  font-family: var(--g-mono);
+  font-size: 11px;
+  content: counter(step);
+}
+
+.g-steps li b {
+  display: block;
+  font-weight: 500;
+}
+
+.g-steps li span {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--g-text-2);
+}
+
+/* ── 읽을 때 알아 둘 것 — 요지 한 문장과 그 근거 ── */
+
+.g-caveats {
+  display: grid;
+  gap: 20px 40px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.g-caveats.cols {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.g-caveats .lead {
+  margin-bottom: 6px;
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+.g-caveats p {
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+/* ── 앞뒤 연구 ── */
+
+.g-pager {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.g-pager a {
+  display: block;
+  padding: 16px 24px;
+  background: var(--g-surface);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-xl);
+  box-shadow: var(--g-shadow);
+  text-decoration: none;
+}
+
+.g-pager a:hover {
+  background: var(--g-pager-hover);
+  border-color: var(--g-line-3);
+}
+
+.g-pager a.next {
+  grid-column: 2;
+  text-align: right;
+}
+
+.g-pager small {
+  display: block;
+  font-size: 13px;
+  color: var(--g-text-2);
+}
+
+.g-pager b {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* ── 가리킨 값의 풍선 ── */
+
+.g-tip {
+  position: fixed;
+  z-index: 20;
+  max-width: 300px;
+  padding: 8px 12px;
+  background: var(--g-raise);
+  border: 1px solid var(--g-line-2);
+  border-radius: var(--g-r-md);
+  box-shadow: var(--g-tip-shadow);
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.g-tip strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.g-tip span {
+  display: block;
+  color: var(--g-text-2);
+}
+
+.g-tip span:empty {
+  display: none;
+}
+
+/* ── 좁은 화면 ── */
+
+@media (max-width: 1240px) {
+  .g-span-3 {
+    grid-column: span 6;
+  }
+
+  .g-span-5,
+  .g-span-7 {
+    grid-column: 1 / -1;
+  }
+}
+
+/* 논문의 차례가 빠지고 글이 칸을 다 쓴다. */
+@media (max-width: 1180px) {
+  .g-paper {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .g-toc {
+    display: none;
+  }
+}
+
+@media (max-width: 1040px) {
+  .g-span-4,
+  .g-span-6 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 900px) {
+  .g-steps,
+  .g-caveats.cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* 갈래의 도식과 뜻이 카드 위로 올라가 옆으로 나란히 선다. */
+  .g-family {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .g-family > header {
+    display: grid;
+    grid-template-columns: 132px minmax(0, 1fr);
+    column-gap: 16px;
+    align-content: center;
+  }
+
+  .g-family-fig {
+    grid-row: span 2;
+    padding: 8px 10px;
+  }
+
+  .g-family > header h3 {
+    align-self: end;
+    margin: 0;
+  }
+}
+
+/* 메뉴가 위로 올라가 가로 한 줄이 된다. 본문은 화면 끝까지 닿는다. */
+@media (max-width: 860px) {
+  .g-app {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .g-side {
+    position: static;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    height: auto;
+    overflow-x: auto;
+  }
+
+  .g-brand {
+    flex: none;
+    height: 32px;
+    white-space: nowrap;
+  }
+
+  .g-nav-label,
+  .g-nav .yr {
+    display: none;
+  }
+
+  .g-side nav,
+  .g-nav {
+    display: flex;
+    gap: 4px;
+  }
+
+  .g-nav a {
+    white-space: nowrap;
+  }
+
+  .g-side-foot {
+    margin: 0 0 0 auto;
+    white-space: nowrap;
+  }
+
+  .g-main {
+    margin: 0;
+    border-radius: 0;
+  }
+
+  .g-top {
+    padding: 0 16px;
+  }
+
+  .g-page {
+    padding: 20px 16px 56px;
+  }
+
+  .g-head h1 {
+    font-size: 26px;
+  }
+}
+
+@media (max-width: 560px) {
+  /* 머리 줄에는 연구의 이름만 선다 — 개요로 가는 길은 위쪽 메뉴에 있다. */
+  .g-top-title a,
+  .g-top-title .sep {
+    display: none;
+  }
+
+  .g-span-3 {
+    grid-column: 1 / -1;
+  }
+
+  .g-pager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .g-pager a.next {
+    grid-column: 1;
+  }
+
+  .g-brief > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .g-brief > div:first-child dd {
+    font-size: 17px;
+    line-height: 28px;
+  }
+
+  .g-sec > h2 {
+    font-size: 21px;
+  }
+
+  .g-links .g-btn span {
+    display: none;
+  }
+
+  /* 서지는 한 줄에 하나씩 선다. */
+  .g-meta {
+    display: grid;
+  }
+
+  .g-meta li + li::before {
+    content: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g-card,
+  .g-card .go {
+    transition: none;
+  }
+}
+
+/* ── 관계도: 시간 축 위의 연구와 그 사이의 선 ── */
+.g-net-modes {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  background: var(--g-raise);
+  border-radius: var(--g-r-md);
+}
+
+.g-net-modes button {
+  height: 28px;
+  padding: 0 12px;
+  background: none;
+  border: 0;
+  border-radius: calc(var(--g-r-md) - 2px);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--g-text-2);
+  cursor: pointer;
+}
+
+.g-net-modes button:hover {
+  color: var(--g-text);
+}
+
+.g-net-modes button[aria-pressed="true"] {
+  background: var(--g-surface);
+  color: var(--g-text);
+  box-shadow: var(--g-shadow);
+}
+
+/* 고른 연구 한 줄 — 높이가 그대로여서 연구를 바꿔도 그림이 밀리지 않는다. */
+.g-net-info {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  margin: 0 24px;
+  padding: 0 12px;
+  background: var(--g-inset);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-md);
+  font-size: 13px;
+  color: var(--g-text-2);
+}
+
+.g-net-info p {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px 14px;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.g-net-info p[hidden] {
+  display: none;
+}
+
+.g-net-info b {
+  font-weight: 600;
+  color: var(--g-text);
+}
+
+.g-net-info a {
+  margin-left: auto;
+  font-weight: 500;
+  color: var(--g-text);
+  text-decoration: none;
+}
+
+.g-net-info a:hover {
+  text-decoration: underline;
+}
+
+.g-net-svg {
+  display: block;
+  width: 100%;
+  min-width: 940px;
+  height: auto;
+  overflow: visible;
+}
+
+.g-net-lane line {
+  stroke: var(--g-line);
+}
+
+.g-net-lane text {
+  font-size: 12.5px;
+  font-weight: 500;
+  fill: var(--g-text-2);
+}
+
+.g-net-tick line {
+  stroke: var(--g-line);
+  stroke-dasharray: 2 4;
+}
+
+.g-net-tick text {
+  font-size: 11.5px;
+  fill: var(--g-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.g-net-edges path {
+  fill: none;
+  stroke: var(--g-text-3);
+  stroke-width: 1;
+  opacity: 0.32;
+  transition: opacity 0.12s;
+}
+
+.g-net[data-net-active] .g-net-edges path {
+  opacity: 0.05;
+}
+
+.g-net[data-net-active] .g-net-edges path.is-out,
+.g-net[data-net-active] .g-net-edges path.is-in {
+  stroke: var(--g-text);
+  stroke-width: 1.5;
+  opacity: 1;
+}
+
+.g-net[data-net-active] .g-net-edges path.is-in {
+  stroke-dasharray: 5 4;
+}
+
+.g-net-node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.12s;
+}
+
+.g-net-node .hit {
+  fill: transparent;
+  stroke: transparent;
+}
+
+.g-net-node:focus-visible .hit {
+  stroke: var(--g-line-3);
+}
+
+.g-net-node circle {
+  fill: var(--c);
+  stroke: var(--g-surface);
+  stroke-width: 2;
+}
+
+/* 이름표는 원 아래 가운데에 선다. 테두리가 뒤로 지나는 선을 가려서 글자가 읽힌다. */
+.g-net-node text {
+  font-size: 12.5px;
+  fill: var(--g-text-2);
+  stroke: var(--g-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  text-anchor: middle;
+}
+
+.g-net[data-net-active] .g-net-node {
+  opacity: 0.26;
+}
+
+.g-net[data-net-active] .g-net-node.is-on,
+.g-net[data-net-active] .g-net-node.is-near {
+  opacity: 1;
+}
+
+.g-net-node.is-on text,
+.g-net[data-net-active] .g-net-node.is-near text {
+  fill: var(--g-text);
+}
+
+.g-net-node.is-on text {
+  font-weight: 600;
+}
+
+.g-net-node.is-on circle {
+  stroke: var(--g-text);
+}
+
+/* 선의 종류에 딸린 것(선 · 원 · 글)은 고른 종류의 것만 보인다. */
+.g-net[data-net-mode="baselines"] [data-kind="cites"],
+.g-net[data-net-mode="cites"] [data-kind="baselines"] {
+  display: none;
+}
+
+.g-net-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.g-net-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.g-net-legend .k {
+  flex: none;
+  width: 22px;
+  border-top: 1.5px solid var(--g-text);
+}
+
+.g-net-legend .k.dashed {
+  border-top-style: dashed;
+}
+
+.g-net-legend .k.size {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--g-base);
+}
+
+.g-net-table th a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.g-net-table th a:hover {
+  text-decoration: underline;
+}
+
+.g-net-table .names {
+  text-align: left;
+}
+
+.g-net-table td.names {
+  min-width: 260px;
+  font-size: 13px;
+  color: var(--g-text-2);
+  white-space: normal;
+}
+
+@media (max-width: 860px) {
+  .g-net-info {
+    padding: 8px 12px;
+  }
+
+  .g-net-info p {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .g-net-info a {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g-net-edges path,
+  .g-net-node {
+    transition: none;
+  }
+}

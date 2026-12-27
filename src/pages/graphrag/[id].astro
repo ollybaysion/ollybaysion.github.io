@@ -1,0 +1,373 @@
+---
+/**
+ * GraphRAG 연구 하나의 상세(`/graphrag/{id}/`). 개요의 카드나 왼쪽 메뉴에서 온다.
+ *
+ * 이 쪽은 논문의 구조를 그대로 따른다: Abstract → 논문의 절(번호와 제목 그대로).
+ * 글은 논문의 글이다. 본문을 한국어로 옮기고, 줄거리를 이루는 문장에 형광펜을 긋는다.
+ * 원문 라이선스가 번역 게재를 허용하지 않는 논문은 초록만 옮기고, 본문은 절마다 요약과
+ * 짧은 원문 인용으로 적는다(`LICENSES`). 오른쪽에 논문의 차례가 따라온다.
+ *
+ * 논문 위에는 네 줄이 선다 — 성과 · 기여 · 문제 · 기준. 이 논문을 읽을지 정하는 줄이다.
+ * 대시보드의 패널은 논문의 흐름 안에 선다: 서론 끝에 서론이 인용한 연구, 방법의 절에 도식,
+ * 결과의 절에 차트. 논문 아래에는 다른 연구가 이 방법을 잰 값이 선다.
+ */
+import { getCollection } from 'astro:content';
+import BenchmarkPanel from '../../components/graphrag/BenchmarkPanel.astro';
+import Citations from '../../components/graphrag/Citations.astro';
+import CostPanel from '../../components/graphrag/CostPanel.astro';
+import MethodPanels from '../../components/graphrag/MethodPanels.astro';
+import Panel from '../../components/graphrag/Panel.astro';
+import PaperBlock from '../../components/graphrag/PaperBlock.astro';
+import ResultPanels from '../../components/graphrag/ResultPanels.astro';
+import Stat from '../../components/graphrag/Stat.astro';
+import { SITE_TITLE } from '../../consts';
+import GraphragDash from '../../layouts/GraphragDash.astro';
+import {
+	BENCHMARKS,
+	COST,
+	LICENSES,
+	type Study,
+	arxivUrl,
+	byFamily,
+	colorOf,
+	familyOf,
+	paperHtml,
+	rich,
+	signed,
+} from '../../lib/graphrag/benchmarks.ts';
+
+export async function getStaticPaths() {
+	const studies = (await getCollection('graphrag')).sort(byFamily);
+	return studies.map((study, i) => ({
+		params: { id: study.id },
+		props: { study, studies, prev: studies[i - 1], next: studies[i + 1] },
+	}));
+}
+
+interface Props {
+	study: Study;
+	studies: Study[];
+	prev?: Study;
+	next?: Study;
+}
+
+const { study, studies, prev, next } = Astro.props;
+const data = study.data;
+const color = colorOf(study);
+const family = familyOf(study);
+const license = LICENSES[data.license];
+
+/** 저자는 첫 저자만 적는다. */
+const authors =
+	data.authors.length > 1 ? `${data.authors[0]} 외 ${data.authors.length - 1}명` : data.authors[0];
+
+/** 왜 읽나 — 네 줄이 이 차례로 선다. */
+const brief = [
+	{ label: '성과', text: data.why.result },
+	{ label: '기여', text: data.why.contribution },
+	{ label: '문제', text: data.why.problem },
+	{ label: '기준', text: data.why.baseline.text, name: data.why.baseline.name },
+];
+
+/** 절의 번호와 제목 — "1 Introduction" → 1 · Introduction. */
+const split = (heading: string) => {
+	const match = heading.match(/^((?:[IVXLC]+|[A-Z])?\d*(?:\.\d+)*)\s+(.+)$/);
+	return match && match[1] ? { no: match[1], title: match[2]! } : { no: '', title: heading };
+};
+
+/** 패널이 본문 안에 자리를 받았는가 — 받지 못한 패널은 논문 아래에 선다. */
+const attached = new Set(
+	data.sections.flatMap((section) =>
+		section.body.flatMap((block) =>
+			typeof block === 'object' && 'attach' in block ? [block.attach] : [],
+		),
+	),
+);
+
+/** 여러 연구를 함께 잰 표 — 이 논문이 잰 것은 결과의 절에, 남이 잰 것은 논문 아래에 선다. */
+const measured = BENCHMARKS.filter((benchmark) => data.shared[benchmark.key]);
+const ownBenchmarks = measured.filter((benchmark) => benchmark.source.arxiv === data.arxiv);
+const otherBenchmarks = measured.filter((benchmark) => benchmark.source.arxiv !== data.arxiv);
+const hasCost = data.shared.cost !== undefined;
+const ownCost = hasCost && COST.source.arxiv === data.arxiv;
+const otherCost = hasCost && !ownCost;
+const hasCharts = ownBenchmarks.length > 0 || ownCost || data.results.length > 0;
+const hasOutside =
+	otherBenchmarks.length > 0 || otherCost || data.elsewhere.length > 0 || data.caveats.length > 0;
+
+/** 단서는 "그 밖의 측정" 옆자리에 선다. 그 표가 없으면 줄을 다 쓴다. */
+const caveatSpan = data.elsewhere.length > 0 ? 6 : 12;
+
+/** 두 값 가운데 더 잘게 적힌 쪽의 소수 자릿수 — 한 줄의 숫자를 같은 자릿수로 적는다. */
+const decimals = (...numbers: number[]) =>
+	Math.max(...numbers.map((n) => (String(n).split('.')[1] ?? '').length));
+
+/** 오른쪽에 따라오는 차례 — 논문의 절, 그리고 논문 밖의 값. */
+const toc = [
+	...(data.abstract.length > 0 ? [{ href: '#abstract', no: '', title: 'Abstract' }] : []),
+	...data.sections.map((section, i) => ({ href: `#sec-${i + 1}`, ...split(section.heading) })),
+];
+---
+
+<GraphragDash
+	title={`${data.name} — GraphRAG 연구 대시보드 — ${SITE_TITLE}`}
+	description={data.why.result}
+	current={study.id}
+>
+	<p slot="bar" class="g-top-title">
+		<a href="/graphrag/">개요</a>
+		<span class="sep" aria-hidden="true">/</span>
+		<span class="here">{data.name}</span>
+	</p>
+	<div slot="bar" class="g-links">
+		<a class="g-btn" href={arxivUrl(data.arxiv)} target="_blank" rel="noopener" title={data.paper}>
+			논문 <span>arXiv {data.arxiv}</span> ↗
+		</a>
+		{
+			data.code && (
+				<a class="g-btn" href={data.code} target="_blank" rel="noopener">
+					코드 ↗
+				</a>
+			)
+		}
+	</div>
+
+	<div class="g-paper" style={`--study:${color}`}>
+		<div class="g-paper-main">
+			<header class="g-head">
+				<p class="g-family-tag"><i class="g-dot" style={`--c:${color}`}></i>{family.label}</p>
+				<h1>{data.name}</h1>
+				<p class="g-paper-title">{data.paper}</p>
+				<ul class="g-meta">
+					<li><b>제출</b>{data.submitted.toISOString().slice(0, 10)}</li>
+					{
+						data.venue && (
+							<li>
+								<b>게재</b>
+								{data.venue}
+							</li>
+						)
+					}
+					<li><b>소속</b>{data.org}</li>
+					<li><b>저자</b>{authors}</li>
+				</ul>
+			</header>
+
+			<dl class="g-brief">
+				{
+					brief.map((line) => (
+						<div>
+							<dt>{line.label}</dt>
+							<dd>
+								{line.name && (
+									<b class="g-brief-base">
+										<i class="g-dot" style="--c:var(--g-base)" />
+										{line.name}
+									</b>
+								)}
+								{line.text}
+							</dd>
+						</div>
+					))
+				}
+			</dl>
+			<div class="g-kpi-row">
+				{data.kpis.map((kpi) => <Stat label={kpi.label} value={kpi.value} note={kpi.note} />)}
+			</div>
+
+			<article class="g-article">
+				<p class="g-source">
+					{
+						license.translate ? (
+							<span>
+								아래는 논문의 글이다. 본문을 한국어로 옮기고, 줄거리를 이루는 문장에 <mark>형광펜</mark>을
+								그었다.
+							</span>
+						) : (
+							<span>
+								초록은 원문을 옮겼다. 본문은 절의 구조만 그대로 두고 절마다 요약했다. 원문 라이선스가
+								번역 게재를 허용하지 않기 때문이다. 원문 문장은 따옴표 안에만 있다.
+							</span>
+						)
+					}
+					<span class="ref">
+						원문{' '}
+						<a href={arxivUrl(data.arxiv)} target="_blank" rel="noopener">
+							arXiv:{data.arxiv}v{data.version}
+						</a>
+						{' · '}
+						<a href={license.url} target="_blank" rel="noopener">
+							{license.label}
+						</a>
+						{license.translate && data.license.endsWith('-sa') && ' · 번역문도 같은 라이선스를 따른다'}
+					</span>
+				</p>
+
+				{
+					data.abstract.length > 0 && (
+						<section class="g-sec g-abstract" id="abstract">
+							<h2>Abstract</h2>
+							{data.abstract.map((text) => (
+								<p set:html={paperHtml(text)} />
+							))}
+						</section>
+					)
+				}
+
+				{
+					data.sections.map((section, i) => {
+						const { no, title } = split(section.heading);
+						return (
+							<section class="g-sec" id={`sec-${i + 1}`}>
+								<h2>
+									{no && <span class="no">{no}</span>}
+									{title}
+								</h2>
+								{section.body.map((block) =>
+									typeof block === 'object' && 'attach' in block ? (
+										block.attach === 'citations' ? (
+											<Citations citations={data.citations} studies={studies} />
+										) : block.attach === 'figure' ? (
+											<MethodPanels study={study} />
+										) : (
+											<ResultPanels study={study} studies={studies} />
+										)
+									) : (
+										<PaperBlock block={block} arxiv={data.arxiv} version={data.version} />
+									),
+								)}
+							</section>
+						);
+					})
+				}
+
+				{
+					data.citations.length > 0 && !attached.has('citations') && (
+						<Citations citations={data.citations} studies={studies} />
+					)
+				}
+				{!attached.has('figure') && <MethodPanels study={study} />}
+				{hasCharts && !attached.has('results') && <ResultPanels study={study} studies={studies} />}
+			</article>
+
+			{
+				hasOutside && (
+					<div class="g-grid" id="outside">
+						<h2 class="g-section">다른 연구가 잰 값</h2>
+						{otherBenchmarks.map((benchmark) => (
+							<BenchmarkPanel benchmark={benchmark} studies={studies} focus={study.id} />
+						))}
+						{otherCost && <CostPanel studies={studies} focus={study.id} />}
+						{data.elsewhere.length > 0 && (
+							<Panel
+								title="그 밖의 측정"
+								sub="벡터 RAG 의 구성과 답을 쓰는 모델은 연구마다 다르다"
+								baseline="벡터 RAG"
+								span={6}
+							>
+								<div class="g-scroll bare">
+									<table class="g-table">
+										<thead>
+											<tr>
+												<th scope="col">과제</th>
+												<th scope="col">벡터 RAG</th>
+												<th scope="col">{data.name}</th>
+												<th scope="col">차이</th>
+											</tr>
+										</thead>
+										<tbody>
+											{data.elsewhere.map((row) => {
+												const delta = row.value - row.baseline;
+												const digits = decimals(row.baseline, row.value);
+												return (
+													<tr>
+														<th scope="row">
+															{row.task} · {row.metric}
+															<small>
+																<a href={arxivUrl(row.arxiv)} target="_blank" rel="noopener">
+																	{row.source} ↗
+																</a>
+															</small>
+														</th>
+														<td>{row.baseline.toFixed(digits)}</td>
+														<td>{row.value.toFixed(digits)}</td>
+														<td class={delta < 0 ? 'down' : 'up'}>{signed(delta, digits)}</td>
+													</tr>
+												);
+											})}
+										</tbody>
+									</table>
+								</div>
+							</Panel>
+						)}
+						{data.caveats.length > 0 && (
+							<Panel title="읽을 때 알아 둘 것" span={caveatSpan}>
+								<ul class:list={['g-caveats', caveatSpan === 12 && 'cols']}>
+									{data.caveats.map((caveat) => (
+										<li class="g-prose">
+											<p class="lead" set:html={rich(caveat.lead)} />
+											{caveat.body.map((text) => (
+												<p set:html={rich(text)} />
+											))}
+										</li>
+									))}
+								</ul>
+							</Panel>
+						)}
+					</div>
+				)
+			}
+
+			<nav class="g-pager" aria-label="앞뒤 연구">
+				{
+					prev && (
+						<a href={`/graphrag/${prev.id}/`}>
+							<small>← 앞 연구</small>
+							<b>
+								<i class="g-dot" style={`--c:${colorOf(prev)}`} />
+								{prev.data.name}
+							</b>
+						</a>
+					)
+				}
+				{
+					next && (
+						<a class="next" href={`/graphrag/${next.id}/`}>
+							<small>다음 연구 →</small>
+							<b>
+								<i class="g-dot" style={`--c:${colorOf(next)}`} />
+								{next.data.name}
+							</b>
+						</a>
+					)
+				}
+			</nav>
+		</div>
+
+		<aside class="g-toc" aria-label="논문의 차례" style={`--no-w:${Math.max(1, ...toc.map((item) => item.no.length))}ch`}>
+			<p>논문의 차례</p>
+			<ol>
+				{
+					toc.map((item) => (
+						<li>
+							<a href={item.href}>
+								<span class="no">{item.no}</span>
+								{item.title}
+							</a>
+						</li>
+					))
+				}
+				{
+					hasOutside && (
+						<li class="out">
+							<a href="#outside">
+								<span class="no" />
+								다른 연구가 잰 값
+							</a>
+						</li>
+					)
+				}
+			</ol>
+		</aside>
+	</div>
+</GraphragDash>

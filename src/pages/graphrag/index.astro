@@ -1,0 +1,157 @@
+---
+/**
+ * GraphRAG 연구 대시보드의 개요(`/graphrag/`). 블로그에서는 CLI의 `/graphrag`로만 온다.
+ *
+ * 위에서부터: 같은 조건에서 잰 결과 넷(타일) → 연구 → 그 결과의 표.
+ * 연구는 방법의 갈래로 묶인다. 갈래마다 그 갈래의 도식과 뜻이 한 번 서고,
+ * 옆에 그 갈래의 연구가 카드로 선다. 색은 갈래를 가리킨다.
+ * 카드 한 장 = 연구 하나(`src/content/graphrag/*.yaml`). 카드는 그 논문의 성과 한 줄과
+ * 기준(baseline)을 보인다. 카드를 누르면 `/graphrag/{id}/`로 간다.
+ */
+import { getCollection } from 'astro:content';
+import BenchmarkPanel from '../../components/graphrag/BenchmarkPanel.astro';
+import CostPanel from '../../components/graphrag/CostPanel.astro';
+import Figure from '../../components/graphrag/Figure.astro';
+import Stat from '../../components/graphrag/Stat.astro';
+import { SITE_TITLE } from '../../consts';
+import GraphragDash from '../../layouts/GraphragDash.astro';
+import {
+	BENCHMARKS,
+	COST,
+	type CostKey,
+	FAMILIES,
+	LICENSES,
+	byFamily,
+	flatColumns,
+} from '../../lib/graphrag/benchmarks.ts';
+
+const studies = (await getCollection('graphrag')).sort(byFamily);
+const groups = FAMILIES.map((family) => ({
+	family,
+	studies: studies.filter((study) => study.data.family === family.key),
+})).filter((group) => group.studies.length > 0);
+
+const bench = BENCHMARKS.find((benchmark) => benchmark.key === 'bench')!;
+const benchColumns = flatColumns(bench);
+const base = bench.baseline;
+const benched = studies.filter((study) => study.data.shared.bench).length;
+
+/** 한 질문 유형의 칸들에서 — 기준보다 정확했던 횟수. */
+function against(column: string) {
+	const at = benchColumns.flatMap((c, i) => (c.column === column ? [i] : []));
+	const deltas = studies.flatMap((study) => {
+		const values = study.data.shared.bench;
+		return values ? at.map((i) => values[i]! - base.values[i]!) : [];
+	});
+	return { won: deltas.filter((delta) => delta > 0).length, total: deltas.length };
+}
+const reasoning = against('복합 추론');
+const fact = against('사실 조회');
+
+/** 비용 한 가지 — 연구들의 값과 기준(벡터 RAG)의 값. */
+function cost(key: CostKey) {
+	const values = studies.flatMap((study) => study.data.shared.cost?.[key] ?? []);
+	const baseline = COST.metrics.find((metric) => metric.key === key)!.baseline;
+	return { min: Math.min(...values), max: Math.max(...values), baseline };
+}
+const tokens = cost('indexTokensM');
+const seconds = cost('querySec');
+const times = (value: number, baseline: number) => Math.round(value / baseline);
+
+/** 카드의 메타 한 줄 — 제출한 달 · (있으면) 게재처. */
+const metaOf = (data: (typeof studies)[number]['data']) =>
+	[data.submitted.toISOString().slice(0, 7), data.venue].filter(Boolean).join(' · ');
+---
+
+<GraphragDash
+	title={`GraphRAG 연구 대시보드 — ${SITE_TITLE}`}
+	description="GraphRAG 연구를 같은 기준으로 놓고 본다. 논문마다의 성과와 기준, 벡터 RAG 와의 차이, 색인과 답에 드는 값."
+	current="overview"
+>
+	<h1 slot="bar" class="g-top-title">개요</h1>
+
+	<div class="g-grid">
+		<Stat
+			span={3}
+			label="여러 사실을 이어야 하는 질문"
+			value={`${reasoning.won} / ${reasoning.total}`}
+			note="그래프 RAG 가 기준보다 정확했던 횟수"
+			detail={`연구 ${benched}편을 소설 · 의학 두 분야에서 잰 결과다(GraphRAG-Bench 의 복합 추론). 기준은 벡터 RAG 에 리랭커를 붙인 것이다. 그래프 RAG 가 값을 하는 자리다.`}
+		/>
+		<Stat
+			span={3}
+			label="사실 하나를 찾는 질문"
+			value={`${fact.won} / ${fact.total}`}
+			note="그래프 RAG 가 기준보다 정확했던 횟수"
+			detail="같은 측정의 사실 조회다. 답이 문단 하나에 있는 쉬운 질문에서는 벡터 RAG 가 대체로 더 정확하다."
+		/>
+		<Stat
+			span={3}
+			label="색인 때 LLM 이 읽는 토큰"
+			value={`${tokens.min}M ~ ${tokens.max}M`}
+			note={`벡터 RAG 는 ${tokens.baseline} · 작을수록 싸다`}
+			detail="그래프를 만들려면 질문을 받기 전에 LLM 이 모든 문단을 읽는다. LLM 을 쓰는 값은 읽는 토큰 수에 비례한다. 그래프 RAG 를 쓰려고 먼저 내는 돈이다. M 은 백만이다."
+		/>
+		<Stat
+			span={3}
+			label="질문 하나에 답하는 시간"
+			value={`${seconds.min} ~ ${seconds.max}`}
+			unit="초"
+			note={`벡터 RAG 는 ${seconds.baseline}초 · 그 ${times(seconds.min, seconds.baseline)}~${times(seconds.max, seconds.baseline)}배`}
+			detail="질문을 받고 답을 낼 때까지의 시간이다. 사용자가 기다리는 시간이라서, 대화형 서비스에서는 이 값이 쓸 수 있는지를 가른다."
+		/>
+
+		<h2 class="g-section">연구</h2>
+		<div class="g-families">
+			{
+				groups.map(({ family, studies }) => (
+					<section class="g-family" style={`--study:var(--g-s${family.slot})`}>
+						<header>
+							<div class="g-family-fig">
+								<Figure kind={family.figure} />
+							</div>
+							<h3>
+								<i class="g-dot" style="--c:var(--study)" />
+								{family.label}
+							</h3>
+							<p>{family.meaning}</p>
+						</header>
+						<div class="g-cards">
+							{studies.map((study) => {
+								const data = study.data;
+								return (
+									<a class="g-card" href={`/graphrag/${study.id}/`}>
+										<div class="g-card-head">
+											<h3>
+												{data.name}
+												<span class="go" aria-hidden="true">
+													→
+												</span>
+											</h3>
+											<p>{metaOf(data)}</p>
+										</div>
+										<p class="g-card-claim">{data.why.result}</p>
+										<p class="g-card-base">
+											<span>
+												<i class="g-dot" style="--c:var(--g-base)" />
+												<span class="k">기준</span>
+												<b>{data.why.baseline.name}</b>
+											</span>
+											<span class="mode">
+												{LICENSES[data.license].translate ? '본문 번역' : '본문 요약'}
+											</span>
+										</p>
+									</a>
+								);
+							})}
+						</div>
+					</section>
+				))
+			}
+		</div>
+
+		<h2 class="g-section">같은 조건에서 잰 값</h2>
+		{BENCHMARKS.map((benchmark) => <BenchmarkPanel benchmark={benchmark} studies={studies} />)}
+		<CostPanel studies={studies} />
+	</div>
+</GraphragDash>

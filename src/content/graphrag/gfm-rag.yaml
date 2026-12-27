@@ -1,0 +1,333 @@
+name: GFM-RAG
+paper: "GFM-RAG: Graph Foundation Model for Retrieval Augmented Generation"
+authors:
+  - Linhao Luo
+  - Zicheng Zhao
+  - Gholamreza Haffari
+  - Dinh Phung
+  - Chen Gong
+  - Shirui Pan
+org: "Monash University · Nanjing University of Science and Technology 외 2곳"
+submitted: 2025-02-03
+venue: NeurIPS 2025
+arxiv: "2502.01113"
+version: 3
+license: cc-by-nc-nd
+family: learned
+
+relations:
+  cites:
+    - g-retriever
+    - gnn-rag
+    - hipporag
+    - kag
+    - lightrag
+    - ms-graphrag
+    - raptor
+    - rog
+    - subgraphrag
+    - tog
+  baselines:
+    - g-retriever
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - raptor
+    - subgraphrag
+why:
+  result: "한 번의 검색으로 멀티홉 QA 데이터셋 3종 전부에서 recall 이 가장 높다. HotpotQA 의 recall@2 가 78.3 이고, LLM 으로 여러 번 검색하는 IRCoT + HippoRAG 는 67.0 이다."
+  contribution: "지식 그래프 위에서 질문과 관련된 엔티티를 찾는 GNN 검색기(파라미터 8M)를 만들었다. 지식 그래프 60개로 미리 학습해 두고, 새 데이터셋에는 추가 학습 없이 쓴다."
+  problem: "HippoRAG 처럼 그래프 알고리즘만 쓰는 검색은 잡음이 많고 빠진 곳이 있는 그래프에 그대로 기댄다. GNN 을 쓰는 검색기는 데이터셋마다 처음부터 다시 학습해야 한다."
+  baseline:
+    name: "IRCoT + HippoRAG"
+    text: "HippoRAG(지식 그래프에서 Personalized PageRank 로 문서를 찾는 방법)에, LLM 이 추론과 검색을 되풀이하는 IRCoT 를 붙인 것이다."
+
+kpis:
+  - label: "문서 recall@2 · HotpotQA"
+    value: "78.3"
+    note: "IRCoT + HippoRAG 67.0 · 높을수록 좋다"
+  - label: "답 F1 · HotpotQA"
+    value: "66.9"
+    note: "IRCoT + HippoRAG 59.2 · FLARE 60.6 · 높을수록 좋다"
+  - label: "검색 시간 · HotpotQA"
+    value: "0.107초"
+    note: "IRCoT + HippoRAG 3.162초 · ColBERTv2 0.035초 · 짧을수록 좋다"
+  - label: "처음 보는 데이터셋 7종의 R@5"
+    value: "+18.9%"
+    note: "HippoRAG 대비 평균 · 추가 학습 없이 쟀다 · 높을수록 좋다"
+
+abstract:
+  - "검색 증강 생성(retrieval-augmented generation, RAG)은 대형 언어 모델(LLM)에 지식을 통합하는 데 효과가 있음을 보여 왔다. **그러나 기존 RAG 는 지식 조각 사이의 복잡한 관계를 잡아내기 어렵다.** 그래서 여러 출처의 지식을 통합해야 하는 까다로운 추론에서 성능에 한계가 있다. 최근에는 그래프로 보강한 검색 증강 생성(graph-enhanced retrieval augmented generation, GraphRAG)이 그래프 구조를 만들어 이 관계를 명시적으로 모델링하고, 더 효과적이고 효율적인 검색기를 만들 수 있게 한다. 그럼에도 그래프 구조 안의 잡음과 불완전성이 여전히 GraphRAG 의 성능을 가로막는다. 이 문제를 해결하고자 **검색 증강 생성을 위한 새로운 그래프 파운데이션 모델(graph foundation model, GFM)인 GFM-RAG 를 소개한다.** GFM-RAG 는 혁신적인 그래프 신경망으로 움직인다. 이 신경망은 그래프 구조 위에서 추론해 질문과 지식 사이의 복잡한 관계를 잡아낸다. 파라미터가 8M 인 이 GFM 은 대규모 데이터셋에서 두 단계 학습을 거친다. 이 데이터셋은 트리플이 14M 개 넘는 지식 그래프 60개와 문서 700k 건으로 이루어진다. 그 결과 GFM-RAG 는 인상적인 성능과 일반화 능력을 얻는다. **GFM-RAG 는 미세 조정 없이 처음 보는 데이터셋의 검색에 적용할 수 있는 최초의 그래프 파운데이션 모델이다.** 멀티홉 QA 데이터셋 세 개와 도메인 특화 RAG 데이터셋 일곱 개에서 폭넓게 실험했다. 실험에서 GFM-RAG 는 최고 수준(state-of-the-art)의 성능을 내면서 효율을 유지하고 neural scaling law 에도 부합한다. 이 결과는 GFM-RAG 가 더 나아질 잠재력을 보여 준다."
+
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "**기존 RAG 는 문서를 하나씩 따로 찾아서 지식 사이의 관계를 놓친다.** 그래서 여러 문서를 이어야 하는 멀티홉 추론에 약하다. LLM 이 추론과 검색을 되풀이하는 multi-step 방법은 계산 비용이 크다. 그래프로 보강한 RAG(GraphRAG)는 이 관계를 그래프로 만들어 검색에 쓴다. 그런데 **HippoRAG 처럼 Personalized PageRank 를 쓰는 방법은 잡음이 많고 불완전한 그래프 구조에만 기대고, 그래프 신경망(GNN)을 쓰는 방법은 새 데이터셋마다 처음부터 학습해야 한다.** 그래프 파운데이션 모델(GFM) 연구는 노드 분류 · 링크 예측 같은 그래프 과제에 머물러 있다."
+      - "**GFM-RAG 는 문서로 지식 그래프(KG) 색인인 KG-index 를 만들고, 그 위에서 GFM retriever 가 멀티홉 검색을 한 번에(single-step) 끝낸다.** GFM retriever 는 질문에 따라 동작하는 GNN 이고 파라미터는 8M 이다. KG 60개(트리플 14M 개 이상, 문서 700k 건)로 KG completion 사전 학습과 문서 검색 미세 조정을 거친다. 멀티홉 QA 데이터셋 3종에서 최고 성능을 내고, **도메인이 다른 RAG 데이터셋 7종에는 추가 학습 없이 통한다.** 성능은 neural scaling law(데이터와 모델이 커질수록 성능이 오르는 법칙)도 따른다."
+      - fig: "Figure 1: GFM-RAG 의 전체 구조."
+        id: "S1.F1"
+      - quote: "Through multi-layer message passing, the GFM retriever enables efficient multi-hop retrieval in a single step, surpassing previous multi-step methods."
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "임베딩 모델로 문서를 따로따로 벡터로 만드는 기존 RAG 는 문서 사이의 관계를 잡지 못한다. GraphRAG 는 WikiData · Freebase 같은 기존 KG 에서 사실을 찾는 데서 출발해, 문서로 그래프를 만드는 쪽으로 옮겨 왔다(LightRAG [15], HippoRAG [16]). 이 그래프는 잡음이 있고 불완전해서 성능이 떨어진다. GNN 을 넣은 방법 [41, 18] 은 불완전한 그래프에서도 멀티홉 추론을 잘하지만, 그래프 파운데이션 모델이 없어 일반화에 한계가 있다."
+      - "GFM 은 여러 데이터셋에 일반화하는 큰 모델을 목표로 한다. 어려운 점은 서로 다른 그래프에 두루 통하는 graph token(그래프의 기본 단위)을 찾는 일이다. ULTRA [11] 는 KG 의 관계 상호작용 네 가지로 파라미터 0.2M 짜리 링크 예측 GFM 을 만들었다. OpenGraph [68] 는 graph tokenizer 를, GFT [66] 는 tree vocabulary 를 내놓았다. **이 연구들은 대부분 전통적인 그래프 과제를 겨냥하고, LLM 의 추론을 돕는 GNN 기반 GFM 은 열린 문제로 남아 있다.**"
+      - quote: "How to design a GNN-based GFM to enhance the reasoning of LLM remains an open question."
+  - heading: "3 Approach"
+    body:
+      - "GFM-RAG 는 GraphRAG 의 틀을 따른다. 문서에서 KG 를 만들고, 그래프로 보강한 검색기가 질문에 맞는 문서를 찾는다. 구성 요소는 KG-index construction, GFM retriever, documents ranking and answer generation 의 셋이다."
+      - fig: "Figure 2: GFM-RAG 의 세 구성 요소와 GFM 의 학습 과정."
+        id: "S3.F2"
+      - attach: figure
+      - h: "3.1 KG-index Construction"
+      - "**KG-index 는 문서에서 뽑은 트리플로 이루어진 KG 이고, 엔티티가 어느 문서에 나오는지를 역색인 M 에 적어 둔다.** 뜻이 비슷한 엔티티 사이에는 (USA, equivalent, United States of America) 같은 엣지를 더 넣는다(entity resolution). 구현에서는 LLM 이 트리플을 뽑고(OpenIE), 사전 학습한 임베딩 모델이 entity resolution 을 맡는다."
+      - h: "3.2 Graph Foundation Model (GFM) Retriever"
+      - "KG-index 는 불완전하고 잡음이 있어서, 구조에만 기대면 검색 품질이 떨어진다. 기존 GNN 은 특정 그래프에서 학습하므로 처음 보는 말뭉치와 KG 에 쓰기 어렵다. **GFM retriever 는 query-dependent GNN 으로 질문과 관련된 엔티티를 그래프에서 찾고, 이 엔티티로 관련 문서를 찾는다.** 사전 학습한 뒤에는 새 말뭉치와 KG 에 추가 학습 없이 쓴다."
+      - h: "3.2.1 Query-dependent GNN"
+      - "보통의 GNN 은 특정 그래프에 묶이고 질문을 반영하지 않는다. query-dependent GNN 은 질문에 따라 메시지 전달(message passing)을 바꾸고, 멀티홉 논리 추론을 한다는 이론적 증명이 있다."
+      - list:
+          - "Query Initialization — 문장 임베딩 모델로 질문을 벡터 q 로 만든다. 질문에 나온 엔티티의 초기 특징은 q 로, 나머지 엔티티는 영벡터로 둔다."
+          - "Query-dependent Message Passing — 질문 엔티티의 정보가 트리플을 따라 L 층 동안 다른 엔티티로 퍼진다. 관계 임베딩도 같은 문장 임베딩 모델로 초기화하고, 메시지는 DistMult 로 만든다(NBFNet 의 구조)."
+          - "관련도 점수 — 마지막 MLP 와 sigmoid 가 엔티티마다 질문과의 관련도 P_q 를 낸다."
+      - "질문 · 엔티티 · 관계의 임베딩이 모두 같은 문장 임베딩 모델에서 같은 차원으로 출발하므로, **이 GNN 은 다른 질문과 다른 KG 에 그대로 쓸 수 있다.**"
+      - quote: "Since the query, entity, and relation embeddings are initialized using the same sentence embedding model with identical dimensions, the query-dependent GNN can be directly applied to different queries and KGs."
+      - h: "3.2.2 Training Process"
+      - "정답 엔티티가 드물어서 BCE(binary cross-entropy) loss 만 쓰면 기울기가 사라지기 쉽다. 그래서 정답과 오답 엔티티의 점수 차를 벌리는 ranking loss 를 더해 L = α·L_BCE + (1 − α)·L_RANK 로 학습한다. **학습은 같은 손실로 두 단계를 거친다.**"
+      - list:
+          - "Self-supervised KG Completion Pre-training — KG-index 의 트리플에서 머리나 꼬리 엔티티를 가려 (e, r, ?) 꼴의 질문을 만들고, 가린 엔티티를 맞히게 한다."
+          - "Supervised Document Retrieval Fine-tuning — 자연어 질문을 넣고, 정답으로 표시된 근거 문서에서 뽑은 엔티티를 목표로 학습한다."
+      - h: "3.3 Documents Ranking and Answer Generation"
+      - "GFM retriever 가 낸 관련도 점수에서 상위 T 개 엔티티를 고른다. **엔티티마다 그 엔티티가 나온 문서 수의 역수를 가중치로 주고, 문서에 나온 엔티티의 가중치를 더해 문서 점수로 삼는다.** 흔한 엔티티의 영향을 줄이는 장치다. 점수가 높은 K 개 문서를 LLM 의 문맥에 넣어 답을 쓰게 한다."
+  - heading: "4 Experiment"
+    body:
+      - "실험은 다섯 가지를 묻는다. 멀티홉 검색과 QA 의 성능(§4.2 · §4.3), 검색의 효율(§4.4), 처음 보는 데이터셋으로의 일반화(§4.6), 학습 규모에 따른 성능 변화(§4.7), 멀티홉 추론의 해석(§4.8)이다."
+      - h: "4.1 Experimental Setup"
+      - "멀티홉 QA 데이터셋 3종(HotpotQA · MuSiQue · 2WikiMultiHopQA, 줄여서 2Wiki)으로 성능을 재고, 세 도메인(의생명 · 고객 지원 · 일반 지식)의 RAG 데이터셋 7종으로 일반화를 본다. 검색은 recall@2(R@2)와 recall@5(R@5)로, QA 는 EM 과 F1 으로 잰다. 비교 대상은 세 묶음이다."
+      - list:
+          - "single-step — BM25 · Contriever · GTR · ColBERTv2 · RAPTOR · Proposition."
+          - "그래프로 보강한 방법 — GraphRAG (MS) · LightRAG · HippoRAG · SubgraphRAG · G-retriever."
+          - "multi-step — Adaptive-RAG · FLARE · IRCoT. IRCoT 는 어떤 검색기에도 붙는 틀이다."
+      - "GFM retriever 는 query-dependent 메시지 전달 6층, 은닉 차원 512, 파라미터 8M 이다. 문장 임베딩 모델 all-mpnet-v2 는 얼려 두고, A100(80G) 8장에서 batch size 4, learning rate 5e-4, α = 0.3 으로 학습했다."
+      - h: "4.2 Retrieval Performance"
+      - "**GFM-RAG 는 세 데이터셋의 R@2 와 R@5 전부에서 가장 높다.** 가장 강한 기준인 IRCoT + HippoRAG 보다 R@2 가 HotpotQA 에서 16.8%, MuSiQue 에서 8.3%, 2Wiki 에서 19.8% 높다. GraphRAG (MS)와 LightRAG 는 그래프를 쓰지만 검색기가 요약용이어서 멀티홉 추론에 약하다고 저자들은 본다. IRCoT 는 single-step 방법을 모두 끌어올리지만, **검색을 한 번만 하는 GFM-RAG 가 multi-step 방법보다도 크게 높다.**"
+      - table:
+          caption: "Table 1: 검색 성능(R@2 · R@5). Adaptive-RAG 부터 IRCoT + HippoRAG 까지가 multi-step 방법이다."
+          # prettier-ignore
+          head: ["Method", "HotpotQA · R@2", "HotpotQA · R@5", "MuSiQue · R@2", "MuSiQue · R@5", "2Wiki · R@2", "2Wiki · R@5"]
+          # prettier-ignore
+          rows:
+            - ["BM25", "55.4", "72.2", "32.3", "41.2", "51.8", "61.9"]
+            - ["Contriever", "57.2", "75.5", "34.8", "46.6", "46.6", "57.5"]
+            - ["GTR", "59.4", "73.3", "37.4", "49.1", "60.2", "67.9"]
+            - ["ColBERTv2", "64.7", "79.3", "37.9", "49.2", "59.2", "68.2"]
+            - ["RAPTOR", "58.1", "71.2", "35.7", "45.3", "46.3", "53.8"]
+            - ["Proposition", "58.7", "71.1", "37.6", "49.3", "56.4", "63.1"]
+            - ["GraphRAG (MS)", "58.3", "76.6", "35.4", "49.3", "61.6", "77.3"]
+            - ["LightRAG", "38.8", "54.7", "24.8", "34.7", "45.1", "59.1"]
+            - ["HippoRAG (Contriever)", "59.0", "76.2", "41.0", "52.1", "71.5", "89.5"]
+            - ["HippoRAG (ColBERTv2)", "60.5", "77.7", "40.9", "51.9", "70.7", "89.1"]
+            - ["SubgraphRAG", "61.5", "73.0", "42.1", "49.3", "70.7", "85.5"]
+            - ["G-retriever", "53.3", "65.5", "38.8", "45.1", "60.8", "67.8"]
+            - ["Adaptive-RAG", "61.0", "76.4", "35.1", "44.7", "44.7", "61.4"]
+            - ["FLARE", "73.1", "81.3", "44.3", "55.1", "67.1", "73.1"]
+            - ["IRCoT + BM25", "65.6", "79.0", "34.2", "44.7", "61.2", "75.6"]
+            - ["IRCoT + Contriever", "65.9", "81.6", "39.1", "52.2", "51.6", "63.8"]
+            - ["IRCoT + ColBERTv2", "67.9", "82.0", "41.7", "53.7", "64.1", "74.4"]
+            - ["IRCoT + HippoRAG (Contriever)", "65.8", "82.3", "43.9", "56.6", "75.3", "93.4"]
+            - ["IRCoT + HippoRAG (ColBERTv2)", "67.0", "83.0", "45.3", "57.6", "75.8", "93.9"]
+            - ["GFM-RAG", "**78.3**", "**87.1**", "**49.1**", "**58.2**", "**90.8**", "**95.6**"]
+      - h: "4.3 Question Answering Performance"
+      - "답은 GPT-4o-mini 가 검색된 상위 5개 문서를 보고 쓴다. **single-step GFM-RAG 만으로 EM 과 F1 이 다른 기준 전부보다 높다.** multi-step 틀인 IRCoT 를 붙이면 EM 이 세 데이터셋에서 8.5% · 21.2% · 3.9% 더 올라 56.0 · 36.6 · 72.5 가 된다."
+      - table:
+          caption: "Table 2: QA 성능(EM · F1). Adaptive-RAG · FLARE 와 IRCoT 가 붙은 행이 multi-step 방법이다."
+          # prettier-ignore
+          head: ["Retriever", "HotpotQA · EM", "HotpotQA · F1", "MuSiQue · EM", "MuSiQue · F1", "2Wiki · EM", "2Wiki · F1"]
+          # prettier-ignore
+          rows:
+            - ["None", "30.4", "42.8", "12.5", "24.1", "31.0", "39.0"]
+            - ["ColBERTv2", "43.4", "57.7", "15.5", "26.4", "33.4", "43.3"]
+            - ["GraphRAG (MS)", "35.3", "54.6", "13.4", "29.5", "28.3", "46.9"]
+            - ["LightRAG", "36.8", "48.3", "18.1", "27.5", "45.1", "49.5"]
+            - ["HippoRAG (ColBERTv2)", "41.8", "55.0", "19.2", "29.8", "46.6", "59.5"]
+            - ["Adaptive-RAG", "45.5", "59.6", "13.8", "25.6", "48.9", "62.8"]
+            - ["FLARE", "48.7", "60.6", "16.2", "28.4", "46.7", "65.4"]
+            - ["IRCoT (ColBERTv2)", "45.5", "58.4", "19.1", "30.5", "35.4", "45.1"]
+            - ["IRCoT + HippoRAG (ColBERTv2)", "45.7", "59.2", "21.9", "33.3", "47.7", "62.7"]
+            - ["GFM-RAG", "51.6", "66.9", "30.2", "40.4", "69.8", "77.7"]
+            - ["IRCoT + GFM-RAG", "**56.0**", "**71.8**", "**36.6**", "**49.2**", "**72.5**", "**80.8**"]
+      - h: "4.4 Efficiency Analysis"
+      - "**GFM-RAG 의 검색 시간은 HotpotQA 0.107초, MuSiQue 0.124초, 2Wiki 0.060초이고, R@5 는 셋 다 가장 높다.** ColBERTv2 가 0.035 · 0.030 · 0.029초로 가장 빠르지만 R@5 가 낮고, IRCoT + HippoRAG 는 3.162 · 3.104 · 3.441초가 걸린다. 저자들은 GNN 추론 한 번으로 멀티홉 추론을 끝내기 때문이라고 설명한다."
+      - fig: "Table 3: 방법 일곱 개의 검색 시간(초)과 R@5."
+        id: "S4.T3"
+      - quote: "In contrast, GFM-RAG conducts multi-hop reasoning within a single-step GNN reasoning, which is more effective than single-step methods and more efficient than multi-step ones."
+      - h: "4.5 Ablation Study"
+      - "문장 임베딩 모델, 사전 학습 전략, 손실 가중치, 순위 매기는 방법, 학습 데이터셋, KG-index 구축 방식을 하나씩 바꿔 본다(수치는 부록 E). 문장 임베딩 모델을 바꿔도 성능은 크게 달라지지 않고, **사전 학습 전략과 손실 가중치는 성능을 크게 좌우한다.**"
+      - h: "4.6 Model Generalizability"
+      - "RAG 데이터셋 7종에서 도메인 미세 조정 없이 R@5 를 쟀다. 데이터셋마다 문서로 KG-index 를 새로 만들고, 사전 학습한 GFM retriever 를 그대로 쓴다. **7종 모두에서 가장 높고, 기준 가운데 가장 강한 HippoRAG 보다 평균 18.9% 높다.** 도메인 데이터로 미세 조정하면 성능이 더 오른다(부록 E.6)."
+      - fig: "Figure 3: RAG 데이터셋 7종의 방법별 R@5."
+        id: "S4.F4"
+      - h: "4.7 Model Neural Scaling Law"
+      - "GFM-RAG 의 성능(MRR, z)은 학습 데이터(x)와 모델 크기(y)가 커질수록 오르고, **z ∝ 0.24·x^0.05 + 0.11·y^0.03 의 거듭제곱 법칙에 맞는다.** 저자들은 더 크게 학습하면 성능이 더 오를 여지가 있다고 본다."
+      - fig: "Figure 4: 학습 데이터와 모델 크기에 따른 GFM-RAG 의 성능."
+        id: "S4.F4"
+      - h: "4.8 Path Interpretations"
+      - "예측 점수를 층(홉)마다 트리플로 편미분하면, 그 예측에 크게 기여한 경로가 나온다(NBFNet 의 방법). 노래 ‘Grow Some Funk of Your Own’ 을 부른 가수가 소유한 축구 클럽을 묻는 질문에서는 (grow some funk of your own, is a song by, elton john) → (elton john, equivalent, sir elton hercules john) → (sir elton hercules john, owned, watford football club) 경로가 나온다. 저자들은 이 경로를 single-step 검색 안에서 멀티홉 추론이 일어난다는 근거로 든다."
+      - fig: "Table 4: 질문 두 개에서 GFM 이 따라간 추론 경로와 그 중요도."
+        id: "S4.T4"
+  - heading: "5 Conclusion"
+    body:
+      - "저자들은 GFM-RAG 를 RAG 를 위한 첫 그래프 파운데이션 모델로 내세운다. 멀티홉 QA 데이터셋 3종과 도메인 데이터셋 7종에서 **효과 · 효율 · 일반화 모두 기존 최고 방법을 앞섰다**는 것이 결론이다. 앞으로 더 큰 규모로 학습하고, KG completion 과 질의응답 같은 다른 과제에도 시험할 계획이다."
+      - quote: "In the future, we plan to conduct larger-scale training and further explore GFM-RAG’s capabilities in other challenging scenarios such as knowledge graph completion and question answering."
+
+citations:
+  - ref: "OpenAI, 2024a"
+    title: "Hello gpt-4o"
+    as: "최근 LLM 발전의 예로 든 모델(GPT-4o)"
+    group: "LLM"
+  - ref: "Meta, 2024"
+    title: "Build the future of ai with meta llama 3"
+    as: "최근 LLM 발전의 예로 든 모델(Llama 3)"
+    group: "LLM"
+  - ref: "Yang et al., 2024"
+    title: "Qwen2 technical report"
+    as: "최근 LLM 발전의 예로 든 모델(Qwen2)"
+    group: "LLM"
+    arxiv: "2407.10671"
+  - ref: "OpenAI, 2024b"
+    title: "Learning to reason with llms"
+    as: "LLM 의 추론 능력이 뛰어나다는 근거"
+    group: "LLM"
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "RAG 가 LLM 에 새 지식을 넣는 주된 방식이 되었다는 근거"
+    group: "RAG 와 임베딩 검색"
+    arxiv: "2312.10997"
+  - ref: "Karpukhin et al., 2020"
+    title: "Dense passage retrieval for open-domain question answering"
+    as: "문서를 하나씩 따로 찾는 기존 RAG 검색기의 예"
+    group: "RAG 와 임베딩 검색"
+  - ref: "Chen et al., 2023"
+    title: "Bge m3-embedding: Multi-lingual, multi-functionality, multi-granularity text embeddings through self-knowledge distillation"
+    as: "문서를 하나씩 따로 찾는 기존 RAG 검색기의 예"
+    group: "RAG 와 임베딩 검색"
+  - ref: "Moreira et al., 2024"
+    title: "Nv-retriever: Improving text embedding models with effective hard-negative mining"
+    as: "문서를 하나씩 따로 찾는 기존 RAG 검색기의 예"
+    group: "RAG 와 임베딩 검색"
+    arxiv: "2407.15831"
+  - ref: "Yang et al., 2018"
+    title: "Hotpotqa: A dataset for diverse, explainable multi-hop question answering"
+    as: "여러 문서의 지식을 이어야 하는 멀티홉 추론 과제"
+    group: "멀티홉 과제와 응용"
+  - ref: "Trivedi et al., 2022"
+    title: "Musique: Multihop questions via single-hop question composition"
+    as: "여러 문서의 지식을 이어야 하는 멀티홉 추론 과제"
+    group: "멀티홉 과제와 응용"
+  - ref: "Kang et al., 2024"
+    title: "Bridging law and data: Augmenting reasoning via a semi-structured dataset with irac methodology"
+    as: "여러 출처를 추론해야 하는 실제 응용의 예(법률 판단)"
+    group: "멀티홉 과제와 응용"
+    arxiv: "2406.13217"
+  - ref: "Jin et al., 2019"
+    title: "PubMedQA: A dataset for biomedical research question answering"
+    as: "여러 출처를 추론해야 하는 실제 응용의 예(의료 진단)"
+    group: "멀티홉 과제와 응용"
+  - ref: "Trivedi et al., 2023"
+    title: "Interleaving retrieval with chain-of-thought reasoning for knowledge-intensive multi-step questions"
+    as: "LLM 추론과 검색을 되풀이해 계산 비용이 큰 multi-step 방법"
+    group: "multi-step 검색"
+  - ref: "Sun et al., 2024"
+    title: "Think-on-graph: Deep and responsible reasoning of large language model on knowledge graph"
+    as: "LLM 추론과 검색을 되풀이해 계산 비용이 큰 multi-step 방법"
+    group: "multi-step 검색"
+    study: tog
+  - ref: "Joshi et al., 2024"
+    title: "Reaper: Reasoning based retrieval planning for complex rag systems"
+    as: "LLM 추론과 검색을 되풀이해 계산 비용이 큰 multi-step 방법"
+    group: "multi-step 검색"
+  - ref: "Peng et al., 2024"
+    title: "Graph retrieval-augmented generation: A survey"
+    as: "GraphRAG 라는 흐름을 정리한 서베이"
+    group: "GraphRAG"
+    arxiv: "2408.08921"
+  - ref: "Han et al., 2024"
+    title: "Retrieval-augmented generation with graphs (graphrag)"
+    as: "GraphRAG 라는 흐름을 정리한 서베이"
+    group: "GraphRAG"
+    arxiv: "2501.00309"
+  - ref: "Edge et al., 2024"
+    title: "From local to global: A graph rag approach to query-focused summarization"
+    as: "그래프가 문서 전체의 맥락과 의존 관계를 잡는다는 근거"
+    group: "GraphRAG"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Gutiérrez et al., 2024"
+    title: "Hipporag: Neurobiologically inspired long-term memory for large language models"
+    as: "Personalized PageRank 로 그래프에서 지식을 찾는 방법이자 KG-index 의 근거"
+    group: "GraphRAG"
+    study: hipporag
+  - ref: "Mavromatis and Karypis, 2024"
+    title: "Gnn-rag: Graph neural retrieval for large language model reasoning"
+    as: "검색에 GNN 을 넣은 방법. 새 데이터셋마다 처음부터 학습해야 한다"
+    group: "GraphRAG"
+    arxiv: "2405.20139"
+    study: gnn-rag
+  - ref: "He et al., 2024"
+    title: "G-retriever: Retrieval-augmented generation for textual graph understanding and question answering"
+    as: "검색에 GNN 을 넣은 방법. 새 데이터셋마다 처음부터 학습해야 한다"
+    group: "GraphRAG"
+    study: g-retriever
+  - ref: "Yasunaga et al., 2021"
+    title: "Qa-gnn: Reasoning with language models and knowledge graphs for question answering"
+    as: "GNN 이 그래프 위의 멀티홉 추론에 강하다는 근거"
+    group: "GraphRAG"
+  - ref: "Mao et al., 2024"
+    title: "Position: Graph foundation models are already here"
+    as: "GFM 이 대규모 학습으로 여러 그래프에 일반화한다는 근거"
+    group: "파운데이션 모델"
+  - ref: "Liu et al., 2025"
+    title: "Graph foundation models: Concepts, opportunities and challenges"
+    as: "GFM 이 대규모 학습으로 여러 그래프에 일반화한다는 근거"
+    group: "파운데이션 모델"
+  - ref: "Galkin et al., 2024"
+    title: "Towards foundation models for knowledge graph reasoning"
+    as: "여러 그래프가 함께 쓸 graph token 을 찾은 GFM 연구"
+    group: "파운데이션 모델"
+  - ref: "Wang et al., 2024"
+    title: "GFT: Graph foundation model with transferable tree vocabulary"
+    as: "여러 그래프가 함께 쓸 graph token 을 찾은 GFM 연구"
+    group: "파운데이션 모델"
+  - ref: "Xia et al., 2024"
+    title: "Opengraph: Towards open graph foundation models"
+    as: "여러 그래프가 함께 쓸 graph token 을 찾은 GFM 연구"
+    group: "파운데이션 모델"
+    arxiv: "2403.01121"
+  - ref: "Hestness et al., 2017"
+    title: "Deep learning scaling is predictable, empirically"
+    as: "neural scaling law 의 출처"
+    group: "파운데이션 모델"
+    arxiv: "1712.00409"
+
+indexing:
+  - name: "트리플 뽑기"
+    text: "LLM 이 문서마다 엔티티와 관계를 뽑아 트리플을 만든다(OpenIE)."
+  - name: "역색인"
+    text: "엔티티가 어느 문서에 나오는지를 엔티티 – 문서 역색인에 적는다."
+  - name: "비슷한 엔티티 잇기"
+    text: "임베딩 모델로 뜻이 비슷한 엔티티를 찾아 엣지로 잇는다(entity resolution). 여기까지가 KG-index 다."
+  - name: "KG completion 사전 학습"
+    text: "KG-index 의 트리플에서 머리나 꼬리 엔티티를 가리고, GFM retriever 가 가린 엔티티를 맞히도록 학습한다."
+  - name: "문서 검색 미세 조정"
+    text: "자연어 질문과 그 근거 문서에서 뽑은 엔티티로 GFM retriever 를 학습한다. 두 학습은 KG 60개로 한 번 하고, 새 데이터셋에서는 KG-index 만 만든다."
+
+retrieval:
+  - name: "질문 임베딩"
+    text: "문장 임베딩 모델로 질문을 벡터로 만든다. 질문에 나온 엔티티의 초기 특징을 이 벡터로 두고, 나머지 엔티티는 영벡터로 둔다."
+  - name: "메시지 전달"
+    text: "query-dependent GNN 이 질문 엔티티의 정보를 트리플을 따라 여러 층(구현은 6층) 퍼뜨린다. 층 하나가 한 홉이다."
+  - name: "엔티티 점수"
+    text: "마지막 MLP 와 sigmoid 가 엔티티마다 질문과의 관련도를 낸다. 점수가 높은 T 개를 고른다."
+  - name: "문서 순위"
+    text: "고른 엔티티마다 그 엔티티가 나온 문서 수의 역수를 가중치로 준다. 역색인으로 문서마다 가중치를 더해 상위 K 개 문서를 고른다."
+  - name: "답 생성"
+    text: "LLM 이 질문과 상위 K 개 문서를 보고 답을 쓴다."

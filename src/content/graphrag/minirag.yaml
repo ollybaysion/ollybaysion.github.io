@@ -1,0 +1,224 @@
+name: MiniRAG
+paper: "MiniRAG: Towards Extremely Simple Retrieval-Augmented Generation"
+authors:
+  - Tianyu Fan
+  - Jingyuan Wang
+  - Xubin Ren
+  - Chao Huang
+org: "The University of Hong Kong"
+submitted: 2025-01-12
+arxiv: "2501.06713"
+version: 3
+code: https://github.com/HKUDS/MiniRAG
+license: arxiv
+family: index
+relations:
+  cites:
+    - lightrag
+    - ms-graphrag
+    - subgraphrag
+  baselines:
+    - lightrag
+    - ms-graphrag
+why:
+  result: "소형 언어 모델(SLM) 4종과 데이터셋 2종의 모든 조합에서 정확도가 가장 높다. LiHuaWorld 에서 Phi-3.5-mini-instruct 로 53.29% 이고 LightRAG 는 39.81% 다. 저장 공간은 LightRAG 의 25% 만 쓴다."
+  contribution: "텍스트 청크와 엔티티를 한 그래프의 노드로 함께 넣는다. 검색 때 소형 언어 모델에는 질문에서 엔티티와 답의 유형을 뽑는 일만 맡긴다. 청크는 그래프 경로에 점수를 매겨 고른다."
+  problem: "LightRAG · GraphRAG 는 색인과 검색에서 LLM 의 이해력에 기댄다. 그래서 기기 안에서 도는 소형 언어 모델로 바꾸면 정확도가 크게 떨어지거나 답을 내지 못한다."
+  baseline:
+    name: "LightRAG"
+    text: "같은 언어 모델을 넣은 LightRAG 와 주로 견준다. NaiveRAG(청크를 임베딩 유사도로 찾는 기본 RAG) · GraphRAG 도 함께 견준다."
+kpis:
+  - label: "SLM 4종의 정확도 · LiHuaWorld"
+    value: "48.75~53.29%"
+    note: "LightRAG 35.42~39.81% · NaiveRAG 41.22~43.73% · 높을수록 좋다"
+  - label: "SLM 4종의 정확도 · MultiHop-RAG"
+    value: "47.77~51.41%"
+    note: "LightRAG 19.48~27.03%(1종 실패) · NaiveRAG 39.24~44.44% · 높을수록 좋다"
+  - label: "저장 공간"
+    value: "25%"
+    note: "gpt-4o-mini 를 쓴 LightRAG 와 견준 비율 · 작을수록 좋다"
+  - label: "LLM → SLM 정확도 하락"
+    value: "0.8~20%"
+    note: "서론에 적힌 범위 · LightRAG 는 LiHuaWorld 에서 56.90% → 35.42% · 작을수록 좋다"
+abstract:
+  - "효율적이고 가벼운 검색 증강 생성(Retrieval-Augmented Generation, RAG) 시스템을 찾는 수요가 늘면서, 기존 RAG 프레임워크에 소형 언어 모델(Small Language Model, SLM)을 넣을 때 생기는 큰 어려움이 드러났다. **SLM 은 의미 이해 능력과 텍스트 처리 능력에 한계가 있어서, 지금의 접근은 성능이 심하게 떨어진다.** 이 점이 자원이 제한된 환경에서 RAG 가 널리 쓰이는 것을 가로막는다. 이 근본적인 한계를 해결하고자 MiniRAG 를 제안한다. MiniRAG 는 극도의 단순함과 효율을 목표로 설계한 새로운 RAG 시스템이다. MiniRAG 는 두 가지 핵심 기술을 새로 도입한다. (1) semantic-aware heterogeneous graph indexing: **텍스트 청크와 엔티티(named entity)를 하나의 구조로 묶어** 복잡한 의미 이해에 기대는 정도를 줄이는 색인 메커니즘이다. (2) lightweight topology-enhanced retrieval: 그래프 구조를 활용해, 높은 언어 능력 없이도 지식을 효율적으로 찾아내는 검색 방식이다. 폭넓은 실험 결과, **MiniRAG 는 SLM 을 쓰고도 LLM 기반 방법에 견줄 만한 성능을 내면서 저장 공간은 25% 만 쓴다.** 또한 복잡한 질문이 나오는 현실적인 on-device(기기 안에서 실행하는) 시나리오에서 경량 RAG 시스템을 평가하는 종합 벤치마크 데이터셋을 내놓는다. 구현과 데이터셋은 https://github.com/HKUDS/MiniRAG 에 모두 오픈소스로 공개한다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "RAG 시스템은 색인 구축부터 검색, 답 생성까지 LLM 에 기댄다. 그래서 엣지 기기나 개인정보에 민감한 응용처럼 자원이 제한된 환경에는 올리기 어렵고, 이런 환경에서는 소형 언어 모델(SLM)을 쓰게 된다. **그런데 LightRAG · GraphRAG 는 LLM 의 능력을 전제로 설계한 구조라서, SLM 으로 바꾸면 정확도가 크게 떨어지거나 시스템이 아예 동작하지 않는다.** MiniRAG 의 설계는 SLM 을 관찰해 얻은 사실 셋에서 출발한다."
+      - list:
+          - "SLM 은 깊은 의미 이해에는 약해도, 패턴 매칭과 좁은 범위의 텍스트 처리는 잘한다."
+          - "명시적인 구조 정보는 부족한 의미 이해 능력을 메워 준다."
+          - "복잡한 RAG 연산을 단순하고 분명한 단계로 쪼개면, 높은 추론 능력 없이도 시스템이 견고하게 돈다."
+      - quote: "These insights lead us to prioritize structural knowledge representation over semantic complexity, marking a significant departure from traditional LLM-centric RAG architectures."
+      - "**그래서 MiniRAG 는 텍스트 청크와 엔티티를 한 그래프에 담는 색인과, 그래프 구조와 휴리스틱 탐색으로 지식을 찾는 가벼운 검색을 내놓는다.** 저자들은 **기존 경량 RAG 보다 효과가 1.3~2.5배 높고 저장 공간은 25% 만 쓴다**고 밝힌다. LLM 을 SLM 으로 바꿀 때 정확도는 0.8~20% 떨어진다. 개인 대화와 로컬 문서 검색 같은 on-device 시나리오를 평가하는 벤치마크 LiHuaWorld 도 함께 내놓는다."
+      - attach: citations
+  - heading: "2 The MiniRAG Framework"
+    body:
+      - "MiniRAG 는 두 부분으로 이루어진다. heterogeneous graph(종류가 다른 노드를 한데 담은 그래프) 색인(§2.1)과 가벼운 그래프 기반 지식 검색(§2.2)이다."
+      - fig: "Figure 1: 색인과 검색의 두 부분으로 짠 MiniRAG 의 작업 흐름. on-device RAG 에 맞춰 효율과 효과를 함께 노린다."
+        id: "S2.F1"
+      - attach: figure
+      - h: "2.1 Heterogeneous Graph Indexing with Small Language Models"
+      - "SLM 은 엔티티 사이의 관계를 뽑아 설명하는 일과, 길고 잡음이 섞인 문맥에서 필요한 정보를 찾는 일에 약하다(Figure 2)."
+      - fig: "Figure 2: SLM(Phi-3.5-mini)과 LLM(gpt-4o-mini)을 견준 예 — 왼쪽은 색인 때 쓴 “HOUSE RULES” 엔티티 설명의 품질, 오른쪽은 같은 입력에서 필요한 정보를 찾아내는지다."
+        id: "S2.F2"
+      - "**그래서 MiniRAG 는 텍스트 청크와 엔티티를 함께 노드로 넣은 Semantic-Aware Heterogeneous Graph 를 색인으로 만든다.**"
+      - list:
+          - "Text Chunk Node 𝒱_c — 원문을 문맥이 끊기지 않게 자른 조각이다."
+          - "Entity Node 𝒱_e — 청크에서 뽑은 사건 · 장소 · 시간 표현 · 도메인 개념이다."
+          - "Entity-Entity Connections ℰ_α — 엔티티 사이의 의미 관계, 계층, 시간 · 공간 의존을 담는다."
+          - "Entity-Chunk Connections ℰ_β — 엔티티와 그 엔티티를 뽑은 청크를 이어 문맥을 지킨다."
+      - "청크가 노드로 들어가므로 SLM 의 서툰 요약이 정보를 왜곡할 여지가 줄어든다. **엔티티–청크 엣지에는 언어 모델이 쓴 엔티티 설명을 붙인다(text-attributed edge).**"
+      - quote: "This dual-node design enables data chunks to directly participate in the retrieval stage, ensuring identification of the most contextually relevant content."
+      - h: "2.2 Lightweight Graph-Based Knowledge Retrieval"
+      - "on-device 환경에서는 계산 능력과 개인정보 제약 때문에 큰 LLM 과 강한 텍스트 임베딩 모델을 쓰기 어렵다. 작은 모델은 긴 글의 세밀한 의미를 잡지 못해서, 임베딩 유사도만으로는 정확히 맞추기 어렵다. **MiniRAG 는 색인 때 만든 heterogeneous graph 와 가벼운 텍스트 임베딩을 함께 써서, 정밀한 의미 매칭의 부담을 그래프 탐색으로 줄인다.** 생성 모델에 넣는 입력은 단순하고 짧게 만든다."
+      - h: "2.2.1 Query Semantic Mapping"
+      - "기존 방법은 LLM 으로 질문을 넓히거나 잘게 쪼개서 색인과 맞추는데 (Chan et al., 2024; Edge et al., 2024a; Guo et al., 2024), **MiniRAG 는 SLM 도 잘하는 엔티티 추출로 질문을 그래프에 잇는다.** SLM 이 질문에서 엔티티 𝒱_q 를 뽑고, 답이 될 엔티티의 유형(event, location, person 등)을 예측한다. 그다음 가벼운 문장 임베딩 모델이 𝒱_q 와 엔티티 노드 𝒱_e 의 유사도를 구한다."
+      - "Query-Driven Reasoning Path Discovery. 질문과 엔티티 노드의 의미 관련성에 엔티티–엔티티 · 엔티티–청크 관계의 구조를 더해 보고, 추론 경로를 세 걸음으로 만든다."
+      - list:
+          - "Initial Entity Identification (𝒱̂_s) — 질문의 엔티티와 맞는 그래프 노드를 찾아 경로의 시작 노드로 삼는다."
+          - "Answer-Aware Entity Selection (𝒱̂_a) — 시작 노드 가운데 예측한 유형에 맞는 것을 답 후보 노드로 고른다."
+          - "Context-Rich Path Formation (𝒱̂_c) — 관련 있는 텍스트 청크를 경로에 붙여, 질문의 엔티티에서 답 후보까지 근거를 잇는다."
+      - h: "2.2.2 Topology-Enhanced Graph Retrieval"
+      - "의미 이해가 약한 SLM 에 기대면 검색에 잡음이 많이 섞인다. **그래서 임베딩 유사도로 씨앗 엔티티(𝒱̂_s, 𝒱̂_a)를 찾은 다음, 그래프의 연결 구조(topology)를 따라 추론 경로를 찾는 두 단계로 검색한다.**"
+      - list:
+          - "Key Relationship Identification — 시작 노드와 답 후보 노드를 잇는 최단 경로 위의 엔티티–엔티티 엣지를 관련이 높다고 본다. 엣지 e 의 점수 ω_e(e) 는 e 의 k-hop 부분 그래프 𝒢̂_{e,k} 에 든 시작 노드와 답 후보 노드의 수이고, 점수가 높은 엣지를 핵심 관계 ℰ̂_α 로 모은다."
+          - "Query-Guided Path Discovery — 시작 노드 v̂_s 에서 나가는 길이 n 의 비순환 경로를 모두 후보로 둔다. 질문 엔티티와 시작 노드의 쌍마다 점수 ω_p 가 높은 top-k 경로를 골라 추론 경로 집합 𝒫_q 로 모은다."
+          - "Retrieval of Query-Relevant Text Chunks — 추론 경로 위의 엔티티 노드에 이어진 청크 𝒱_c^q 를 모으고, 𝒱̂_c 와 겹치는 것만 남긴다. 청크 글에 엣지 설명을 붙인 글과 질문의 유사도로 순위를 매겨 상위 청크 𝒱̂_c^q 를 고른다."
+          - "Integration for Augmented Generation — 핵심 관계 ℰ̂_α, 고른 청크 𝒱̂_c^q, 답 후보 노드 𝒱̂_a 를 합쳐 생성 단계의 입력으로 만든다."
+      - eq: |-
+          ω_e(e) = Σ_{v̂_s ∈ 𝒱̂_s} count(v̂_s, 𝒢̂_{e,k}) + Σ_{v̂_a ∈ 𝒱̂_a} count(v̂_a, 𝒢̂_{e,k})    (2)
+          ω_p(p | v_q) = ω_v(v̂_s | v_q) · (1 + Σ_{v ∈ (p ∧ 𝒱̂_a)} count(v, p) + Σ_{e ∈ (p ∧ ℰ̂_α)} ω_e(e))    (3)
+      - "ω_v 는 시작 노드와 질문 엔티티의 임베딩 코사인 유사도이고, count(v, p) 는 노드 v 가 경로 p 에 있으면 1, 없으면 0 이다. **곧 질문과 비슷한 시작 노드에서 나가 답 후보 노드와 핵심 관계를 많이 지나는 경로가 높은 점수를 받는다.**"
+  - heading: "3 Evaluation"
+    body:
+      - "평가는 세 질문에 답한다: 다른 방법과 견준 성능(RQ1), 부품별 기여(RQ2), 복잡한 질문을 푸는 사례(RQ3)."
+      - h: "3.1 Experimental Settings"
+      - "Datasets. on-device RAG 가 실제로 다루는 메신저 대화, 개인 메모, 짧은 로컬 문서에 맞춰 데이터셋 둘을 쓴다."
+      - list:
+          - "Synthetic Personal Communication Data — GPT-4 로 만든 1년치 개인 대화로, 의식주 · 여가 · 일과 공부 · 일정 · 쇼핑 같은 일상을 담는다. 결과 표의 LiHuaWorld 다."
+          - "Short Documents — 뉴스 기사로 만든 multi-hop RAG 데이터셋으로, 짧은 문서 여러 편에 걸친 정보를 찾는 능력을 잰다. 결과 표의 MultiHop-RAG 다."
+      - "Evaluation Protocols and Metrics. 지표는 둘이다."
+      - list:
+          - "Accuracy (acc) — 답이 기대한 답과 뜻이 맞는 비율, 곧 정확도다. 기대한 답이 “bottle” 이면 “water bottle” 도 맞다."
+          - "Error Rate (err) — 틀린 정보를 틀린 줄 모르고 내놓은 비율, 곧 오류율이다. 같은 질문에 “yoga mat” 라고 자신 있게 답하면 여기에 든다."
+      - "Implementation Details. 설정은 앞선 연구 (Guo et al., 2024) 를 따른다."
+      - list:
+          - "청크 크기 1200 토큰, 겹침 100 토큰, 벡터 저장소 nano vector base."
+          - "MiniRAG 의 검색 — top-k 5, 최대 6000 토큰."
+          - "LLM 설정 — gpt-4o-mini 와 text-embedding-3-small."
+          - "SLM 설정 — 임베딩 모델 all-MiniLM-L6-v2 와 Phi-3.5-mini-instruct · GLM-Edge-1.5B-Chat · Qwen2.5-3B-Instruct · MiniCPM3-4B."
+      - "Baselines. 비교 대상은 셋이다."
+      - list:
+          - "NaiveRAG — 문서를 청크로 잘라 벡터 DB 에 넣고, 질문과 청크의 임베딩 유사도로 찾는 기본 RAG 다."
+          - "GraphRAG — LLM 으로 그래프를 색인하고 Leiden 알고리즘으로 엔티티를 묶어 커뮤니티 보고서를 만든다."
+          - "LightRAG — 질문을 low-level 세부와 high-level 개념으로 나눠 지식 그래프에서 두 수준으로 검색한다."
+      - h: "3.2 Performance Analysis (RQ1)"
+      - "Table 1 은 언어 모델 5종으로 두 데이터셋에서 잰 정확도와 오류율이다."
+      - table:
+          caption: "Table 1 (LiHuaWorld): 방법 넷의 정확도(acc, 높을수록 좋다)와 오류율(err, 낮을수록 좋다). “/” 는 쓸 만한 답을 내지 못한 경우다."
+          # prettier-ignore
+          head: ["LiHuaWorld", "NaiveRAG · acc", "NaiveRAG · err", "GraphRAG · acc", "GraphRAG · err", "LightRAG · acc", "LightRAG · err", "MiniRAG · acc", "MiniRAG · err"]
+          # prettier-ignore
+          rows:
+            - ["Phi-3.5-mini-instruct", "41.22%", "23.20%", "/", "/", "39.81%", "25.39%", "**53.29%**", "23.35%"]
+            - ["GLM-Edge-1.5B-Chat", "42.79%", "24.76%", "/", "/", "35.74%", "25.86%", "**52.51%**", "25.71%"]
+            - ["Qwen2.5-3B-Instruct", "43.73%", "24.14%", "/", "/", "39.18%", "28.68%", "**48.75%**", "26.02%"]
+            - ["MiniCPM3-4B", "43.42%", "17.08%", "/", "/", "35.42%", "21.94%", "**51.25%**", "21.79%"]
+            - ["gpt-4o-mini", "46.55%", "19.12%", "35.27%", "37.77%", "**56.90%**", "20.85%", "54.08%", "19.44%"]
+      - table:
+          caption: "Table 1 (MultiHop-RAG): 같은 비교를 MultiHop-RAG 에서 잰 값이다."
+          # prettier-ignore
+          head: ["MultiHop-RAG", "NaiveRAG · acc", "NaiveRAG · err", "GraphRAG · acc", "GraphRAG · err", "LightRAG · acc", "LightRAG · err", "MiniRAG · acc", "MiniRAG · err"]
+          # prettier-ignore
+          rows:
+            - ["Phi-3.5-mini-instruct", "42.72%", "31.34%", "/", "/", "27.03%", "11.78%", "**49.96%**", "28.44%"]
+            - ["GLM-Edge-1.5B-Chat", "44.44%", "24.26%", "/", "/", "/", "/", "**51.41%**", "23.44%"]
+            - ["Qwen2.5-3B-Instruct", "39.48%", "31.69%", "/", "/", "21.91%", "13.73%", "**48.55%**", "33.10%"]
+            - ["MiniCPM3-4B", "39.24%", "31.42%", "/", "/", "19.48%", "10.41%", "**47.77%**", "26.88%"]
+            - ["gpt-4o-mini", "53.60%", "27.19%", "60.92%", "16.86%", "64.91%", "19.37%", "**68.43%**", "19.41%"]
+      - "저자들은 이 결과를 세 가지로 읽는다."
+      - list:
+          - "Performance Degradation in Existing RAG Systems with SLMs — **LLM 을 SLM 으로 바꾸면 LightRAG 의 LiHuaWorld 정확도는 56.90% 에서 35.42% 로 떨어지고, GraphRAG 는 답을 내지 못한다**(표의 “/”). NaiveRAG 는 SLM 에서도 버티지만 기본 기능에 머문다."
+          - "MiniRAG’s Unique Advantages — **MiniRAG 는 SLM 4종과 데이터셋 2종의 모든 조합에서 정확도가 가장 높다.** 저자들은 SLM 에 엔티티 추출만 맡기는 색인과, 임베딩 매칭에 그래프 구조를 더한 검색을 그 까닭으로 든다."
+          - "Storage Efficiency While Maintaining Performance — **gpt-4o-mini 를 쓴 LightRAG 에 견줘 저장 공간을 25% 만 쓰면서 견줄 만한 정확도를 낸다.**"
+      - quote: "Instead of relying on powerful text generation capabilities, the system focuses on basic entity extraction and heterogeneous relationship mapping."
+      - fig: "Figure 3: MiniRAG · LightRAG · GraphRAG 세 시스템의 정확도와 저장 효율을 함께 견준 그림이다."
+        id: "S3.F3"
+      - "gpt-4o-mini 를 넣으면 MultiHop-RAG 에서는 MiniRAG 가 68.43% 로 가장 높고, **LiHuaWorld 에서는 LightRAG 가 56.90% 로 MiniRAG 의 54.08% 를 앞선다.**"
+      - h: "3.3 Component-wise Analysis of MiniRAG (RQ2)"
+      - "Table 2 는 LiHuaWorld 에서 부품을 바꾸거나 뺀 결과다."
+      - list:
+          - "-ℐ — heterogeneous graph 색인을, LightRAG · GraphRAG 처럼 엔티티와 엣지의 설명을 언어 모델이 써야 하는 색인으로 바꾼다."
+          - "-ℛ_chunk — 그래프 검색에서 청크 노드를 뺀다."
+          - "-ℛ_edge — 그래프 검색에서 엣지 정보를 뺀다."
+      - table:
+          caption: "Table 2: LiHuaWorld 에서 부품을 바꾸거나 뺐을 때의 정확도(acc)와 오류율(err)."
+          # prettier-ignore
+          head: ["LiHuaWorld", "MiniRAG · acc", "MiniRAG · err", "-ℐ · acc", "-ℐ · err", "-ℛ_chunk · acc", "-ℛ_chunk · err", "-ℛ_edge · acc", "-ℛ_edge · err"]
+          # prettier-ignore
+          rows:
+            - ["Phi-3.5-mini-instruct", "53.29%", "23.35%", "26.02%", "19.12%", "48.90%", "17.40%", "50.47%", "15.36%"]
+            - ["GLM-Edge-1.5B-Chat", "52.51%", "25.71%", "25.08%", "31.50%", "46.24%", "16.77%", "47.81%", "20.53%"]
+            - ["Qwen2.5-3B-Instruct", "48.75%", "26.02%", "24.14%", "15.67%", "40.91%", "16.14%", "48.43%", "18.65%"]
+            - ["MiniCPM3-4B", "51.25%", "21.79%", "26.18%", "15.52%", "46.39%", "15.83%", "48.59%", "19.44%"]
+      - "**색인을 바꾸면 정확도가 24.14~26.18% 로 떨어진다(MiniRAG 는 48.75~53.29%).** 저자들은 이 결과가 처음의 가설, 곧 SLM 의 의미 이해에 한계가 있다는 점을 뒷받침한다고 본다. 청크 노드나 엣지 정보를 빼도 정확도가 떨어진다(Phi-3.5-mini-instruct 에서 48.90%, 50.47%)."
+      - h: "3.4 Case Study Analysis (RQ3)"
+      - "질문은 “What is the name of the Italian restaurant where Wolfgang and Li Hua are having dinner to celebrate Wolfgang’s promotion?” 이고, 정답은 “Venedia Grancaffe” 다. phi-3.5-mini-instruct 를 넣은 LightRAG 는 식당 이름을 찾지 못했다. SLM 이 high-level 정보를 제대로 뽑지 못했고, 그래프 색인에 잡음이 섞였기 때문이다. **MiniRAG 는 답의 유형을 “Social Interaction” 또는 “Location” 으로 예측하고, “Italian place” · “restaurant” 엔티티에서 경로를 따라가 정답을 찾았다.**"
+      - fig: "Table 3: 같은 질문에 LightRAG 와 MiniRAG 가 찾아온 엔티티 · 관계 · 청크와 최종 답을 나란히 놓은 사례다."
+        id: "S3.T3"
+  - heading: "4 Related Works"
+    body:
+      - "Small Language Models (SLMs). 엣지 기기에서 돌릴 수 있고 개인정보를 지키는 가벼운 모델을 찾는 수요가 SLM 을 낳았다. MiniCPM3-4B, phi-3.5-mini, Llama-3.2-3B, Qwen2.5-1.5B, gemma-2-2b, SmolLM-1.7B, MobiLlama-1B 가 그 예다. 시각 능력을 더한 multi-modal SLM(MiniCPM-V 2.0, Qwen2-VL, Phi-3-vision, InternVL2-2B)도 나와서 GUI 에이전트와 로봇 제어에 쓰인다. SLM 으로 RAG 를 하는 연구는 드물고, 이 논문이 그 빈자리를 메운다."
+      - quote: "While SLMs have demonstrated impressive capabilities in language understanding and multi-modal tasks, the potential of leveraging efficient models for RAG tasks remains largely unexplored."
+      - "Retrieval-Augmented Generation. RAG 는 색인 · 검색 · 생성의 세 부분으로 이루어지고, 색인을 만드는 방식은 청크 기반과 그래프 기반으로 갈린다. 청크 기반에는 NaiveRAG · ChunkRAG · RQ-RAG 가, 그래프 기반에는 GraphRAG · LightRAG · SubgraphRAG 가 있다. **기존 방법은 큰 컨텍스트 윈도우나 높은 의미 이해 능력을 요구해서, 작고 가벼운 언어 모델에는 쓰기 어렵다.**"
+  - heading: "5 Conclusion"
+    body:
+      - "MiniRAG 는 heterogeneous graph 색인과 가벼운 휴리스틱 검색으로 언어 모델에 요구하는 능력을 낮췄다. **SLM 을 쓰고도 LLM 기반 방법에 견줄 만한 성능을 낸다.** 개인 대화 시나리오와 조건이 여럿 붙은 질문을 담은 벤치마크도 공개했고, 저자들은 이것이 on-device RAG 를 겨냥한 첫 벤치마크라고 밝힌다."
+      - quote: "Through its innovative heterogeneous graph indexing and lightweight heuristic retrieval mechanisms, MiniRAG effectively integrates the advantages of both text-based and graph-based RAG approaches while significantly reducing the demands on language model capabilities."
+citations:
+  - ref: "Fan et al., 2024"
+    title: "A survey on rag meeting llms: Towards retrieval-augmented large language models"
+    as: "RAG 가 질의응답부터 문서 종합까지 쓰임새를 넓혔다는 근거"
+    group: "RAG 일반"
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "RAG 가 색인 · 검색 · 생성 모두 LLM 에 기댄다는 근거"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Liu et al., 2024"
+    title: "Mobilellm: Optimizing sub-billion parameter language models for on-device use cases"
+    as: "LLM 의 비용이 엣지 기기 같은 환경의 배포를 막는다는 근거"
+    group: "소형 언어 모델"
+  - ref: "Guo et al., 2024"
+    title: "Lightrag: Simple and fast retrieval-augmented generation"
+    as: "LLM 의 능력을 전제로 설계한 RAG 구조의 예"
+    group: "그래프 RAG"
+    study: lightrag
+  - ref: "Edge et al., 2024a"
+    title: "From local to global: A graph rag approach to query-focused summarization"
+    as: "LLM 의 능력을 전제로 설계한 RAG 구조의 예"
+    group: "그래프 RAG"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+indexing:
+  - name: "청크 나누기"
+    text: "원문을 문맥이 끊기지 않게 텍스트 청크로 자른다. 청크 하나가 그래프의 청크 노드 하나다."
+  - name: "엔티티 뽑기"
+    text: "언어 모델이 청크마다 엔티티(사건 · 장소 · 시간 표현 · 도메인 개념)를 뽑는다. 엔티티가 엔티티 노드다."
+  - name: "엣지 잇기"
+    text: "관계가 있는 엔티티끼리 엔티티–엔티티 엣지로 잇는다. 엔티티와 그 엔티티를 뽑은 청크는 엔티티–청크 엣지로 잇는다."
+  - name: "엣지 설명 붙이기"
+    text: "엔티티–청크 엣지마다 언어 모델이 그 엔티티의 설명을 써서 붙인다."
+retrieval:
+  - name: "질문에서 엔티티 뽑기"
+    text: "SLM 이 질문에서 엔티티를 뽑고, 답이 될 엔티티의 유형(사건 · 장소 · 사람 등)을 예측한다."
+  - name: "시작 노드와 답 후보 정하기"
+    text: "가벼운 문장 임베딩 모델로 질문의 엔티티와 비슷한 엔티티 노드를 찾아 시작 노드로 삼는다. 그 가운데 예측한 유형에 맞는 노드가 답 후보다."
+  - name: "핵심 관계 고르기"
+    text: "엔티티–엔티티 엣지마다 k-hop 이웃에 든 시작 노드와 답 후보의 수를 센다. 수가 큰 엣지를 핵심 관계로 남긴다."
+  - name: "추론 경로 고르기"
+    text: "시작 노드에서 나가는 경로에 점수를 매긴다. 질문과 비슷한 시작 노드에서 나가 답 후보와 핵심 관계를 많이 지나는 경로가 높다."
+  - name: "청크 고르기"
+    text: "경로 위의 엔티티에 이어진 청크를 모은다. 청크 글에 엣지 설명을 붙여 질문과의 유사도로 순위를 매기고, 상위 청크 · 핵심 관계 · 답 후보를 생성 모델에 넘긴다."

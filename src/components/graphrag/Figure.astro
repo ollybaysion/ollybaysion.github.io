@@ -1,0 +1,599 @@
+---
+/**
+ * 연구의 도식 — 방법 하나를 그림 한 장으로.
+ *
+ * 그림은 380×256 좌표계에 선다. 카드는 그림만 보여주고, 상세(`labels`)는 왼쪽에
+ * 이름표 자리(96)를 더 벌려 층마다 이름을 붙인다.
+ * 선 굵기는 화면 기준(non-scaling-stroke)이라 두 크기에서 같게 보인다.
+ *
+ * 색은 둘만 쓴다: 그 연구가 든 갈래의 색(`--study`)과 밝은 회색. 클래스 이름의 accent 가 앞의 것,
+ * amber 가 뒤의 것이다.
+ */
+interface Props {
+	kind: 'communities' | 'tree' | 'dual-level' | 'ppr' | 'walk' | 'subgraph';
+	labels?: boolean;
+}
+
+const { kind, labels = false } = Astro.props;
+
+const W = 380;
+const H = 256;
+const GUTTER = 96;
+const viewBox = labels ? `${-GUTTER} 0 ${W + GUTTER} ${H}` : `0 0 ${W} ${H}`;
+/** 이름표가 서는 왼쪽 끝. */
+const LX = -GUTTER + 8;
+
+type Point = [number, number];
+
+/* ── communities: 엔티티 그래프 → 커뮤니티 → 요약 → 최종 답 ── */
+const clusters: { cx: number; cy: number; nodes: Point[]; edges: [number, number][] }[] = [
+	{
+		cx: 70,
+		cy: 190,
+		nodes: [[-24, -10], [2, -24], [24, -2], [8, 22], [-18, 18]],
+		edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [1, 3]],
+	},
+	{
+		cx: 190,
+		cy: 190,
+		nodes: [[-22, -14], [10, -22], [26, 6], [0, 24], [-24, 12], [2, 0]],
+		edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [5, 0], [5, 2], [5, 3]],
+	},
+	{
+		cx: 310,
+		cy: 190,
+		nodes: [[-20, -16], [14, -18], [24, 10], [-6, 24], [-26, 6]],
+		edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [0, 2]],
+	},
+];
+const at = (c: (typeof clusters)[number], i: number): Point => [
+	c.cx + c.nodes[i]![0],
+	c.cy + c.nodes[i]![1],
+];
+/** 커뮤니티 사이를 잇는 엣지 — [커뮤니티, 노드] 둘. */
+const bridges: [Point, Point][] = [
+	[at(clusters[0]!, 2), at(clusters[1]!, 4)],
+	[at(clusters[1]!, 2), at(clusters[2]!, 4)],
+];
+
+/* ── dual-level: 질문 → 키워드 두 층 → 엔티티 · 관계 ── */
+const dual = {
+	A: [46, 180], B: [100, 220], C: [122, 152], D: [184, 200],
+	E: [226, 150], F: [272, 170], G: [334, 206], H: [300, 228],
+} satisfies Record<string, Point>;
+type DualKey = keyof typeof dual;
+const dualEdges: [DualKey, DualKey][] = [
+	['A', 'B'], ['A', 'C'], ['B', 'D'], ['C', 'D'], ['C', 'E'],
+	['D', 'E'], ['E', 'F'], ['D', 'H'], ['G', 'H'],
+];
+/** 구체 키워드가 맞춘 엔티티와 그 한 걸음 이웃. */
+const lowHit: DualKey = 'C';
+const lowNear: DualKey[] = ['A', 'D', 'E'];
+/** 주제 키워드가 맞춘 관계. */
+const highHit: [DualKey, DualKey] = ['F', 'G'];
+
+/* ── ppr: 구 노드 + 문단 노드, 씨앗에서 퍼지는 확률 ── */
+const phrases = {
+	p1: [104, 92], p2: [170, 58], p3: [226, 112], p4: [150, 152],
+	p5: [280, 62], p6: [300, 150], p7: [216, 200], p8: [86, 196],
+} satisfies Record<string, Point>;
+const passages = {
+	s1: [42, 132], s2: [60, 44], s3: [340, 104],
+	s4: [140, 226], s5: [326, 214], s6: [232, 24],
+} satisfies Record<string, Point>;
+type PKey = keyof typeof phrases;
+type SKey = keyof typeof passages;
+const relEdges: [PKey, PKey][] = [
+	['p1', 'p2'], ['p2', 'p3'], ['p1', 'p4'], ['p3', 'p4'], ['p3', 'p6'],
+	['p5', 'p6'], ['p4', 'p7'], ['p6', 'p7'], ['p4', 'p8'],
+];
+/** 동의어 엣지 — 임베딩이 비슷한 구끼리. */
+const synEdges: [PKey, PKey][] = [['p2', 'p5']];
+const containEdges: [SKey, PKey][] = [
+	['s1', 'p1'], ['s1', 'p4'], ['s1', 'p8'], ['s2', 'p1'], ['s2', 'p2'],
+	['s6', 'p2'], ['s6', 'p5'], ['s3', 'p5'], ['s3', 'p6'], ['s4', 'p7'],
+	['s4', 'p8'], ['s5', 'p6'], ['s5', 'p7'],
+];
+const seeds: PKey[] = ['p1', 'p4'];
+const warm: PKey[] = ['p2', 'p3', 'p7', 'p8'];
+/** 가장 높은 점수를 받은 문단 — 두 씨앗에 모두 닿아 있다. */
+const topPassage: SKey = 's1';
+const nextPassage: SKey = 's2';
+const isSeed = (k: PKey) => seeds.includes(k);
+const hot = (a: string, b: string) =>
+	(seeds as string[]).includes(a) || (seeds as string[]).includes(b);
+
+/* ── tree: 청크 → 묶음 요약 → 뿌리 요약. 검색은 층을 가리지 않고 고른다 ── */
+const tree = {
+	groups: [
+		{ cx: 80, leaves: [40, 76, 112], hit: false },
+		{ cx: 190, leaves: [166, 202], hit: false },
+		{ cx: 300, leaves: [256, 292, 328], hit: true },
+	],
+	/** 검색이 고른 잎. */
+	hitLeaves: [112, 202],
+	/** 두 묶음에 함께 든 잎 — 한 청크가 여러 묶음에 들 수 있다. */
+	shared: { leaf: 166, cx: 80 },
+};
+
+/* ── walk: LLM 이 걸음마다 후보를 보고 갈 길을 고른다 ── */
+const walk = {
+	n0: [38, 128], a1: [118, 62], a2: [118, 128], a3: [118, 196],
+	b1: [206, 30], b2: [206, 92], b3: [206, 152], b4: [206, 218],
+	c1: [292, 66], c2: [292, 152], d: [346, 112],
+} satisfies Record<string, Point>;
+type WKey = keyof typeof walk;
+/** 답에 닿은 길. */
+const walkPath: [WKey, WKey][] = [['n0', 'a1'], ['a1', 'b2'], ['b2', 'c1'], ['c1', 'd']];
+/** 끝까지 남겨 둔 다른 길. */
+const walkKept: [WKey, WKey][] = [['n0', 'a2'], ['a2', 'b3']];
+/** 보고 버린 후보. */
+const walkCut: [WKey, WKey][] = [['n0', 'a3'], ['a1', 'b1'], ['a3', 'b4'], ['b3', 'c2']];
+const walkOn: WKey[] = ['a1', 'b2', 'c1'];
+const walkSide: WKey[] = ['a2', 'b3'];
+const walkOff: WKey[] = ['a3', 'b1', 'b4', 'c2'];
+
+/* ── subgraph: 큰 지식 그래프에서 질문에 맞는 부분 그래프를 뽑아 LLM 에게 준다 ── */
+const kg = {
+	a: [40, 204], b: [84, 152], c: [66, 92], d: [132, 214], e: [144, 122],
+	f: [122, 50], g: [192, 174], h: [204, 86], i: [250, 222], j: [258, 134],
+	k: [302, 184], l: [312, 96], m: [352, 146], n: [342, 228],
+} satisfies Record<string, Point>;
+type KKey = keyof typeof kg;
+const kgEdges: [KKey, KKey][] = [
+	['a', 'b'], ['b', 'c'], ['a', 'd'], ['d', 'g'], ['e', 'g'], ['c', 'f'], ['f', 'h'],
+	['g', 'j'], ['g', 'i'], ['i', 'k'], ['j', 'k'], ['k', 'm'], ['l', 'm'], ['k', 'n'],
+];
+/** 뽑힌 부분 그래프 — 질문의 엔티티에서 답까지. */
+const picked: [KKey, KKey][] = [['b', 'e'], ['e', 'h'], ['h', 'j'], ['j', 'l']];
+const kgAsk: KKey = 'b';
+const kgAnswer: KKey = 'l';
+const kgMid: KKey[] = ['e', 'h', 'j'];
+---
+
+<svg class="rf" viewBox={viewBox} role="img" aria-hidden={labels ? undefined : 'true'}>
+	{
+		kind === 'communities' && (
+			<g>
+				<title>엔티티 그래프를 커뮤니티로 묶고, 커뮤니티마다 요약을 쓰고, 요약에서 최종 답을 만든다</title>
+				{/* 뿌리 커뮤니티 — 계층의 맨 위. */}
+				<rect class="dash dim" x="16" y="136" width="348" height="108" rx="54" />
+				{bridges.map(([a, b]) => <line class="edge" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />)}
+				{clusters.map((c) => (
+					<g>
+						<circle class="dash accent" cx={c.cx} cy={c.cy} r="40" />
+						{c.edges.map(([i, j]) => {
+							const a = at(c, i);
+							const b = at(c, j);
+							return <line class="edge" x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} />;
+						})}
+						{c.nodes.map((_, i) => {
+							const p = at(c, i);
+							return <circle class="node" cx={p[0]} cy={p[1]} r="6" />;
+						})}
+						<line class="link" x1={c.cx} y1="150" x2={c.cx} y2="110" />
+						<rect class="card accent" x={c.cx - 27} y="84" width="54" height="26" rx="3" />
+						<line class="ink accent" x1={c.cx - 18} y1="93" x2={c.cx + 16} y2="93" />
+						<line class="ink accent" x1={c.cx - 18} y1="101" x2={c.cx + 4} y2="101" />
+						<line class="link amber" x1={c.cx} y1="84" x2="190" y2="46" />
+					</g>
+				))}
+				<rect class="card amber" x="150" y="18" width="80" height="28" rx="3" />
+				<line class="ink amber" x1="161" y1="28" x2="219" y2="28" />
+				<line class="ink amber" x1="161" y1="37" x2="201" y2="37" />
+				{labels && (
+					<g class="label">
+						<text x={LX} y="36">최종 답</text>
+						<text x={LX} y="101">커뮤니티 요약</text>
+						<text x={LX} y="186">엔티티 그래프</text>
+						<text x={LX} y="201">· 커뮤니티</text>
+					</g>
+				)}
+			</g>
+		)
+	}
+
+	{
+		kind === 'dual-level' && (
+			<g>
+				<title>질문에서 구체 키워드와 주제 키워드를 뽑아, 엔티티와 관계를 각각 찾는다</title>
+				<line class="link" x1="190" y1="34" x2="104" y2="68" />
+				<line class="link" x1="190" y1="34" x2="276" y2="68" />
+				<circle class="ring amber" cx="190" cy="26" r="12" />
+				<circle class="fill amber" cx="190" cy="26" r="6" />
+
+				<rect class="card accent" x="68" y="68" width="72" height="22" rx="11" />
+				<rect class="card amber" x="240" y="68" width="72" height="22" rx="11" />
+				{labels ? (
+					<g class="label chip">
+						<text class="accent-text" x="104" y="82.5" text-anchor="middle">구체 키워드</text>
+						<text class="amber-text" x="276" y="82.5" text-anchor="middle">주제 키워드</text>
+					</g>
+				) : (
+					<g>
+						<line class="ink accent" x1="84" y1="79" x2="124" y2="79" />
+						<line class="ink amber" x1="256" y1="79" x2="296" y2="79" />
+					</g>
+				)}
+
+				{dualEdges.map(([a, b]) => {
+					const near = (a === lowHit && lowNear.includes(b)) || (b === lowHit && lowNear.includes(a));
+					return (
+						<line
+							class:list={['edge', near && 'accent-edge']}
+							x1={dual[a][0]}
+							y1={dual[a][1]}
+							x2={dual[b][0]}
+							y2={dual[b][1]}
+						/>
+					);
+				})}
+				<line
+					class="edge amber-edge"
+					x1={dual[highHit[0]][0]}
+					y1={dual[highHit[0]][1]}
+					x2={dual[highHit[1]][0]}
+					y2={dual[highHit[1]][1]}
+				/>
+				<line class="link accent" x1="106" y1="90" x2="120" y2="141" />
+				<line class="link amber" x1="278" y1="90" x2="302" y2="186" />
+
+				{(Object.keys(dual) as DualKey[]).map((key) => (
+					<circle
+						class:list={[
+							'node',
+							key === lowHit && 'fill accent',
+							lowNear.includes(key) && 'ring accent',
+							highHit.includes(key) && 'ring amber',
+						]}
+						cx={dual[key][0]}
+						cy={dual[key][1]}
+						r="7"
+					/>
+				))}
+				{labels && (
+					<g class="label">
+						<text x={LX} y="30">질문</text>
+						<text x={LX} y="83">키워드 두 층</text>
+						<text x={LX} y="186">엔티티 · 관계</text>
+						<text x={LX} y="201">+ 한 걸음 이웃</text>
+					</g>
+				)}
+			</g>
+		)
+	}
+
+	{
+		kind === 'ppr' && (
+			<g>
+				<title>구 노드와 문단 노드가 한 그래프에 있고, 씨앗 노드에서 확률이 퍼져 문단의 순위를 정한다</title>
+				{containEdges.map(([s, p]) => (
+					<line
+						class:list={['edge dot', hot(s, p) && 'amber-soft']}
+						x1={passages[s][0]}
+						y1={passages[s][1]}
+						x2={phrases[p][0]}
+						y2={phrases[p][1]}
+					/>
+				))}
+				{relEdges.map(([a, b]) => (
+					<line
+						class:list={['edge', hot(a, b) && 'amber-soft']}
+						x1={phrases[a][0]}
+						y1={phrases[a][1]}
+						x2={phrases[b][0]}
+						y2={phrases[b][1]}
+					/>
+				))}
+				{synEdges.map(([a, b]) => (
+					<line
+						class="edge dash"
+						x1={phrases[a][0]}
+						y1={phrases[a][1]}
+						x2={phrases[b][0]}
+						y2={phrases[b][1]}
+					/>
+				))}
+				{seeds.map((key) => (
+					<g>
+						<circle class="glow far" cx={phrases[key][0]} cy={phrases[key][1]} r="24" />
+						<circle class="glow" cx={phrases[key][0]} cy={phrases[key][1]} r="15" />
+					</g>
+				))}
+				{(Object.keys(phrases) as PKey[]).map((key) => (
+					<circle
+						class:list={['node', isSeed(key) && 'fill amber', warm.includes(key) && 'ring amber']}
+						cx={phrases[key][0]}
+						cy={phrases[key][1]}
+						r="7"
+					/>
+				))}
+				{(Object.keys(passages) as SKey[]).map((key) => (
+					<rect
+						class:list={[
+							'node',
+							key === topPassage && 'fill accent',
+							key === nextPassage && 'ring accent',
+						]}
+						x={passages[key][0] - 8}
+						y={passages[key][1] - 8}
+						width="16"
+						height="16"
+						rx="2.5"
+					/>
+				))}
+				{labels && (
+					<g class="label">
+						<circle class="node" cx={LX + 5} cy="37" r="5" />
+						<text x={LX + 18} y="40.5">구 노드</text>
+						<rect class="node" x={LX} y="54" width="10" height="10" rx="2" />
+						<text x={LX + 18} y="62.5">문단 노드</text>
+						<circle class="node fill amber" cx={LX + 5} cy="81" r="5" />
+						<text x={LX + 18} y="84.5">씨앗</text>
+						<rect class="node fill accent" x={LX} y="98" width="10" height="10" rx="2" />
+						<text x={LX + 18} y="106.5">뽑힌 문단</text>
+					</g>
+				)}
+			</g>
+		)
+	}
+	{
+		kind === 'tree' && (
+			<g>
+				<title>청크를 비슷한 것끼리 묶어 요약을 쓰고, 요약을 다시 묶어 트리를 쌓는다. 검색은 모든 층의 노드에서 고른다</title>
+				<line class="link dot" x1={tree.shared.leaf + 12} y1="198" x2={tree.shared.cx + 14} y2="142" />
+				{tree.groups.map((g) => {
+					const first = g.leaves[0]!;
+					const last = g.leaves[g.leaves.length - 1]!;
+					const tone = g.hit ? 'amber' : 'accent';
+					return (
+						<g>
+							<rect class="dash accent" x={first - 9} y="188" width={last - first + 42} height="36" rx="18" />
+							{g.leaves.map((x) => <line class="link" x1={x + 12} y1="198" x2={g.cx} y2="142" />)}
+							<line class="link accent" x1={g.cx} y1="116" x2="190" y2="64" />
+							<rect class={`card ${tone}`} x={g.cx - 27} y="116" width="54" height="26" rx="3" />
+							<line class={`ink ${tone}`} x1={g.cx - 18} y1="125" x2={g.cx + 16} y2="125" />
+							<line class={`ink ${tone}`} x1={g.cx - 18} y1="133" x2={g.cx + 4} y2="133" />
+							{g.leaves.map((x) => (
+								<rect
+									class:list={['node', tree.hitLeaves.includes(x) && 'fill amber']}
+									x={x}
+									y="198"
+									width="24"
+									height="16"
+									rx="2"
+								/>
+							))}
+						</g>
+					);
+				})}
+				<rect class="card accent" x="150" y="36" width="80" height="28" rx="3" />
+				<line class="ink accent" x1="161" y1="46" x2="219" y2="46" />
+				<line class="ink accent" x1="161" y1="55" x2="201" y2="55" />
+				{labels && (
+					<g class="label">
+						<text x={LX} y="54">뿌리 요약</text>
+						<text x={LX} y="133">묶음 요약</text>
+						<text x={LX} y="210">청크</text>
+						<rect class="node fill amber" x={LX} y="232" width="10" height="10" rx="2" />
+						<text x={LX + 18} y="240.5">검색이 고른 것</text>
+					</g>
+				)}
+			</g>
+		)
+	}
+
+	{
+		kind === 'walk' && (
+			<g>
+				<title>질문의 엔티티에서 출발한다. LLM 이 걸음마다 이웃 후보를 보고 갈 길을 고르고, 답에 닿으면 멈춘다</title>
+				{walkCut.map(([a, b]) => (
+					<line class="dash dim" x1={walk[a][0]} y1={walk[a][1]} x2={walk[b][0]} y2={walk[b][1]} />
+				))}
+				{walkKept.map(([a, b]) => (
+					<line class="accent-edge" x1={walk[a][0]} y1={walk[a][1]} x2={walk[b][0]} y2={walk[b][1]} />
+				))}
+				{walkPath.map(([a, b]) => (
+					<line class="amber-edge" x1={walk[a][0]} y1={walk[a][1]} x2={walk[b][0]} y2={walk[b][1]} />
+				))}
+				{walkOff.map((k) => <circle class="node" cx={walk[k][0]} cy={walk[k][1]} r="5" />)}
+				{walkSide.map((k) => <circle class="ring accent" cx={walk[k][0]} cy={walk[k][1]} r="6" />)}
+				{walkOn.map((k) => <circle class="ring amber" cx={walk[k][0]} cy={walk[k][1]} r="6" />)}
+				<circle class="glow" cx={walk.n0[0]} cy={walk.n0[1]} r="18" />
+				<circle class="node fill amber" cx={walk.n0[0]} cy={walk.n0[1]} r="7" />
+				<circle class="node fill accent" cx={walk.d[0]} cy={walk.d[1]} r="8" />
+				{labels && (
+					<g class="label">
+						<circle class="node fill amber" cx={LX + 5} cy="37" r="5" />
+						<text x={LX + 18} y="40.5">출발 엔티티</text>
+						<line class="amber-edge" x1={LX} y1="59" x2={LX + 10} y2="59" />
+						<text x={LX + 18} y="62.5">고른 길</text>
+						<line class="dash dim" x1={LX} y1="81" x2={LX + 10} y2="81" />
+						<text x={LX + 18} y="84.5">버린 후보</text>
+						<circle class="node fill accent" cx={LX + 5} cy="103" r="5" />
+						<text x={LX + 18} y="106.5">답</text>
+					</g>
+				)}
+			</g>
+		)
+	}
+
+	{
+		kind === 'subgraph' && (
+			<g>
+				<title>학습한 검색기가 큰 지식 그래프에서 질문에 맞는 부분 그래프를 뽑는다. LLM 은 그 부분 그래프만 읽고 답한다</title>
+				{kgEdges.map(([a, b]) => (
+					<line class="edge" x1={kg[a][0]} y1={kg[a][1]} x2={kg[b][0]} y2={kg[b][1]} />
+				))}
+				{picked.map(([a, b]) => (
+					<line class="accent-edge bold" x1={kg[a][0]} y1={kg[a][1]} x2={kg[b][0]} y2={kg[b][1]} />
+				))}
+				<line class="link amber" x1={kg[kgAnswer][0]} y1={kg[kgAnswer][1]} x2="322" y2="42" />
+				<rect class="card amber" x="286" y="14" width="72" height="28" rx="3" />
+				<line class="ink amber" x1="297" y1="24" x2="347" y2="24" />
+				<line class="ink amber" x1="297" y1="33" x2="329" y2="33" />
+				{(Object.keys(kg) as KKey[])
+					.filter((k) => k !== kgAsk && k !== kgAnswer && !kgMid.includes(k))
+					.map((k) => <circle class="node" cx={kg[k][0]} cy={kg[k][1]} r="5" />)}
+				{kgMid.map((k) => <circle class="ring accent" cx={kg[k][0]} cy={kg[k][1]} r="6" />)}
+				<circle class="glow" cx={kg[kgAsk][0]} cy={kg[kgAsk][1]} r="18" />
+				<circle class="node fill amber" cx={kg[kgAsk][0]} cy={kg[kgAsk][1]} r="7" />
+				<circle class="node fill accent" cx={kg[kgAnswer][0]} cy={kg[kgAnswer][1]} r="7" />
+				{labels && (
+					<g class="label">
+						<circle class="node fill amber" cx={LX + 5} cy="37" r="5" />
+						<text x={LX + 18} y="40.5">질문의 엔티티</text>
+						<line class="accent-edge bold" x1={LX} y1="59" x2={LX + 10} y2="59" />
+						<text x={LX + 18} y="62.5">뽑힌 부분</text>
+						<circle class="node fill accent" cx={LX + 5} cy="81" r="5" />
+						<text x={LX + 18} y="84.5">답 엔티티</text>
+						<circle class="node" cx={LX + 5} cy="103" r="5" />
+						<text x={LX + 18} y="106.5">지식 그래프</text>
+					</g>
+				)}
+			</g>
+		)
+	}
+</svg>
+
+<style>
+	.rf {
+		display: block;
+		width: 100%;
+		height: auto;
+		--rf-accent: var(--study, var(--g-s1));
+		--rf-amber: var(--g-text);
+		--rf-line: var(--g-rf-line);
+		--rf-mid: var(--g-rf-mid);
+		--rf-node: var(--g-rf-node);
+		/* 채움 · 굵기의 바탕값은 물려준다 — 도형마다 규칙을 걸면 아래의 .node · .fill 을 이긴다. */
+		fill: none;
+		stroke-width: 1;
+	}
+
+	.rf :where(line, circle, rect) {
+		vector-effect: non-scaling-stroke;
+	}
+
+	.edge {
+		stroke: var(--rf-line);
+	}
+
+	.link {
+		stroke: var(--rf-mid);
+	}
+
+	.node {
+		fill: var(--rf-node);
+		stroke: none;
+	}
+
+	.card {
+		fill: var(--g-raise);
+		stroke: var(--rf-mid);
+	}
+
+	.ink {
+		stroke-width: 1.5;
+		stroke-linecap: round;
+		opacity: 0.85;
+	}
+
+	.dash {
+		stroke: var(--rf-line);
+		stroke-dasharray: 3 4;
+	}
+
+	.dot {
+		stroke-dasharray: 1 4;
+		stroke-linecap: round;
+	}
+
+	.dim {
+		stroke: var(--rf-mid);
+		opacity: 0.6;
+	}
+
+	.accent {
+		stroke: var(--rf-accent);
+	}
+
+	.amber {
+		stroke: var(--rf-amber);
+	}
+
+	.link.amber,
+	.link.accent {
+		opacity: 0.6;
+	}
+
+	.dash.accent {
+		opacity: 0.75;
+	}
+
+	.fill.accent {
+		fill: var(--rf-accent);
+		stroke: none;
+	}
+
+	.fill.amber {
+		fill: var(--rf-amber);
+		stroke: none;
+	}
+
+	/* 테두리만 밝힌 노드 — 고른 것의 이웃. 속은 바탕보다 조금 밝게 남긴다. */
+	.ring {
+		fill: var(--g-raise);
+		stroke-width: 1.4;
+	}
+
+	.ring.amber {
+		stroke: var(--rf-amber);
+	}
+
+	.ring.accent {
+		stroke: var(--rf-accent);
+	}
+
+	.accent-edge {
+		stroke: var(--rf-accent);
+		opacity: 0.65;
+	}
+
+	.amber-edge {
+		stroke: var(--rf-amber);
+		stroke-width: 2;
+	}
+
+	.amber-soft {
+		stroke: var(--rf-amber);
+		opacity: 0.6;
+	}
+
+	.bold {
+		stroke-width: 2;
+	}
+
+	.glow {
+		fill: var(--rf-amber);
+		stroke: none;
+		opacity: 0.12;
+	}
+
+	.glow.far {
+		opacity: 0.05;
+	}
+
+	.label text {
+		font-family: var(--g-sans);
+		font-size: 12.5px;
+		fill: var(--g-text-2);
+		stroke: none;
+	}
+
+	/* 칩 안의 글 — 색은 칩의 테두리가 맡고 글은 글의 색으로 선다. */
+	.label.chip text {
+		font-size: 10.5px;
+		fill: var(--g-text);
+	}
+</style>

@@ -1,0 +1,77 @@
+---
+/**
+ * 색인과 답에 드는 값 — 재는 것마다 작은 막대 표 하나씩.
+ *
+ * 재는 것마다 단위가 달라 축을 나눈다(토큰 · 분 · 초 · GB). 줄의 순서는 표마다 같다.
+ * 표마다 그 값이 무엇이고 왜 보는지를 먼저 적는다. 막대 옆에는 기준(벡터 RAG)의 몇 배인지가 선다.
+ * `focus`를 주면 그 연구의 막대만 색을 입는다.
+ */
+import {
+	COST,
+	type CostMetric,
+	type Study,
+	rich,
+	colorOf,
+} from '../../lib/graphrag/benchmarks.ts';
+import Bars from './Bars.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+	studies: Study[];
+	/** 강조할 연구의 id. */
+	focus?: string;
+}
+
+const { studies, focus } = Astro.props;
+
+const measured = studies.filter((study) => study.data.shared.cost);
+const barColor = (study: Study) =>
+	focus === undefined || study.id === focus ? colorOf(study) : 'var(--g-mute)';
+
+/** 값 옆에 서는 견줌 — 기준의 몇 배인지. 기준이 0이면 문단 하나당 값으로 적는다. */
+function versus(metric: CostMetric, value: number) {
+	if (metric.baseline > 0) return `기준의 ${Math.round(value / metric.baseline)}배`;
+	if (!metric.unitSize) return undefined;
+	const perPassage = Number(((value * metric.unitSize) / COST.passages).toPrecision(2));
+	return `문단당 약 ${perPassage.toLocaleString('ko-KR')}`;
+}
+---
+
+<Panel
+	title={COST.title}
+	sub={COST.condition}
+	source={COST.source}
+	baseline={COST.baselineLabel}
+>
+	<div class="g-guide"><p set:html={rich(COST.lead)} /></div>
+	<div class="g-facets">
+		{
+			COST.metrics.map((metric) => (
+				<div class="g-facet">
+					<h4>{metric.label}</h4>
+					<p class="why">{metric.why}</p>
+					<Bars
+						caption={`${metric.label} — ${COST.condition}`}
+						unit={metric.unit}
+						rows={[
+							{
+								label: COST.baselineLabel,
+								detail: metric.baselineNote,
+								// 기준이 0이면 막대 없이 "0"만 선다.
+								value: metric.baseline || undefined,
+								text: '0',
+								color: 'var(--g-base)',
+							},
+							...measured.map((study) => ({
+								label: study.data.name,
+								detail: versus(metric, study.data.shared.cost![metric.key]),
+								value: study.data.shared.cost![metric.key],
+								color: barColor(study),
+							})),
+						]}
+					/>
+				</div>
+			))
+		}
+	</div>
+</Panel>

@@ -1,0 +1,62 @@
+---
+/**
+ * 이 논문이 보고한 결과의 차트 — 논문에서 결과를 다루는 절 안에 선다.
+ * 여러 연구를 함께 잰 표는 이 논문이 그 표의 출처일 때만 여기에 선다.
+ * 차트마다 무엇과 견준 값인지가 패널 머리에 "기준 …"으로 선다.
+ */
+import { BENCHMARKS, COST, type Study, colorOf } from '../../lib/graphrag/benchmarks.ts';
+import Bars from './Bars.astro';
+import BenchmarkPanel from './BenchmarkPanel.astro';
+import CostPanel from './CostPanel.astro';
+import Matrix from './Matrix.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+	study: Study;
+	studies: Study[];
+}
+
+const { study, studies } = Astro.props;
+const data = study.data;
+const color = colorOf(study);
+const toneColor = { self: color, base: 'var(--g-base)', mute: 'var(--g-mute)' };
+
+const own = BENCHMARKS.filter(
+	(benchmark) => data.shared[benchmark.key] && benchmark.source.arxiv === data.arxiv,
+);
+const ownCost = data.shared.cost !== undefined && COST.source.arxiv === data.arxiv;
+
+/** 결과 블록이 홀수면 마지막 블록이 줄을 다 쓴다. */
+const span = (i: number): 6 | 12 =>
+	data.results.length % 2 === 1 && i === data.results.length - 1 ? 12 : 6;
+---
+
+<div class="g-grid g-inset">
+	{own.map((benchmark) => <BenchmarkPanel benchmark={benchmark} studies={studies} focus={study.id} />)}
+	{ownCost && <CostPanel studies={studies} focus={study.id} />}
+	{
+		data.results.map((result, i) => (
+			<Panel title={result.title} sub={result.note} baseline={result.baseline} span={span(i)}>
+				{result.kind === 'matrix' ? (
+					<Matrix
+						caption={result.title}
+						groups={[{ label: '', columns: result.columns }]}
+						reference={result.reference}
+						rows={result.rows.map((row) => ({ ...row, color }))}
+						digits={result.digits}
+						unit={result.unit}
+					/>
+				) : (
+					<Bars
+						caption={result.title}
+						unit={result.unit}
+						digits={result.digits}
+						max={result.max}
+						reference={result.reference}
+						rows={result.rows.map((row) => ({ ...row, color: toneColor[row.tone] }))}
+					/>
+				)}
+			</Panel>
+		))
+	}
+</div>

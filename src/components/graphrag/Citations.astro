@@ -1,0 +1,81 @@
+---
+/**
+ * 서론이 인용한 연구 — 서론에 처음 나온 순서대로, 서론에서 맡은 자리(`group`)로 묶는다.
+ * 줄마다 인용 표기 · 제목 · 서론이 그 연구를 무엇으로 인용했는지가 선다.
+ * 이 대시보드에 있는 연구는 그 연구의 쪽으로 잇는다.
+ */
+import { type Study, arxivUrl } from '../../lib/graphrag/benchmarks.ts';
+
+interface Props {
+	citations: Study['data']['citations'];
+	studies: Study[];
+}
+
+const { citations, studies } = Astro.props;
+
+/** 묶음 — 처음 나온 순서를 지킨다. 묶음 이름이 없는 줄은 이름 없는 묶음에 든다. */
+const groups: { label: string; items: typeof citations }[] = [];
+for (const citation of citations) {
+	const label = citation.group ?? '';
+	const group = groups.find((g) => g.label === label);
+	if (group) group.items.push(citation);
+	else groups.push({ label, items: [citation] });
+}
+
+const studyOf = (id?: string) => studies.find((study) => study.id === id);
+---
+
+<section class="g-cites">
+	<header>
+		<h3>서론이 인용한 연구</h3>
+		<span>{citations.length}편</span>
+	</header>
+	<div class="g-scroll">
+		<table class="g-cite-table">
+			<thead>
+				<tr>
+					<th scope="col">인용</th>
+					<th scope="col">연구</th>
+					<th scope="col">서론이 인용한 까닭</th>
+				</tr>
+			</thead>
+			{
+				groups.map((group) => (
+					<tbody>
+						{group.label && (
+							<tr class="grp">
+								<th colspan="3" scope="colgroup">
+									{group.label}
+									<small>{group.items.length}</small>
+								</th>
+							</tr>
+						)}
+						{group.items.map((citation) => {
+							const study = studyOf(citation.study);
+							return (
+								<tr>
+									<th scope="row">{citation.ref}</th>
+									<td>
+										{citation.arxiv ? (
+											<a href={arxivUrl(citation.arxiv)} target="_blank" rel="noopener">
+												{citation.title} ↗
+											</a>
+										) : (
+											citation.title
+										)}
+										{study && (
+											<a class="g-inlink" href={`/graphrag/${study.id}/`}>
+												이 대시보드의 {study.data.name} →
+											</a>
+										)}
+									</td>
+									<td>{citation.as}</td>
+								</tr>
+							);
+						})}
+					</tbody>
+				))
+			}
+		</table>
+	</div>
+</section>

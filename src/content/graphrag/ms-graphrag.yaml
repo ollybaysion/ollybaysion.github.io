@@ -1,0 +1,542 @@
+name: GraphRAG
+paper: "From Local to Global: A GraphRAG Approach to Query-Focused Summarization"
+authors:
+  - Darren Edge
+  - Ha Trinh
+  - Newman Cheng
+  - Joshua Bradley
+  - Alex Chao
+  - Apurva Mody
+  - Steven Truitt
+  - Dasha Metropolitansky
+  - Robert Osazuwa Ness
+  - Jonathan Larson
+org: Microsoft
+submitted: 2024-04-24
+arxiv: "2404.16130"
+version: 2
+code: https://github.com/microsoft/graphrag
+license: cc-by
+family: summary
+figure: communities
+relations:
+  cites:
+    - g-retriever
+    - raptor
+  baselines: []
+why:
+  result: 문서 묶음 전체를 읽어야 답할 수 있는 질문에서 벡터 RAG 를 이겼다. 두 답을 맞대어 판정하면 72~83% 의 경우에 더 빠짐없는 답을 썼다.
+  contribution: 문서에서 뽑은 그래프를 주제별 무리(커뮤니티)로 나누고, 질문을 받기 전에 무리마다 요약을 써 둔다.
+  problem: 벡터 RAG 는 질문과 비슷한 조각 몇 개만 읽는다. 그래서 문서 묶음 전체를 묻는 질문에는 답할 재료를 모으지 못한다.
+  baseline:
+    name: 벡터 RAG
+    text: 기준은 벡터 RAG 다. 그래프 없이 답하는 가장 흔한 RAG 다.
+kpis:
+  - label: 포괄성 승률
+    value: 72~83%
+    note: 50% 가 비김 · 상대는 벡터 RAG
+  - label: 다양성 승률
+    value: 62~82%
+    note: 50% 가 비김 · 상대는 벡터 RAG
+  - label: 맨 위 층이 읽는 토큰
+    value: 2.6%
+    note: 원문 전부가 100% · 작을수록 싸다
+abstract:
+  - "검색 증강 생성(retrieval-augmented generation, RAG)으로 외부 지식 소스에서 관련 정보를 검색하면, 대규모 언어 모델(LLM)이 비공개이거나 처음 보는 문서 모음을 두고 질문에 답할 수 있다. 그러나 **RAG 는 “What are the main themes in the dataset?” 처럼 텍스트 말뭉치 전체를 향한 전역 질문에서 실패한다.** 이런 질문에 답하는 일은 명시적인 검색 과제가 아니고, 본질적으로 query-focused summarization(QFS, 질의에 초점을 맞춘 요약) 과제이기 때문이다. 한편 기존 QFS 방법은 일반적인 RAG 시스템이 색인하는 텍스트 분량까지 확장되지 못한다. 대비되는 이 두 방법의 강점을 합치려고 GraphRAG 를 제안한다. GraphRAG 는 비공개 텍스트 말뭉치를 두고 질문에 답하는 그래프 기반 접근이며, 사용자 질문의 일반성과 원문 텍스트의 양 모두에 맞춰 확장된다. 이 접근은 LLM 으로 그래프 색인을 두 단계로 만든다. 먼저 원본 문서에서 엔티티 지식 그래프를 뽑아낸다. 그다음 밀접하게 관련된 엔티티의 그룹마다 커뮤니티 요약을 미리 생성해 둔다. 질문이 주어지면 커뮤니티 요약 하나하나로 부분 응답을 생성한다. 그 뒤 모든 부분 응답을 다시 요약해 사용자에게 줄 최종 응답을 만든다. 100만 토큰 규모의 데이터셋을 두고 묻는 전역 sensemaking(자료를 읽고 뜻을 잡아내는 일) 질문 부류에서, **GraphRAG 가 기존 RAG baseline 보다 생성된 답의 포괄성(comprehensiveness)과 다양성(diversity)을 모두 크게 개선함**을 보인다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "검색 증강 생성(RAG) (Lewis et al., 2020)은 언어 모델의 컨텍스트 윈도우에 담기에는 너무 큰 데이터를 바탕으로 LLM 이 질의에 답하게 하는, 자리 잡은 접근이다. 컨텍스트 윈도우는 LLM 이 한 번에 처리할 수 있는 토큰(텍스트의 단위)의 최대 개수를 뜻한다 (Liu et al., 2023; Kuratov et al., 2024). 전형적인 RAG 구성에서 시스템은 텍스트 레코드로 이루어진 큰 외부 말뭉치에 접근해서 레코드의 부분 집합을 검색한다. 검색한 레코드는 하나하나가 질의와 관련 있고, 모두 합쳐도 LLM 의 컨텍스트 윈도우에 들어갈 만큼 작다. 그다음 LLM 은 질의와 검색한 레코드를 모두 바탕으로 삼아 응답을 생성한다 (Dang, 2006; Yao et al., 2017; Baumel et al., 2018; Laskar et al., 2020). 이 논문은 이런 기존 접근을 통틀어 벡터 RAG(vector RAG)라고 부른다. 벡터 RAG 는 적은 수의 레코드 안에 모여 있는 정보로 답할 수 있는 질의에는 잘 맞는다. 그러나 **벡터 RAG 접근은 sensemaking 질의, 곧 데이터셋 전체를 전역적으로 이해해야 하는 질의를 지원하지 못한다.** 예를 들면 이런 질의다. “What are the key trends in how scientific discoveries are influenced by interdisciplinary research over the past decade?”"
+      - "sensemaking 과제는 “연결(사람 · 장소 · 사건 사이의 연결일 수 있다)을 놓고 추론해서 그 궤적을 내다보고 효과적으로 행동하기”를 요구한다 (Klein et al., 2006). GPT (Brown et al., 2020; Achiam et al., 2023), Llama (Touvron et al., 2023), Gemini (Anil et al., 2023) 같은 LLM 은 과학적 발견 (Microsoft, 2023)이나 정보 분석(intelligence analysis) (Ranade and Joshi, 2023)처럼 복잡한 분야의 sensemaking 에 뛰어나다. sensemaking 질의 하나와, 개념들이 암묵적으로 서로 얽혀 있는 텍스트가 주어지면 LLM 은 그 질의에 답하는 요약을 생성할 수 있다. 그러나 **데이터의 양 때문에 RAG 접근이 필요해지면 문제가 생긴다. 벡터 RAG 접근은 말뭉치 전체에 걸친 sensemaking 을 지원할 수 없기 때문이다.**"
+      - "이 논문은 **GraphRAG 를 제시한다. GraphRAG 는 큰 텍스트 말뭉치 전체에 걸친 sensemaking 을 가능하게 하는 그래프 기반 RAG 접근이다.** GraphRAG 는 먼저 LLM 으로 지식 그래프를 구성한다. 이 그래프에서 노드는 말뭉치의 핵심 엔티티에 대응하고, 엣지는 그 엔티티 사이의 관계를 나타낸다. 다음으로 그래프를, 밀접하게 관련된 엔티티들이 이루는 커뮤니티의 계층으로 분할한다. 그 뒤 LLM 으로 커뮤니티 수준의 요약을 생성한다. 이 요약은 추출한 커뮤니티의 계층 구조를 따라 아래에서 위로(bottom-up) 생성한다. 계층에서 더 높은 수준의 요약은 더 낮은 수준의 요약을 재귀적으로 받아들인다. 이 커뮤니티 요약들이 모여 말뭉치 전체의 전역적인 설명과 통찰을 준다. 마지막으로 **GraphRAG 는 커뮤니티 요약을 map-reduce 로 처리해 질의에 답한다.** map 단계에서는 요약들로 질의의 부분 답을 독립적으로, 병렬로 만든다. 그다음 reduce 단계에서는 부분 답을 합쳐서 최종 전역 답을 생성하는 데 쓴다."
+      - "**GraphRAG 방법, 그리고 말뭉치 전체에 걸쳐 전역 sensemaking 을 해내는 그 능력이 이 연구의 주된 기여다.** 이 능력을 보이려고 LLM-as-a-judge 기법 (Zheng et al., 2024)을 새롭게 응용했다. 정답이 없고 폭넓은 쟁점과 주제를 겨냥하는 질문에 알맞은 응용이다. 이 접근은 먼저 한 LLM 으로, 말뭉치에 특화된 사용 사례를 바탕으로 다양한 전역 sensemaking 질문 집합을 생성한다. 그다음 두 번째 LLM 으로, 서로 다른 두 RAG 시스템의 답을 미리 정한 기준(3.3절에서 정의한다)에 따라 판정한다. 이 접근으로 대표적인 실제 텍스트 데이터셋 두 개에서 GraphRAG 와 벡터 RAG 를 비교한다. 결과는 **LLM 으로 GPT-4 를 쓸 때 GraphRAG 가 벡터 RAG 를 크게 앞선다**는 것을 보인다."
+      - "GraphRAG 는 https://github.com/microsoft/graphrag 에서 오픈소스 소프트웨어로 쓸 수 있다. 또한 GraphRAG 접근의 여러 버전을 LangChain (LangChain, 2024), LlamaIndex (LlamaIndex, 2024), NebulaGraph (NebulaGraph, 2024), Neo4J (Neo4J, 2024) 등 여러 오픈소스 라이브러리의 확장으로도 쓸 수 있다."
+      - attach: citations
+  - heading: "2 Background"
+    body:
+      - h: "2.1 RAG Approaches and Systems"
+      - "RAG 는 일반적으로 다음과 같은 시스템을 모두 가리킨다. 사용자 질의로 외부 데이터 소스에서 관련 정보를 검색하고, LLM(또는 멀티미디어 모델 같은 다른 생성 AI 모델)이 그 정보를 넣어 질의의 응답을 생성한다. 질의와 검색한 레코드가 프롬프트 템플릿을 채우고, 이 템플릿을 LLM 에 넘긴다 (Ram et al., 2023). RAG 는 데이터 소스의 레코드 수가 너무 많아 LLM 에 주는 프롬프트 하나에 다 넣을 수 없을 때 알맞다. 곧 데이터 소스의 텍스트 양이 LLM 의 컨텍스트 윈도우를 넘을 때다."
+      - "전형적인 RAG 접근에서 검색 과정은 질의와 의미가 비슷한 레코드를 정해진 개수만큼 돌려준다. 생성되는 답은 그렇게 검색한 레코드의 정보만 쓴다. 기존 RAG 의 흔한 접근은 텍스트 임베딩을 써서, 벡터 공간에서 질의와 가장 가까운 레코드를 검색하는 것이다. 벡터 공간에서 가깝다는 것은 의미가 비슷하다는 뜻이다 (Gao et al., 2023). 다른 검색 방식을 쓰는 RAG 접근도 있지만, 이 논문은 기존 접근의 계열을 통틀어 벡터 RAG 라고 부른다. **GraphRAG 는 데이터 말뭉치 전체에 걸친 전역 sensemaking 이 필요한 질의에 답할 수 있다는 점에서 벡터 RAG 와 대비된다.**"
+      - "GraphRAG 는 고급 RAG 전략을 다룬 선행 연구 위에 서 있다. GraphRAG 는 데이터 소스의 큰 구간을 요약한 글을 일종의 “self-memory”(Cheng et al., 2024 에서 설명한다)로 활용하고, 나중에 Mao et al., 2020 에서처럼 질의에 답하는 데 쓴다. 이 요약들은 병렬로 생성한 뒤 반복해서 모아 전역 요약으로 만든다. 선행 기법들과 비슷하다 (Shao et al., 2023; Wang et al., 2024; Su et al., 2020; Feng et al., 2023; Trivedi et al., 2022; Khattab et al., 2022; Gao et al., 2023). 특히 GraphRAG 는 계층 색인으로 요약을 만드는 다른 접근들과 비슷하다 (Kim et al., 2023; Sarthi et al., 2024 와 비슷하다). **GraphRAG 는 원본 데이터에서 그래프 색인을 생성한 다음, 그래프 기반 커뮤니티 탐지를 적용해 데이터를 주제별로 분할한다는 점에서 이 접근들과 대비된다.**"
+      - h: "2.2 Using Knowledge Graphs with LLMs and RAG"
+      - "자연어 텍스트 말뭉치에서 지식 그래프를 추출하는 접근에는 규칙 매칭, 통계적 패턴 인식, 클러스터링, 임베딩이 있다 (Yates et al., 2007; Mooney and Bunescu, 2005; Kim et al., 2016; Etzioni et al., 2004). GraphRAG 는 지식 그래프 추출에 LLM 을 쓰는 더 최근의 연구 흐름에 속한다 (Melnyk et al., 2022; Tan et al., 2017; OpenAI, 2023; Ban et al., 2023; Zhang et al., 2024a; Trajanoska et al., 2023; Yao et al., 2023; Yates et al., 2007). 또한 지식 그래프를 색인으로 쓰는, 늘어나는 RAG 접근들에도 하나를 보탠다 (Gao et al., 2023). 어떤 기법은 부분 그래프, 그래프의 요소, 그래프 구조의 속성을 프롬프트에 직접 쓰거나 (Baek et al., 2023; He et al., 2024; Zhang, 2023), 생성한 출력의 사실 근거로 쓴다 (Kang et al., 2023; Ranade and Joshi, 2023). 다른 기법 (Wang et al., 2023b)은 지식 그래프로 검색을 강화한다. 질의 시점에 LLM 기반 에이전트가 그래프를 동적으로 탐색하는데, 이 그래프에서 노드는 문서의 요소(예: 단락, 표)를 나타내고 엣지는 어휘 · 의미의 유사도나 구조적 관계를 담는다. GraphRAG contrasts with these approaches by focusing on **a previously unexplored quality of graphs in this context: their inherent modularity** (Newman, 2006) and **the ability to partition graphs into nested modular communities of closely related nodes** (e.g., Louvain, Blondel et al., 2008; Leiden, Traag et al., 2019). 구체적으로 GraphRAG 는 LLM 으로 이 커뮤니티 계층에 걸친 요약을 만들어서, 갈수록 더 전역적인 요약을 재귀적으로 만든다."
+      - h: "2.3 Adaptive benchmarking for RAG Evaluation"
+      - "오픈 도메인 질의응답용 벤치마크 데이터셋은 많다. HotPotQA (Yang et al., 2018), MultiHop-RAG (Tang and Yang, 2024), MT-Bench (Zheng et al., 2024) 등이다. 그러나 **이 벤치마크들은 벡터 RAG 의 성능을 향해 있다. 곧 명시적인 사실을 검색하는 성능을 평가한다.** 이 연구에서는 말뭉치 전체에 걸친 전역 sensemaking 을 평가할 질문 집합을 생성하는 접근을 제안한다. 이 접근은 말뭉치를 써서, 답이 그 말뭉치의 요약이 되는 질문을 생성하는 LLM 방법과 관련이 있다. Xu and Lapata (2021) 같은 방법이다. 다만 공정하게 평가하려고, 이 방법은 말뭉치 자체에서 질문을 직접 생성하는 일을 피한다(다른 구현으로는, 뒤따르는 그래프 추출과 답 평가 단계에서 떼어 둔 말뭉치의 부분 집합을 쓸 수 있다)."
+      - "adaptive benchmarking 은 특정 도메인이나 사용 사례에 맞춘 평가 벤치마크를 동적으로 생성하는 과정을 가리킨다. 최근 연구는 adaptive benchmarking 에 LLM 을 써서 관련성과 다양성을 확보하고, 벤치마크가 대상 응용이나 과제에 맞도록 했다 (Yuan et al., 2024; Zhang et al., 2024b). 이 연구에서는 LLM 에 줄 전역 sensemaking 질의를 생성하는 adaptive benchmarking 접근을 제안한다. 이 접근은 LLM 기반 페르소나 생성의 선행 연구 위에 서 있다. 페르소나 생성에서는 LLM 으로 다양하고 실감 나는 페르소나 집합을 만든다 (Salminen et al., 2024; Shin et al., 2024; Kosinski, 2024). 이 adaptive benchmarking 절차는 페르소나 생성을 써서 실제 RAG 시스템 사용을 대표하는 질의를 만든다. 구체적으로는 **LLM 으로 RAG 시스템을 쓸 법한 사용자와 그들의 사용 사례를 추론하고, 이것이 말뭉치에 특화된 sensemaking 질의의 생성을 이끈다.**"
+      - h: "2.4 RAG evaluation criteria"
+      - "이 논문의 평가는 RAG 시스템이 생성된 질문에 얼마나 잘 답하는지를 LLM 이 평가하게 한다. 선행 연구는 LLM 이 자연어 생성의 좋은 평가자임을 보였다. LLM 의 평가가 사람의 평가에 견줄 만했던 연구도 있다 (Wang et al., 2023a; Zheng et al., 2024). 일부 선행 연구는 LLM 이 생성된 텍스트의 품질을 수치로 매기게 하는 기준을 제안한다. “fluency” 같은 기준이다 (Wang et al., 2023a). 이 기준 가운데 일부는 벡터 RAG 시스템에 두루 쓰이는 것이고 전역 sensemaking 과는 관련이 없다. “context relevance”, “faithfulness”, “answer relevance” 가 그렇다 (RAGAS, Es et al., 2023). **평가의 정답 기준(gold standard)이 없을 때는, 경쟁하는 두 모델이 생성한 글을 LLM 이 비교하게 해서 주어진 기준의 상대 성능을 수치로 잴 수 있다** (LLM-as-a-judge, Zheng et al., 2024). 이 연구에서는 전역 sensemaking 질문에 RAG 가 생성한 답을 평가할 기준을 설계하고, 이 비교 방식으로 결과를 평가한다. 또한 LLM 이 추출한, 검증할 수 있는 사실의 진술, 곧 “claim” 에서 얻은 통계로도 결과를 검증한다."
+  - heading: "3 Methods"
+    body:
+      - h: "3.1 GraphRAG Workflow"
+      - "Figure 1 은 GraphRAG 접근과 파이프라인의 데이터 흐름을 높은 수준에서 보인다. 이 절에서는 단계마다 핵심 설계 파라미터, 기법, 구현 세부를 설명한다."
+      - fig: "Figure 1: 원본 문서 텍스트에서 LLM 으로 뽑아낸 그래프 색인을 쓰는 Graph RAG 파이프라인. 이 그래프 색인은 노드(예: 엔티티), 엣지(예: 관계), 공변량(covariate, 예: claim)에 걸쳐 있다. 데이터셋의 도메인에 맞춘 LLM 프롬프트가 이것들을 탐지하고 추출하고 요약했다. 커뮤니티 탐지(예: Leiden, Traag et al., 2019)로 그래프 색인을 요소(노드, 엣지, 공변량)의 그룹으로 분할한다. LLM 은 이 그룹을 색인 시점과 질의 시점 모두에 병렬로 요약할 수 있다. 주어진 질의의 “전역 답”은, 그 질의와 관련 있다고 보고한 모든 커뮤니티 요약을 놓고 마지막으로 한 번 query-focused summarization 을 해서 만든다."
+        id: "S3.F1"
+      - attach: figure
+      - h: "3.1.1 Source Documents → Text Chunks"
+      - "먼저 말뭉치의 문서를 텍스트 청크로 나눈다. LLM 은 뒤따르는 처리에 쓸 정보를 청크마다 추출한다. **청크의 크기를 고르는 일은 근본적인 설계 결정이다.** 텍스트 청크가 길수록 이 추출에 드는 LLM 호출이 적다(비용이 준다). 대신 청크의 앞쪽에 나오는 정보의 재현율(recall)이 떨어진다 (Liu et al., 2023; Kuratov et al., 2024). 프롬프트, 그리고 재현율과 정밀도 사이 trade-off 의 예는 A.1절을 본다."
+      - h: "3.1.2 Text Chunks → Entities & Relationships"
+      - "이 단계에서는 **LLM 에 프롬프트를 주어, 주어진 청크에서 중요한 엔티티의 인스턴스와 엔티티 사이의 관계를 추출하게 한다.** 더불어 LLM 은 엔티티와 관계의 짧은 설명을 생성한다. 예를 들어 어떤 청크에 다음 텍스트가 들어 있다고 하자."
+      - "NeoChip(NC)의 주가는 NewTech Exchange 에서 거래를 시작한 첫 주에 급등했다. 그러나 시장 분석가들은 이 칩 제조사의 상장이 다른 기술 기업 IPO 의 흐름을 반영하지 않을 수 있다고 경고한다. NeoChip 은 이전에 비상장 회사였고, 2016년에 Quantum Systems 에 인수되었다. 이 혁신적인 반도체 회사는 웨어러블과 IoT 기기에 쓰는 저전력 프로세서를 전문으로 한다."
+      - "LLM 은 프롬프트에 따라 다음을 추출한다."
+      - list:
+          - "엔티티 NeoChip. 설명은 “NeoChip 은 웨어러블과 IoT 기기에 쓰는 저전력 프로세서를 전문으로 하는 상장 회사다.”"
+          - "엔티티 Quantum Systems. 설명은 “Quantum Systems 는 이전에 NeoChip 을 소유했던 회사다.”"
+          - "NeoChip 과 Quantum Systems 사이의 관계. 설명은 “Quantum Systems 는 2016년부터 NeoChip 이 상장할 때까지 NeoChip 을 소유했다.”"
+      - "이 프롬프트는 문서 말뭉치의 도메인에 맞출 수 있다. in-context learning (Brown et al., 2020)에 쓸 few-shot 예시를 도메인에 알맞게 고르면 된다. 예를 들어 기본 프롬프트는 사람 · 장소 · 조직 같은 넓은 부류의 “named entity” 를 추출하며 두루 쓸 수 있다. 반면 전문 지식이 있는 도메인(예: 과학, 의학, 법)은 그 도메인에 특화된 few-shot 예시에서 이득을 본다."
+      - "LLM 에 프롬프트를 주어, 탐지한 엔티티의 claim 도 추출하게 할 수 있다. **claim 은 엔티티에 관한 중요한 사실 진술이다.** 날짜, 사건, 다른 엔티티와의 상호작용 같은 것이다. 엔티티 · 관계와 마찬가지로, in-context learning 예시가 도메인에 맞는 길잡이가 된다. 예로 든 텍스트 청크에서 추출한 claim 설명은 다음과 같다."
+      - list:
+          - "NeoChip 의 주가는 NewTech Exchange 에서 거래를 시작한 첫 주에 급등했다."
+          - "NeoChip 은 NewTech Exchange 에 상장 회사로 데뷔했다."
+          - "Quantum Systems 는 2016년에 NeoChip 을 인수했고, NeoChip 이 상장할 때까지 소유권을 유지했다."
+      - "엔티티와 claim 추출의 프롬프트와 구현 세부는 부록 A 를 본다."
+      - h: "3.1.3 Entities & Relationships → Knowledge Graph"
+      - "LLM 으로 엔티티, 관계, claim 을 추출하는 일은 일종의 생성 요약(abstractive summarization)이다. 추출한 것은 개념의 의미 있는 요약이며, 관계와 claim 의 경우 텍스트에 명시적으로 적혀 있지 않을 수도 있다. 엔티티 · 관계 · claim 추출 과정은 한 요소의 인스턴스를 여러 개 만든다. 한 요소는 보통 여러 문서에 걸쳐 여러 번 탐지되고 추출되기 때문이다."
+      - "지식 그래프 추출 과정의 마지막 단계에서 **엔티티와 관계의 이 인스턴스들은 그래프의 개별 노드와 엣지가 된다.** 엔티티 설명은 노드와 엣지마다 모아서 요약한다. 관계는 그래프 엣지로 모으며, **한 관계가 중복된 횟수가 엣지 가중치가 된다.** claim 도 비슷하게 모은다."
+      - "이 원고의 분석은 엔티티 매칭에 정확한 문자열 일치(exact string matching)를 쓴다. 엔티티 매칭은 같은 엔티티에서 추출한 서로 다른 이름을 하나로 맞추는 과제다 (Barlaug and Gulla, 2021; Christen and Christen, 2012; Elmagarmid et al., 2006). 다만 프롬프트나 코드를 조금만 고치면 더 느슨한 매칭 접근을 쓸 수 있다. 또한 GraphRAG 는 대체로 중복 엔티티에 강하다. 중복은 보통 뒤따르는 단계에서 요약을 위해 한데 클러스터링되기 때문이다."
+      - h: "3.1.4 Knowledge Graph → Graph Communities"
+      - "앞 단계에서 만든 그래프 색인이 있으면, 여러 가지 커뮤니티 탐지 알고리즘으로 그래프를 강하게 연결된 노드들의 커뮤니티로 분할할 수 있다(예: Fortunato (2010)와 Jin et al. (2021)의 서베이를 본다). 이 파이프라인에서는 **Leiden 커뮤니티 탐지 (Traag et al., 2019)를 계층적으로 쓴다. 탐지한 커뮤니티마다 그 안의 하위 커뮤니티를 재귀적으로 탐지하고, 더는 분할할 수 없는 리프 커뮤니티에 이르면 멈춘다.**"
+      - "Each level of this hierarchy provides a community partition that covers the nodes of the graph in a **mutually exclusive, collectively exhaustive** way, enabling **divide-and-conquer global summarization**. 예시 데이터셋에서 이런 계층적 분할을 그린 그림은 부록 B 에 있다."
+      - h: "3.1.5 Graph Communities → Community Summaries"
+      - "다음 단계는 **커뮤니티 계층의 커뮤니티마다 보고서 꼴의 요약을 만든다.** 아주 큰 데이터셋까지 확장되도록 설계한 방법을 쓴다. 이 요약은 데이터셋의 전역 구조와 의미를 이해하는 수단으로서 그 자체로 쓸모가 있다. 특정 질의가 없을 때 이 요약만으로 말뭉치를 파악할 수도 있다. 예를 들어 사용자는 한 수준의 커뮤니티 요약을 훑으며 관심 가는 일반 주제를 찾은 다음, 더 낮은 수준에 연결된 보고서를 읽을 수 있다. 그 보고서는 하위 주제마다 추가 세부를 준다. 다만 여기서는 전역 질의에 답하는 데 쓰는 그래프 기반 색인의 일부로서 이 요약이 갖는 쓸모에 초점을 둔다."
+      - "GraphRAG 는 여러 요소 요약(노드, 엣지, 관련 claim 의 요약)을 커뮤니티 요약 템플릿에 넣어 커뮤니티 요약을 생성한다. **더 낮은 수준 커뮤니티의 요약은 더 높은 수준 커뮤니티의 요약을 생성하는 데 쓴다.** 방법은 다음과 같다."
+      - list:
+          - "Leaf-level communities. 리프 수준 커뮤니티의 요소 요약에 우선순위를 매기고, 토큰 한도에 이를 때까지 LLM 컨텍스트 윈도우에 차례로 더한다. 우선순위는 이렇게 매긴다. 커뮤니티의 엣지를 소스 노드와 타깃 노드의 차수(degree)를 합친 값(곧 전체적인 두드러짐)이 큰 순서로 보면서, 엣지마다 소스 노드, 타깃 노드, 엣지 자체, 관련 claim 의 설명을 더한다."
+          - "Higher-level communities. 모든 요소 요약이 컨텍스트 윈도우의 토큰 한도 안에 들어가면, 리프 수준 커뮤니티와 같은 방식으로 커뮤니티 안의 모든 요소 요약을 요약한다. 들어가지 않으면 하위 커뮤니티를 요소 요약 토큰이 많은 순서로 줄 세운다. 그리고 컨텍스트 윈도우에 들어갈 때까지, **하위 커뮤니티의 요소 요약(더 길다)을 그 하위 커뮤니티의 요약(더 짧다)으로 차례로 바꿔 넣는다.**"
+      - h: "3.1.6 Community Summaries → Community Answers → Global Answer"
+      - "사용자 질의가 주어지면, 앞 단계에서 생성한 커뮤니티 요약으로 여러 단계를 거쳐 최종 답을 생성할 수 있다. 커뮤니티 구조가 계층적이므로 서로 다른 수준의 커뮤니티 요약으로 질문에 답할 수도 있다. 그러면 계층적 커뮤니티 구조의 특정 수준이 일반적인 sensemaking 질문에서 요약의 세부와 범위 사이의 균형을 가장 잘 잡는가 하는 물음이 생긴다(4절에서 평가한다)."
+      - "커뮤니티 수준 하나가 주어지면, 어떤 사용자 질의든 그 전역 답은 다음과 같이 생성한다."
+      - list:
+          - "Prepare community summaries. **커뮤니티 요약을 무작위로 섞고, 미리 정한 토큰 크기의 청크로 나눈다.** 이렇게 하면 관련 정보가 컨텍스트 윈도우 하나에 몰리지(그래서 잃을 수도 있지) 않고 여러 청크에 퍼진다."
+          - "Map community answers. **중간 답을 병렬로 생성한다.** LLM 에게는 생성한 답이 대상 질문에 답하는 데 얼마나 도움이 되는지를 나타내는 0~100 사이의 점수도 생성하게 한다. 점수가 0인 답은 걸러 낸다."
+          - "Reduce to global answer. **중간 커뮤니티 답을 도움 점수가 높은 순서로 정렬하고, 토큰 한도에 이를 때까지 새 컨텍스트 윈도우에 차례로 더한다.** 이 최종 컨텍스트로 사용자에게 돌려줄 전역 답을 생성한다."
+      - h: "3.2 Global Sensemaking Question Generation"
+      - "전역 sensemaking 과제에서 RAG 시스템이 얼마나 효과적인지 평가하려고, LLM 으로 말뭉치에 특화된 질문 집합을 생성한다. 이 질문들은 주어진 말뭉치를 높은 수준에서 이해했는지 평가하도록 설계했고, 낮은 수준의 특정 사실을 검색할 필요가 없다. 그 대신 말뭉치와 그 용도를 높은 수준에서 설명한 글을 주고, LLM 에게 RAG 시스템의 가상 사용자 페르소나를 생성하게 한다. 그다음 가상 사용자마다, 그 사용자가 RAG 시스템으로 해내려 할 과제를 LLM 이 명시하게 한다. 마지막으로 **사용자와 과제의 조합마다, 말뭉치 전체를 이해해야 답할 수 있는 질문을 LLM 이 생성하게 한다.** Algorithm 1 이 이 접근을 기술한다."
+      - "Algorithm 1: 질문 생성을 위한 프롬프트 절차"
+      - list:
+          - "1: Input: 말뭉치의 설명, 사용자 수 K, 사용자 한 명의 과제 수 N, (사용자, 과제) 조합 하나의 질문 수 M."
+          - "2: Output: 말뭉치를 전역적으로 이해해야 답할 수 있는 높은 수준의 질문 K × N × M 개의 집합."
+          - "3: procedure GenerateQuestions"
+          - "4: 말뭉치 설명을 바탕으로 LLM 에 프롬프트를 주어 다음을 하게 한다. 1. 데이터셋의 잠재 사용자 K 명의 페르소나를 기술한다. 2. 사용자마다 그 사용자와 관련된 과제 N 개를 찾는다. 3. 사용자 · 과제 쌍마다 높은 수준의 질문 M 개를 생성한다. 이 질문은 말뭉치 전체를 이해해야 답할 수 있고, 낮은 수준의 특정 사실을 검색할 필요가 없다."
+          - "5: 생성한 질문을 모아 데이터셋의 테스트 질문 K × N × M 개를 만든다."
+          - "6: end procedure"
+      - "평가에서는 K = M = N = 5 로 두어, **데이터셋마다 테스트 질문이 모두 125개다.** Table 1 은 두 평가 데이터셋 각각의 예시 질문을 보인다."
+      - table:
+          caption: "Table 1: 대상 데이터셋의 짧은 설명을 바탕으로 LLM 이 생성한 잠재 사용자, 과제, 질문의 예. 질문은 특정 세부가 아닌 전역적 이해를 겨냥한다."
+          head:
+            [
+              "Dataset",
+              "Example activity framing and generation of global sensemaking questions",
+            ]
+          rows:
+            - [
+                "Podcast transcripts",
+                "User: A tech journalist looking for insights and trends in the tech industry / Task: Understanding how tech leaders view the role of policy and regulation / Questions: 1. Which episodes deal primarily with tech policy and government regulation? 2. How do guests perceive the impact of privacy laws on technology development? 3. Do any guests discuss the balance between innovation and ethical considerations? 4. What are the suggested changes to current policies mentioned by the guests? 5. Are collaborations between tech companies and governments discussed and how?",
+              ]
+            - [
+                "News articles",
+                "User: Educator incorporating current affairs into curricula / Task: Teaching about health and wellness / Questions: 1. What current topics in health can be integrated into health education curricula? 2. How do news articles address the concepts of preventive medicine and wellness? 3. Are there examples of health articles that contradict each other, and if so, why? 4. What insights can be gleaned about public health priorities based on news coverage? 5. How can educators use the dataset to highlight the importance of health literacy?",
+              ]
+      - h: "3.3 Criteria for Evaluating Global Sensemaking"
+      - "활동을 바탕으로 만든 이 sensemaking 질문에는 정답 기준이 되는 답이 없다. 그래서 **LLM 평가자가 특정 기준에 따라 상대 성능을 판정하는 일대일 비교(head-to-head comparison) 접근을 택한다.** 전역 sensemaking 활동에 바람직한 품질을 담는 목표 기준 세 가지를 설계했다."
+      - "LLM 평가자로 계산하는 일대일 척도의 프롬프트는 부록 F 에 있다. 요약하면 다음과 같다."
+      - list:
+          - "Comprehensiveness(포괄성). 답이 질문의 모든 측면과 세부를 다루려고 얼마나 자세한 내용을 주는가?"
+          - "Diversity(다양성). 답이 질문을 보는 서로 다른 관점과 통찰을 얼마나 다채롭고 풍부하게 주는가?"
+          - "Empowerment. 답이 독자가 주제를 이해하고 근거 있는 판단을 내리도록 얼마나 잘 돕는가?"
+      - "여기에 더해 Directness(직접성)라는 “통제 기준”을 쓴다. 이 기준은 “답이 질문을 얼마나 구체적이고 분명하게 다루는가?” 에 답한다. 쉽게 말해 직접성은 답의 간결함을 일반적인 뜻에서 평가하며, LLM 이 생성한 어떤 요약에도 적용된다. 다른 기준의 결과가 타당한지 판단할 기준점 구실을 하도록 넣었다. **직접성은 사실상 포괄성 · 다양성과 반대 방향이다. 그래서 어떤 방법도 네 기준 모두에서 이기리라고는 기대하지 않는다.**"
+      - "평가에서는 LLM 에 질문과, 경쟁하는 두 시스템이 생성한 답을 준다. 그리고 기준에 따라 두 답을 비교한 뒤 어느 답이 나은지 최종 판정을 내리게 한다. LLM 은 승자를 가리거나, 두 답이 근본적으로 비슷하면 무승부를 돌려준다. LLM 생성에 본래 있는 확률적 변동을 감안해, 비교마다 여러 번 반복해 돌리고 결과를 반복과 질문에 걸쳐 평균한다. 예시 질문 하나의 답들을 LLM 이 평가한 예는 부록 D 에 있다."
+  - heading: "4 Analysis"
+    body:
+      - h: "4.1 Experiment 1"
+      - h: "4.1.1 Datasets"
+      - "**100만 토큰 규모의 데이터셋 두 개를 골랐다.** 둘 다 사용자가 실제 활동에서 마주칠 만한 말뭉치를 대표한다."
+      - "Podcast transcripts. Behind the Tech with Kevin Scott 의 공개 녹취록이다. Microsoft CTO Kevin Scott 이 과학과 기술 분야를 이끄는 여러 인물과 나눈 대화를 담은 팟캐스트다 (Scott, 2024). 이 말뭉치는 600 토큰짜리 텍스트 청크 1669개로 나누었고, 청크 사이에 100 토큰이 겹친다(약 100만 토큰)."
+      - "News articles. 2013년 9월부터 2023년 12월까지 발행된 뉴스 기사로 이루어진 벤치마크 데이터셋이다. 엔터테인먼트, 비즈니스, 스포츠, 기술, 건강, 과학 등 여러 범주에 걸친다 (Tang and Yang, 2024). 이 말뭉치는 600 토큰짜리 텍스트 청크 3197개로 나누었고, 청크 사이에 100 토큰이 겹친다(약 170만 토큰)."
+      - h: "4.1.2 Conditions"
+      - "**여섯 조건을 비교했다.** 서로 다른 네 그래프 커뮤니티 수준의 GraphRAG (C0, C1, C2, C3), map-reduce 접근을 원문 텍스트에 바로 적용하는 텍스트 요약(text summarization) 방법 (TS), 벡터 RAG 인 “semantic search” 접근 (SS)이다."
+      - list:
+          - "C0. 루트 수준 커뮤니티 요약(수가 가장 적다)으로 사용자 질의에 답한다."
+          - "C1. 높은 수준 커뮤니티 요약으로 질의에 답한다. C0 의 하위 커뮤니티가 있으면 그것이고, 없으면 C0 커뮤니티를 아래로 투영한 것이다."
+          - "C2. 중간 수준 커뮤니티 요약으로 질의에 답한다. C1 의 하위 커뮤니티가 있으면 그것이고, 없으면 C1 커뮤니티를 아래로 투영한 것이다."
+          - "C3. 낮은 수준 커뮤니티 요약(수가 가장 많다)으로 질의에 답한다. C2 의 하위 커뮤니티가 있으면 그것이고, 없으면 C2 커뮤니티를 아래로 투영한 것이다."
+          - "TS. 3.1.6절과 같은 방법이다. 다만 map-reduce 요약 단계에서 **(커뮤니티 요약이 아닌) 원문 텍스트를 섞고 청크로 나눈다.**"
+          - "SS. **벡터 RAG 의 한 구현이다.** 텍스트 청크를 검색해서, 정해진 토큰 한도에 이를 때까지 쓸 수 있는 컨텍스트 윈도우에 더한다."
+      - "컨텍스트 윈도우의 크기와 답 생성에 쓰는 프롬프트는 여섯 조건 모두 같다(쓰는 컨텍스트 정보의 종류에 맞게 참조 표기 방식을 조금 고친 것만 다르다). **조건들은 컨텍스트 윈도우의 내용을 만드는 방식만 다르다.**"
+      - "조건 C0-C3 을 받치는 그래프 색인은 엔티티 · 관계 추출용 범용 프롬프트로 만들었다. 엔티티 유형과 few-shot 예시는 데이터의 도메인에 맞췄다."
+      - h: "4.1.3 Configuration"
+      - "커뮤니티 요약, 커뮤니티 답, 전역 답을 생성할 때 **컨텍스트 윈도우 크기를 8k 토큰으로 고정했다**(부록 C 에서 설명한다). 600 토큰 윈도우를 쓴 그래프 색인(A.2절에서 설명한다)은 **Podcast 데이터셋에서 281분이 걸렸다.** 가상 머신(16GB RAM, Intel(R) Xeon(R) Platinum 8171M CPU @ 2.60GHz)에서 돌렸고, gpt-4-turbo 의 공개 OpenAI 엔드포인트(2M TPM, 10k RPM)를 썼다."
+      - "Leiden 커뮤니티 탐지는 graspologic 라이브러리 (Chung et al., 2019)로 구현했다. 그래프 색인과 전역 답을 생성하는 프롬프트는 부록 E 에, LLM 응답을 기준에 따라 평가하는 프롬프트는 부록 F 에 있다. 다음 절에 싣는 결과의 전체 통계 분석은 부록 G 에 있다."
+      - h: "4.2 Experiment 2"
+      - "Experiment 1 의 포괄성과 다양성 결과를 검증하려고, **이 품질들을 claim 기반으로 재는 척도를 구현했다.** factual claim 의 정의는 Ni et al. (2024)을 따른다. **“a statement that explicitly presents some verifiable facts.”** 예를 들어 “캘리포니아와 뉴욕은 재생 에너지 도입에 인센티브를 시행했고, 이는 정책 결정에서 지속 가능성이 갖는 더 넓은 중요성을 보여 준다” 라는 문장에는 factual claim 이 두 개 들어 있다. (1) 캘리포니아는 재생 에너지 도입에 인센티브를 시행했다. (2) 뉴욕은 재생 에너지 도입에 인센티브를 시행했다."
+      - "factual claim 추출에는 Claimify (Metropolitansky and Larson, 2025)를 썼다. Claimify 는 LLM 기반 방법이다. 답에서 factual claim 이 하나 이상 든 문장을 찾고, 그 문장을 단순하고 자기 완결적인 factual claim 으로 분해한다. Experiment 1 의 조건들에서 생성한 답에 Claimify 를 적용했다. 답마다 중복 claim 을 제거한 뒤 고유한 claim 47,075개를 추출했고, 답 하나에 평균 31개다."
+      - "지표 두 가지를 정의했다. 값이 클수록 성능이 좋다."
+      - list:
+          - "1. Comprehensiveness: 각 조건에서 생성한 답에서 추출한 **claim 의 평균 개수**로 잰다."
+          - "2. Diversity: 답마다 claim 을 클러스터링하고 **클러스터의 평균 개수**를 계산해서 잰다."
+      - "클러스터링은 Padmakumar and He (2024)가 설명한 접근을 따랐다. Scikit-learn 이 구현한 agglomerative clustering (Pedregosa et al., 2011)을 쓰는 접근이다. 클러스터는 “complete” linkage 로 병합했다. 곧 두 클러스터에서 가장 먼 점 사이의 최대 거리가 미리 정한 거리 임계값 이하일 때만 합쳤다. 거리 척도는 1 − ROUGE-L 이다. 거리 임계값이 클러스터 수에 영향을 주므로, 여러 임계값에 걸쳐 결과를 보고한다."
+  - heading: "5 Results"
+    body:
+      - h: "5.1 Experiment 1"
+      - "색인 과정의 결과로 Podcast 데이터셋에서는 노드 8,564개와 엣지 20,691개로 이루어진 그래프가 나왔다. News 데이터셋에서는 노드 15,754개와 엣지 19,520개로 이루어진 더 큰 그래프가 나왔다. Table 2 는 각 그래프 커뮤니티 계층의 수준별 커뮤니티 요약 수를 보인다."
+      - fig: "Figure 2: (행 조건)이 (열 조건)을 이긴 일대일 승률(%). 두 데이터셋, 네 지표, 비교마다 질문 125개(각각 다섯 번 반복해 평균했다)에 걸친 값이다. 데이터셋과 지표마다 전체 승자를 굵게 표시했다. 자기 자신을 상대로 한 승률은 계산하지 않았고, 참고용으로 기대값인 50% 를 적었다. 모든 Graph RAG 조건이 포괄성과 다양성에서 naïve RAG 를 앞섰다. 조건 C1-C3 은 답의 포괄성과 다양성에서 TS(그래프 색인 없는 전역 텍스트 요약)보다도 조금 나았다."
+        id: "S5.F2"
+      - table:
+          caption: "Table 2: 컨텍스트 단위의 수(C0-C3 은 커뮤니티 요약, TS 는 텍스트 청크), 그에 해당하는 토큰 수, 최대 토큰 수에서 차지하는 비율(%). 원문 텍스트의 map-reduce 요약은 자원을 가장 많이 쓰는 접근이며 컨텍스트 토큰이 가장 많이 든다. 루트 수준 커뮤니티 요약(C0)은 질의마다 드는 토큰이 극적으로 적다(9x-43x)."
+          head:
+            [
+              "",
+              "Podcast Transcripts · C0",
+              "Podcast Transcripts · C1",
+              "Podcast Transcripts · C2",
+              "Podcast Transcripts · C3",
+              "Podcast Transcripts · TS",
+              "News Articles · C0",
+              "News Articles · C1",
+              "News Articles · C2",
+              "News Articles · C3",
+              "News Articles · TS",
+            ]
+          rows:
+            - [
+                "Units",
+                "34",
+                "367",
+                "969",
+                "1310",
+                "1669",
+                "55",
+                "555",
+                "1797",
+                "2142",
+                "3197",
+              ]
+            - [
+                "Tokens",
+                "26657",
+                "225756",
+                "565720",
+                "746100",
+                "1014611",
+                "39770",
+                "352641",
+                "980898",
+                "1140266",
+                "1707694",
+              ]
+            - [
+                "% Max",
+                "2.6",
+                "22.2",
+                "55.8",
+                "73.5",
+                "100",
+                "2.3",
+                "20.7",
+                "57.4",
+                "66.8",
+                "100",
+              ]
+      - "Global approaches vs. vector RAG. Figure 2 와 Table 6 이 보이듯, **전역 접근은 두 데이터셋 모두에서 포괄성과 다양성 기준으로 기존 벡터 RAG (SS)를 유의하게 앞섰다.** 구체적으로 전역 접근의 **포괄성 승률은 Podcast 녹취록에서 72-83% (p<.001), News 기사에서 72-80% (p<.001)였다. 다양성 승률은 각각 75-82% (p<.001)와 62-71% (p<.01)였다.** 타당성 검사로 쓴 직접성에서는 벡터 RAG 가 모든 비교에서 가장 직접적인 응답을 낸다는 것을 확인했다."
+      - "Empowerment. **Empowerment 비교는 전역 접근 대 벡터 RAG (SS)에서도, GraphRAG 접근 대 원문 텍스트 요약 (TS)에서도 엇갈린 결과를 보였다.** 이 척도에서 LLM 이 한 추론을 LLM 으로 분석해 보니, 구체적인 예시 · 인용문 · 출처를 주는 능력이 사용자가 근거 있는 이해에 이르도록 돕는 핵심으로 판정되었다. 요소 추출 프롬프트를 조정하면 이런 세부를 GraphRAG 색인에 더 많이 남기는 데 도움이 될 수 있다."
+      - "Community summaries vs. source texts. GraphRAG 로 커뮤니티 요약과 원문 텍스트를 비교하면, **커뮤니티 요약은 답의 포괄성과 다양성을 대체로 작지만 일관되게 개선했다.** 루트 수준 요약은 예외다. Podcast 데이터셋의 중간 수준 요약과 News 데이터셋의 낮은 수준 커뮤니티 요약은 포괄성 승률이 각각 57% (p<.001)와 64% (p<.001)였다. 다양성 승률은 Podcast 중간 수준 요약이 57% (p=.036), News 낮은 수준 커뮤니티 요약이 60% (p<.001)였다. Table 2 는 원문 텍스트 요약과 견준 GraphRAG 의 확장성 이점도 보인다. **낮은 수준 커뮤니티 요약(C3)에서 GraphRAG 는 컨텍스트 토큰이 26-33% 덜 들었고, 루트 수준 커뮤니티 요약(C0)에서는 토큰이 97% 넘게 덜 들었다.** 루트 수준 GraphRAG 는 다른 전역 방법보다 성능이 조금 떨어지는 대신, sensemaking 활동의 특징인 반복적 질의응답에 매우 효율적인 방법이 된다. 그러면서도 벡터 RAG 보다 나은 포괄성(승률 72%)과 다양성(승률 62%)을 유지한다."
+      - attach: results
+      - h: "5.2 Experiment 2"
+      - "Table 3 은 조건별로 추출한 claim 의 평균 개수(곧 claim 기반 포괄성 척도)를 보인다. News 와 Podcast 데이터셋 모두에서 **모든 전역 검색 조건(C0-C3)과 원문 텍스트 요약(TS)이 벡터 RAG (SS)보다 포괄성이 높았다.** 차이는 모든 경우에 통계적으로 유의했다(p<.05). 이 결과는 Experiment 1 의 LLM 기반 승률과 맞는다."
+      - "Table 4 는 claim 기반 다양성 척도인 평균 클러스터 수의 결과를 담는다. Podcast 데이터셋에서는 모든 전역 검색 조건이 모든 거리 임계값에서 SS 보다 다양성이 유의하게 높았다(p<.05). Experiment 1 에서 관찰한 승률과 일치한다. 그러나 **News 데이터셋에서는 C0 만 모든 거리 임계값에서 SS 를 유의하게 앞섰다**(p<.05). C1-C3 도 SS 보다 평균 클러스터 수가 많았지만, 차이는 일부 거리 임계값에서만 통계적으로 유의했다. Experiment 1 에서는 News 데이터셋에서 C0 뿐 아니라 모든 전역 검색 조건이 SS 를 유의하게 앞섰다. 다만 SS 와 전역 검색 조건 사이의 평균 다양성 점수 차이는 Podcast 데이터셋보다 News 데이터셋에서 더 작았다. 방향으로는 claim 기반 결과와 맞는다."
+      - "포괄성과 다양성 모두, 두 데이터셋 모두에서 **전역 검색 조건들 사이에도, 전역 검색과 TS 사이에도 통계적으로 유의한 차이는 관찰되지 않았다.**"
+      - "마지막으로 Experiment 1 의 쌍별 비교마다, LLM 이 선호한 답이 claim 기반 지표로 본 승자와 일치하는지 검사했다. Experiment 1 의 쌍별 비교는 각각 다섯 번 수행했지만, claim 기반 지표는 비교마다 결과가 하나뿐이다. 그래서 Experiment 1 의 결과를 다수결로 모아 라벨 하나로 만들었다. 예를 들어 어떤 질문의 포괄성 판정 다섯 번 가운데 세 번을 C0 가 SS 에 이겼다면, C0 를 승자로, SS 를 패자로 라벨을 붙였다. 그러나 C0 가 두 번 이기고 SS 가 한 번 이기고 두 번 비겼다면 과반 결과가 없으므로 최종 라벨은 무승부다."
+      - "claim 기반 지표에서는 정확한 무승부가 드물었다. 한 가지 해법은 임계값으로 무승부를 정의하는 것이다(예: 조건 A 와 조건 B 의 claim 기반 결과 사이의 절대 차이가 x 이하여야 한다). 그러나 결과가 임계값 선택에 민감했다. 그래서 모은 LLM 라벨이 무승부가 아닌 경우에 초점을 맞췄다. 이런 경우는 쌍별 비교 가운데 포괄성에서 33%, 다양성에서 39% 다. 이 경우들에서 **모은 LLM 라벨은 포괄성에서 쌍별 비교의 78%, 다양성에서 69-70% (모든 거리 임계값에 걸쳐)가 claim 기반 라벨과 일치했다.** 중간 정도로 강한 일치다."
+      - table:
+          caption: "Table 3: 추출한 claim 의 평균 개수. 조건과 데이터셋 종류별로 적었다. 굵은 값은 각 열의 최고 점수다."
+          head:
+            [
+              "Condition",
+              "Average Number of Claims · News Articles",
+              "Average Number of Claims · Podcast Transcripts",
+            ]
+          rows:
+            - ["C0", "34.18", "32.21"]
+            - ["C1", "32.50", "32.20"]
+            - ["C2", "31.62", "32.46"]
+            - ["C3", "33.14", "32.28"]
+            - ["TS", "32.89", "31.39"]
+            - ["SS", "25.23", "26.50"]
+      - table:
+          caption: "Table 4: 여러 거리 임계값에 걸친 평균 클러스터 수. 조건과 데이터셋 종류별로 적었다. 굵은 값은 각 행의 최고 점수다."
+          head:
+            [
+              "Dataset",
+              "Distance Threshold",
+              "Average Number of Clusters · C0",
+              "Average Number of Clusters · C1",
+              "Average Number of Clusters · C2",
+              "Average Number of Clusters · C3",
+              "Average Number of Clusters · TS",
+              "Average Number of Clusters · SS",
+            ]
+          rows:
+            - [
+                "News Articles",
+                "0.5",
+                "23.42",
+                "21.85",
+                "21.90",
+                "22.13",
+                "21.80",
+                "17.92",
+              ]
+            - [
+                "News Articles",
+                "0.6",
+                "21.65",
+                "20.38",
+                "20.30",
+                "20.52",
+                "20.13",
+                "16.78",
+              ]
+            - [
+                "News Articles",
+                "0.7",
+                "20.19",
+                "19.06",
+                "19.03",
+                "19.13",
+                "18.62",
+                "15.80",
+              ]
+            - [
+                "News Articles",
+                "0.8",
+                "18.86",
+                "17.78",
+                "17.82",
+                "17.79",
+                "17.30",
+                "14.80",
+              ]
+            - [
+                "Podcast Transcripts",
+                "0.5",
+                "23.16",
+                "22.62",
+                "22.52",
+                "21.93",
+                "21.14",
+                "18.55",
+              ]
+            - [
+                "Podcast Transcripts",
+                "0.6",
+                "21.65",
+                "21.33",
+                "21.21",
+                "20.62",
+                "19.70",
+                "17.39",
+              ]
+            - [
+                "Podcast Transcripts",
+                "0.7",
+                "20.41",
+                "20.04",
+                "19.79",
+                "19.22",
+                "18.08",
+                "16.28",
+              ]
+            - [
+                "Podcast Transcripts",
+                "0.8",
+                "19.26",
+                "18.77",
+                "18.46",
+                "17.89",
+                "16.66",
+                "15.07",
+              ]
+  - heading: "6 Discussion"
+    body:
+      - h: "6.1 Limitations of evaluation approach"
+      - "지금까지의 평가는 **각각 약 100만 토큰을 담은 두 말뭉치에 특화된 sensemaking 질문**에 초점을 맞췄다. 사용 사례가 다른 여러 도메인의 데이터셋으로 성능이 어떻게 일반화되는지 이해하려면 연구가 더 필요하다. **지어낸 내용의 비율(fabrication rate)을 비교**하면, 예컨대 SelfCheckGPT (Manakul et al., 2023) 같은 접근을 쓰면, 지금의 분석이 더 탄탄해질 것이다."
+      - h: "6.2 Future work"
+      - "지금의 GraphRAG 접근을 받치는 그래프 색인, 풍부한 텍스트 주석, 계층적 커뮤니티 구조는 다듬고 응용할 여지가 많다. 사용자 질의와 그래프 주석을 임베딩 기반으로 매칭해 더 국소적으로 동작하는 RAG 접근도 여기에 든다. 특히 **임베딩 기반 매칭과 그때그때(just-in-time) 하는 커뮤니티 보고서 생성을 결합**한 다음 map-reduce 요약 메커니즘을 쓰는 하이브리드 RAG 방식에 가능성이 있다고 본다. 이 “roll-up” 접근은 커뮤니티 계층의 여러 수준에 걸쳐 확장할 수도 있다. 또 더 높은 수준의 커뮤니티 요약에 담긴 information scent(정보의 단서)를 따라가는, 더 탐색적인 “drill down” 메커니즘으로 구현할 수도 있다."
+      - "Broader impacts. 큰 문서 모음을 두고 질문에 답하는 메커니즘인 만큼, **생성한 답이 원본 데이터를 정확히 대표하지 못하면 뒤따르는 sensemaking 과 의사 결정 과제에 위험이 있다.** 시스템을 쓸 때는 AI 를 썼다는 사실과 출력에 오류가 있을 수 있다는 점을 분명히 밝혀야 한다. 그러나 벡터 RAG 와 견주면, GraphRAG 는 전역적 성격의 질문에서 이런 후속 위험을 줄이는 방법으로서 가능성을 보인다. 그런 질문은 GraphRAG 가 아니면, 검색한 사실의 표본이 전역 요약인 것처럼 잘못 제시된 채로 답이 나올 수 있다."
+  - heading: "7 Conclusion"
+    body:
+      - "GraphRAG 를 제시했다. GraphRAG 는 지식 그래프 생성과 query-focused summarization(QFS)을 결합해, 텍스트 말뭉치 전체에 걸친 사람의 sensemaking 을 돕는 RAG 접근이다. 초기 평가는 **답의 포괄성과 다양성 모두에서 벡터 RAG baseline 보다 크게 개선됨**을 보인다. 원문 텍스트를 map-reduce 로 요약하는, 전역적이지만 그래프는 없는 접근과 견주어도 유리했다. 같은 데이터셋에 전역 질의를 많이 던져야 하는 상황에서는, 엔티티 기반 그래프 색인의 루트 수준 커뮤니티 요약이 데이터 색인이 된다. 이 색인은 벡터 RAG 보다 우수하고, **다른 전역 방법에 견줄 만한 성능을 훨씬 적은 토큰 비용으로 낸다.**"
+citations:
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive nlp tasks"
+    as: "RAG 를 제안한 연구"
+    group: "RAG 일반"
+  - ref: "Liu et al., 2023"
+    title: "Lost in the middle: How language models use long contexts"
+    as: "컨텍스트 윈도우(한 번에 처리하는 토큰의 최대 개수)를 설명한 자리"
+    group: "RAG 일반"
+    arxiv: "2307.03172"
+  - ref: "Kuratov et al., 2024"
+    title: "In search of needles in a 11m haystack: Recurrent memory finds what llms miss"
+    as: "컨텍스트 윈도우(한 번에 처리하는 토큰의 최대 개수)를 설명한 자리"
+    group: "RAG 일반"
+  - ref: "Dang, 2006"
+    title: "Duc 2005: Evaluation of question-focused summarization systems"
+    as: "질의와 검색한 레코드로 응답을 생성한다는 대목의 근거"
+    group: "요약 연구"
+  - ref: "Yao et al., 2017"
+    title: "Recent advances in document summarization"
+    as: "질의와 검색한 레코드로 응답을 생성한다는 대목의 근거"
+    group: "요약 연구"
+  - ref: "Baumel et al., 2018"
+    title: "Query focused abstractive summarization: Incorporating query relevance, multi-document coverage, and summary length constraints into seq2seq models"
+    as: "질의와 검색한 레코드로 응답을 생성한다는 대목의 근거"
+    group: "요약 연구"
+    arxiv: "1801.07704"
+  - ref: "Laskar et al., 2020"
+    title: "Query focused abstractive summarization via incorporating query relevance and transfer learning with transformer models"
+    as: "질의와 검색한 레코드로 응답을 생성한다는 대목의 근거"
+    group: "요약 연구"
+  - ref: "Klein et al., 2006"
+    title: "Making sense of sensemaking 1: Alternative perspectives"
+    as: "sensemaking 과제의 정의를 따온 연구"
+    group: "sensemaking"
+  - ref: "Brown et al., 2020"
+    title: "Language models are few-shot learners"
+    as: "sensemaking 에 뛰어난 LLM 의 예 — GPT"
+    group: "LLM"
+  - ref: "Achiam et al., 2023"
+    title: "Gpt-4 technical report"
+    as: "sensemaking 에 뛰어난 LLM 의 예 — GPT"
+    group: "LLM"
+    arxiv: "2303.08774"
+  - ref: "Touvron et al., 2023"
+    title: "Llama 2: Open foundation and fine-tuned chat models"
+    as: "sensemaking 에 뛰어난 LLM 의 예 — Llama"
+    group: "LLM"
+    arxiv: "2307.09288"
+  - ref: "Anil et al., 2023"
+    title: "Gemini: a family of highly capable multimodal models"
+    as: "sensemaking 에 뛰어난 LLM 의 예 — Gemini"
+    group: "LLM"
+    arxiv: "2312.11805"
+  - ref: "Microsoft, 2023"
+    title: "The impact of large language models on scientific discovery: a preliminary study using gpt-4"
+    as: "LLM 이 sensemaking 에 뛰어난 분야의 예 — 과학적 발견"
+    group: "sensemaking"
+  - ref: "Ranade and Joshi, 2023"
+    title: "Fabula: Intelligence report generation using retrieval-augmented narrative construction"
+    as: "LLM 이 sensemaking 에 뛰어난 분야의 예 — 정보 분석"
+    group: "sensemaking"
+    arxiv: "2310.13848"
+  - ref: "Zheng et al., 2024"
+    title: "Judging llm-as-a-judge with mt-bench and chatbot arena"
+    as: "정답이 없는 질문의 평가에 응용한 LLM-as-a-judge 기법"
+    group: "평가"
+  - ref: "LangChain, 2024"
+    title: "Langchain graphs"
+    as: "GraphRAG 접근을 확장으로 쓸 수 있는 오픈소스 라이브러리"
+    group: "오픈소스 구현"
+  - ref: "LlamaIndex, 2024"
+    title: "GraphRAG Implementation with LlamaIndex - V2"
+    as: "GraphRAG 접근을 확장으로 쓸 수 있는 오픈소스 라이브러리"
+    group: "오픈소스 구현"
+  - ref: "NebulaGraph, 2024"
+    title: "Nebulagraph launches industry-first graph rag: Retrieval-augmented generation with llm based on knowledge graphs"
+    as: "GraphRAG 접근을 확장으로 쓸 수 있는 오픈소스 라이브러리"
+    group: "오픈소스 구현"
+  - ref: "Neo4J, 2024"
+    title: "Get started with graphrag: Neo4j’s ecosystem tools"
+    as: "GraphRAG 접근을 확장으로 쓸 수 있는 오픈소스 라이브러리"
+    group: "오픈소스 구현"
+results:
+  - kind: bars
+    title: 전역 방법이 벡터 RAG 를 이긴 비율
+    baseline: 벡터 RAG
+    note: GraphRAG 네 층과 원문 요약의 승률 범위 · 50% 를 넘으면 이긴 것
+    unit: "%"
+    digits: 0
+    max: 100
+    reference:
+      label: 비김
+      value: 50
+    rows:
+      - label: 포괄성 · 팟캐스트
+        range:
+          - 72
+          - 83
+      - label: 포괄성 · 뉴스
+        range:
+          - 72
+          - 80
+      - label: 다양성 · 팟캐스트
+        range:
+          - 75
+          - 82
+      - label: 다양성 · 뉴스
+        range:
+          - 62
+          - 71
+  - kind: bars
+    title: 질문 하나가 읽는 토큰
+    baseline: 원문 요약
+    note: 팟캐스트 말뭉치 · 원문 요약이 읽는 양을 100% 로 둔 비율 · 작을수록 싸다
+    unit: "%"
+    digits: 1
+    max: 100
+    rows:
+      - label: C0 · 맨 위
+        detail: 요약 34개 · 26,657 토큰
+        value: 2.6
+      - label: C1
+        detail: 요약 367개 · 225,756 토큰
+        value: 22.2
+      - label: C2
+        detail: 요약 969개 · 565,720 토큰
+        value: 55.8
+      - label: C3 · 맨 아래
+        detail: 요약 1,310개 · 746,100 토큰
+        value: 73.5
+      - label: 원문 요약
+        detail: 조각 1,669개 · 1,014,611 토큰
+        value: 100
+        tone: base
+caveats:
+  - lead: 곧바로 답하는 정도는 벡터 RAG 가 가장 높다.
+    body:
+      - 판정 기준에는 **직접성**도 있었다. 답이 질문에 얼마나 곧바로, 분명하게 답하는가이다. 이 기준에서는 모든 비교에서 벡터 RAG 가 가장 높았다.
+      - 논문은 직접성이 포괄성 · 다양성과 맞바꾸는 관계라고 본다. 넓게 훑는 답과 곧은 답 가운데 무엇이 필요한지가 선택을 가른다.
+  - lead: 그래프가 더한 몫은 벡터 RAG 와의 차이보다 작다.
+    body:
+      - 그래프 없이 원문 전체를 요약하는 방법도 벡터 RAG 를 비슷한 폭으로 이겼다. 위 72~83% 범위에 이 방법이 함께 들어 있다.
+      - GraphRAG 를 이 방법과 직접 견주면 포괄성 승률이 57%(팟캐스트, 중간 층), 64%(뉴스, 아래 층)다. 커뮤니티 요약의 뚜렷한 이득은 읽는 토큰이 주는 쪽에 있다.
+  - lead: 문서가 바뀌면 커뮤니티를 다시 만든다.
+    body:
+      - 커뮤니티와 그 요약은 그래프 전체의 모양에서 나온다. 문서를 더하면 그래프가 바뀐다. 그러면 커뮤니티 나누기와 요약 쓰기를 다시 한다. 다음 연구인 LightRAG 가 이 비용을 문제로 삼았다.
+  - lead: 사실 하나를 찾는 질문에서는 벡터 RAG 보다 낮게 나온다.
+    body:
+      - 다른 연구가 같은 조건에서 쟀다. 사실 조회의 정확도가 소설에서 49.29 대 60.92, 의학에서 38.63 대 64.73 이다. 뒤의 값이 벡터 RAG + 리랭크다. 아래 '다른 연구가 잰 값'에 표가 있다.
+      - GraphRAG 가 값을 하는 곳은 전역 질문이 많은 곳이다. 말뭉치의 주제 · 경향 · 쟁점을 묻는 분석이 그렇다.
+shared:
+  bench:
+    - 49.29
+    - 50.93
+    - 64.4
+    - 39.1
+    - 38.63
+    - 47.04
+    - 41.87
+    - 53.11
+  qa:
+    - 46.9
+    - 48.1
+    - 38.5
+    - 58.6
+    - 68.6
+    - 11.2
+    - 23.0
+    - 49.6
+  cost:
+    indexTokensM: 115.5
+    indexMin: 277.0
+    querySec: 10.7
+    gpuGb: 3.7

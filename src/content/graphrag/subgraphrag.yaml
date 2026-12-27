@@ -1,0 +1,1219 @@
+name: SubgraphRAG
+paper: "Simple Is Effective: The Roles of Graphs and Large Language Models in Knowledge-Graph-Based Retrieval-Augmented Generation"
+authors:
+  - Mufei Li
+  - Siqi Miao
+  - Pan Li
+org: Georgia Institute of Technology
+submitted: 2024-10-28
+venue: ICLR 2025
+arxiv: "2410.20724"
+version: 4
+code: https://github.com/Graph-COM/SubgraphRAG
+license: cc-by
+family: learned
+relations:
+  cites:
+    - g-retriever
+    - gnn-rag
+    - ms-graphrag
+    - rog
+    - tog
+  baselines:
+    - g-retriever
+    - gnn-rag
+    - rog
+    - tog
+why:
+  result: 미세조정 없이 WebQSP 에서 최고 성능(SOTA)을 냈다. GPT-4o 같은 큰 LLM 을 붙이면 이전 최고 방법보다 Macro-F1 이 최대 12%, Hit 이 최대 9% 높다.
+  contribution: 가벼운 MLP 가 지식 그래프의 트리플마다 점수를 병렬로 매겨 상위 K개를 부분 그래프로 뽑는다. LLM 은 미세조정 없이 그 트리플 목록을 읽고 한 번의 호출로 답한다.
+  problem: 지식 그래프 검색을 LLM 에 맡기면 호출이 많아 느리고, 가벼운 모델에 맡기면 추론이 약하다. 경로처럼 꼴이 정해진 부분 그래프만 뽑으면 답의 근거를 놓친다.
+  baseline:
+    name: RoG
+    text: 기준은 RoG 다. LLM 을 미세조정해 관계 경로를 예측하고, 그 경로를 따라 지식 그래프를 검색해 답한다.
+kpis:
+  - label: WebQSP Macro-F1 향상
+    value: 최대 12%
+    note: 이전 SOTA 대비 · Llama3.1-70B-Instruct 나 GPT-4o 를 붙였을 때 · 높을수록 좋다
+  - label: 검색 속도
+    value: 10~100배 빠름
+    note: 견준 값은 GNN-RAG 등 다른 baseline 의 검색 시간 · 원문 표현은 one to two orders of magnitude
+  - label: 질문 하나의 LLM 호출
+    value: 1회
+    note: ToG 는 6~8회 · 적을수록 빠르고 싸다
+  - label: 검색 결과에 없는 정답의 비율
+    value: 1%
+    note: RoG 는 10% 초과 · CWQ-sub · 낮을수록 답이 검색한 근거에 붙어 있다
+abstract:
+  - 대규모 언어 모델(LLM)은 추론 능력이 뛰어나지만 환각(hallucination)과 낡은 지식 같은 한계가 있다. 지식 그래프(KG) 기반 검색 증강 생성(RAG)은 LLM 의 출력이 KG 의 구조화된 외부 지식에 근거하게 해서 이 문제를 다룬다. 그러나 **현재의 KG 기반 RAG 프레임워크는 LLM 이 소화할 만큼의 관련 그래프 정보를 찾아낼 때, 검색의 효과와 효율 사이의 trade-off 를 여전히 잘 맞추지 못한다.** SubgraphRAG 를 소개한다. SubgraphRAG 는 부분 그래프를 검색하고 추론과 답 예측에 LLM 을 쓰는 KG 기반 RAG 프레임워크를 확장한 것이다. 이 접근은 **가벼운 다층 퍼셉트론(MLP)에 트리플 점수를 병렬로 매기는 방식을 결합해 부분 그래프를 효율적이고 유연하게 검색한다.** 동시에 방향이 있는 구조적 거리를 인코딩해 검색의 효과를 높인다. 검색하는 부분 그래프의 크기는 질의가 필요로 하는 양과 뒷단 LLM 의 능력에 맞춰 유연하게 조절할 수 있다. 이 설계는 모델 복잡도와 추론 능력 사이의 균형을 잡아, 검색 과정이 규모에 맞게 확장되고 일반화되게 한다. 특히 이렇게 검색한 부분 그래프를 바탕으로 **Llama3.1-8B-Instruct 같은 작은 LLM 은 설명 가능한 추론과 함께 경쟁력 있는 결과를 내고, GPT-4o 같은 큰 모델은 이전 baseline 과 비교해 state-of-the-art 정확도를 달성한다.** 모두 미세조정 없이 얻은 결과다. WebQSP 와 CWQ 벤치마크에서 한 폭넓은 평가는 SubgraphRAG 가 환각을 줄이고 응답의 근거를 강화해서 효율, 정확도, 신뢰성에서 강점이 있음을 보인다. 구현은 https://github.com/Graph-COM/SubgraphRAG 에 있다.
+sections:
+  - heading: 1 Introduction
+    body:
+      - 대규모 언어 모델(LLM)은 갈수록 놀라운 능력을 보여 왔다 (Brown et al., 2020; Kojima et al., 2022; Wei et al., 2022; Bubeck et al., 2023; Yao et al., 2023; Huang & Chang, 2023). 그러나 환각 (Ji et al., 2023; Huang et al., 2023; Zhang et al., 2023), 낡은 지식 (Dhingra et al., 2022; Kasai et al., 2023), 도메인 전문성 부족 (Li et al., 2023b) 같은 문제가 **LLM 의 신뢰성을 떨어뜨린다.** 검색 증강 생성(RAG)은 LLM 의 출력이 외부 지식 소스에 근거하게 해서 이 문제를 줄이는 유망한 전략으로 떠올랐다 (Shuster et al., 2021; Borgeaud et al., 2022; Vu et al., 2024; Gao et al., 2024b).
+      - 텍스트 기반 RAG 도 효과가 있지만, 그래프 기반 구조는 지식을 정리하는 더 효율적인 대안이다 (Chein & Mugnier, 2008). 그래프는 관계를 명시적으로 표현하기 쉽고, 정보의 중복을 줄이며, 더 유연하게 갱신할 수 있다 (Robinson et al., 2015). 최근 연구들은 그래프 구조의 지식, 특히 지식 그래프(KG)를 RAG 의 자원으로 쓰는 방법을 탐구했다 (Pan et al., 2024; Peng et al., 2024; Edge et al., 2024). 그러나 **KG 에서 정보를 검색하는 일에는 고유한 어려움이 있어서, 효과적이고 효율적인 KG 기반 RAG 프레임워크의 개발은 아직 제한적이다.**
+      - 첫째, BM25 (Robertson et al., 1994; Robertson & Zaragoza, 2009)와 dense retrieval (Karpukhin et al., 2020) 같은 전통적인 텍스트 검색 방법은 복잡한 추론 과제에서 LLM 을 뒷받침하기에 부족하다 (Sun et al., 2018). 예를 들어 “What is the most famous painting by a contemporary of Michelangelo and Raphael?” 같은 질의는 두 사람과 같은 시대를 산 작가들의 작품을 검색하는 것으로 끝나지 않는다. Michelangelo 와 Raphael 자신을 넘어선 관계까지 추론해야 한다. 따라서 **KG 검색은 기본적인 entity linking 을 넘어선다. 추론을 뒷받침하려면 multi-hop 으로 이어지고 의미상 관련 있는 관계로 연결된, 멀리 떨어진(nonlocal) 엔티티까지 뽑아내야 한다** (Jiang et al., 2023a; Luo et al., 2024b; Sun et al., 2024a). 이런 정보는 대개 KG 의 부분 그래프로 표현하는 것이 가장 좋고, 부분 그래프를 검색해 두면 뒷단의 추론이 더 효과적이다.
+      - fig: "Figure 1: SubgraphRAG 프레임워크. 검색한 부분 그래프는 꼴과 크기가 유연하고, 병렬로 뽑아낸 트리플로 이루어진다. 이 예의 부분 그래프는 경로 하나를 넘어서는 복잡한 꼴이다."
+        id: S1.F1
+      - 둘째, **KG 기반 RAG 는 계산 측면에서 큰 어려움을 겪는다.** 온라인 질의를 처리하고 KG 의 동적인 갱신 (Trivedi et al., 2017; Liang et al., 2024)에 적응하려면, 지연 시간 요구를 지키면서 관련 있는 구조 정보를 효율적으로 찾아내야 한다. 실용적인 KG 기반 RAG 프레임워크를 설계할 때 이 점이 결정적이다. locality-sensitive hashing (Indyk & Motwani, 1998) 같은 효율적인 근사 최근접 이웃 탐색 방법은 구조를 뽑아내는 데에는 맞지 않는다.
+      - 셋째, **검색한 구조 정보는 질의에 답하는 데 필요한 핵심 근거를 담으면서도 LLM 이 추론으로 감당할 수 있는 분량을 넘지 않아야 한다.** 컨텍스트 윈도우를 그저 넓히기만 하면 계산 비용이 늘어난다. 또한 무관한 정보가 들어와 RAG 성능이 떨어질 수 있고 (Xu et al., 2024), “lost in the middle” 현상이 생긴다 (Liu et al., 2024b). 이런 문제를 막으려면 중복된 구조 정보를 가지치기해서, LLM 이 처리할 수 있는 한도 안에 관련 있는 근거만 남겨야 한다. 그러면 정확도가 오르고 LLM 의 환각을 피할 수 있다.
+      - "기존 KG 기반 RAG 프레임워크는 검색과, 검색한 데이터를 놓고 하는 추론 사이의 균형을 잘 잡지 못하는 경우가 많다. 그래서 위의 어려움을 다루는 데 한계가 있다. 예를 들어 **많은 접근이 KG 를 반복해서 탐색하느라 LLM 을 여러 번 호출하고, 그 탓에 질의마다 복잡도가 크게 늘어난다** (Kim et al.; Gao et al., 2024a; Wang et al., 2024; Guo et al., 2024; Ma et al., 2024; Sun et al., 2024a; Jiang et al., 2024; Jin et al., 2024; Xiong et al., 2024). 게다가 KG 의 탐색 공간은 큰데 LLM 의 컨텍스트 윈도우는 제한되어 있다. 이 불일치 때문에 LLM 기반 검색은 커버리지(coverage)를 확보하기 어렵다. 반대로 어떤 방법은 Long Short-Term Memory 나 그래프 신경망(Graph Neural Network) 같은 더 가벼운 모델을 검색과 추론 모두에 쓴다 (Zhang et al., 2022; Liu et al., 2024a; Sun et al., 2019). **이 방법들은 더 효율적이지만, 가벼운 모델의 추론 능력이 떨어진다는 제약을 받는다.** 또한 어떤 접근은 편의상 정해진 유형의 부분 그래프(예: 경로)만 검색한다 (Zhang et al., 2022; Luo et al., 2024b). 그러면 LLM 추론에 필요한 핵심 근거의 커버리지가 제한된다. 이 점은 3.1절에서 더 살핀다."
+      - Design Principles. **We argue that there is an inherent tradeoff between model complexity and reasoning capability.** 빠르게 커질 것으로 예상되는 KG 를 효과적으로 탐색하려면 지식 검색기는 가볍고 유연하며 일반화가 잘 되어야 하고, 기초적인 추론 능력도 갖춰야 한다. 그래야 **방대한 양의 무관한 데이터에서 (대략) 관련 있는 정보를 효율적으로 걸러 내고, 복잡한 추론 과제는 LLM 에 넘길 수 있다.** LLM 은 갈수록 정교한 추론 능력을 보이고 있고 앞으로도 더 나아질 것이다. 그럴수록 이 분업은 더 타당해진다. 검색한 정보가 LLM 이 추론으로 감당할 수 있는 분량 안에 들기만 하면, LLM 은 뛰어난 추론 능력으로 더 세밀하게 분석하고, 알맞은 프롬프트를 주면 정확한 답을 낼 수 있다. 이 접근은 전통적인 정보 검색과 추천 파이프라인에서 흔히 쓰는 2단계 Recall & Ranking(거친 것에서 세밀한 것으로) 프레임워크를 확장한 것이다. 핵심적인 진전은 복잡한 질의에 답해야 한다는 요구에 맞게, 단계마다 그 수준에 알맞은 추론 능력을 지닌 AI 모델을 짝지었다는 점이다. 한편 너무 어려운 것으로 드러난 질문에는 위 과정을 반복하는 방식을 쓸 수 있다. 다만 이것은 이 연구의 범위를 벗어난다.
+      - Present Work. 이 논문의 KG 기반 RAG 프레임워크인 **SubgraphRAG (Fig. 1)는 먼저 관련 있는 부분 그래프를 검색하고, 그다음 LLM 이 그 부분 그래프를 놓고 추론하는 파이프라인을 따른다.** 이 접근은 기존의 몇몇 방법 (He et al., 2021; Jiang et al., 2023b)과 닮았다. 그러나 SubgraphRAG 는 앞서 말한 원칙을 지키는 새로운 설계 요소를 넣어 효율과 효과를 모두 크게 높인다. 효율을 위해서는 **가벼운 다층 퍼셉트론(MLP)과 병렬 트리플 점수 매기기를 결합해 부분 그래프를 검색한다. 효과를 위해서는 질의의 topic entity(질의에 직접 나오는 엔티티)에서 잰, 맞춤 설계한 구조적 거리를 구조 특징으로 인코딩한다.** 그 덕분에 이 MLP 검색기는 높은 효율을 유지하면서도, 질의에 답하는 데 핵심인 트리플과 엔티티를 담는 면에서 GNN, LLM, 휴리스틱 탐색 같은 더 복잡한 모델을 앞선다. 또한 검색한 부분 그래프는 꼴이 유연하고, LLM 마다 다른 용량에 맞게 크기를 조절할 수 있다. SubgraphRAG 는 미세조정하지 않은 LLM 을 쓴다. 그래서 일반화 능력, 갱신된 KG 에 적응하는 능력, 블랙박스 LLM 과의 호환성을 유지한다.
+      - SubgraphRAG 를 multi-hop 지식 그래프 질의응답 벤치마크 두 개, WebQSP 와 CWQ 에서 평가한다. 주목할 점은 **미세조정 없이도 Llama3.1-8B-Instruct 같은 작은 모델이 경쟁력 있는 성능을 낸다는 것이다. GPT-4o 같은 큰 모델은 state-of-the-art 결과를 낸다.** 나아가 SubgraphRAG 는 견고한 multi-hop 추론 능력을 보인다. 더 복잡한 multi-hop 질문에서 뛰어나고, 도메인이 달라져도 데이터셋을 넘어 잘 일반화된다. 검색기를 바꿔 가며 한 ablation study 는 이 검색기의 강점을 드러낸다. 이 검색기는 baseline 검색기를 일관되게 앞서며, KGQA 성능이 우수한 핵심 이유다. 또한 이 방법은 지식에 근거한 답과 추론의 설명을 생성해서 환각을 크게 줄인다.
+      - attach: citations
+  - heading: 2 Preliminaries
+    body:
+      - "**KG 는 트리플의 집합으로 나타낼 수 있고, G = {(h, r, t) | h, t ∈ E, r ∈ R} 로 적는다.** 여기서 E 는 엔티티의 집합이고 R 은 관계의 집합이다. 트리플 τ = (h, r, t) 하나는 head 엔티티 h 와 tail 엔티티 t 가 방향이 있는 관계 r 로 이어진다는 사실 하나를 나타낸다. 실제로 엔티티와 관계에는 대개 LLM 이 추론하기 좋은 원문 텍스트 표기(surface form)가 붙어 있다."
+      - KG 기반 RAG 는 KG 의 지식으로 LLM 을 강화한다. 질의 q 가 주어지면 LLM 은 KG 의 트리플로 표현된 관련 지식에 접근해서 q 를 처리할 수 있다. 어려운 점은 **대개 규모가 큰 KG 안에서 관련 지식을 효율적으로 찾고, 추론해서 정확히 예측하는 일**이다.
+      - Entity Linking 은 KG 기반 RAG 의 첫 단계인 경우가 많다. 목표는 질의 q 에 직접 관여하는 엔티티의 집합 T_q ⊂ E 를 찾아내는 것이다. **T_q 의 엔티티를 topic entity 라고 부른다.** q 와 관련 있는 트리플은 대개 T_q 가까이에 있으므로, topic entity 는 검색에 쓸모 있는 inductive bias 가 된다.
+      - Knowledge Graph Question Answering (KGQA)는 KG 기반 RAG 를 평가하는 데 자주 쓰는 중요한 응용이다. 여기서 질의 q 는 어떤 제약을 만족하는 답을 찾아야 하는 질문이다. 답 A_q 는 대개 KG 안의 엔티티 집합에 대응한다. Questions that require multiple triples in the KG as evidence to identify an answer entity are classified as **complex questions**, as they demand **multi-hop reasoning**, in contrast to single-hop questions.
+  - heading: 3 The SubgraphRAG framework
+    body:
+      - 제안하는 프레임워크 SubgraphRAG 는 KG 기반 RAG 에 검색 후 추론(retrieval-and-reasoning) 파이프라인을 채택한다. 구체적으로 질의 q 가 주어지면 **SubgraphRAG 는 먼저 관련 있다고 예측한 지식을 나타내는 부분 그래프 G_q ⊂ G 를 뽑아낸다. 그다음 LLM 이 G_q 를 놓고 추론해서 응답을 생성한다.** 비슷한 파이프라인을 채택한 기존 연구도 있다 (Zhang et al., 2022; Luo et al., 2024b; Wu et al., 2023; Wen et al., 2023). 이 접근의 새로움은 세 가지 핵심 과제를 다루는 데 있다. 첫째, 뽑아낸 부분 그래프 G_q 는 q 에 답하는 데 필요한 근거를 빠짐없이 담으면서 크기 제약 K 를 지키도록 설계했다. K 는 뒷단 LLM 의 용량에 맞춰 조절할 수 있다. 둘째, G_q 를 뽑아내는 일이 매우 효율적이고 확장 가능하다. 셋째, 맞춤 프롬프트로 LLM 이 G_q 를 놓고 추론하고, 근거가 탄탄한 답을 설명과 함께 생성하게 이끈다.
+      - attach: figure
+      - h: 3.1 Efficient, Flexible and Expressive Subgraph Retrieval
+      - Problem Reduction. 부분 그래프 검색 문제를 정식화하고, 효율적으로 풀 수 있는 문제로 환원한다. LLM 은 질의와 근거 부분 그래프를 입력으로 받는 ℙ(· | G_q, q) 를 모델링한다. 질의 q 와 그 답 A_q 가 주어지면, 이 LLM 에 가장 좋은 근거 부분 그래프는 G_q* = argmax_{G_q ⊆ G} ℙ(A_q | G_q, q) 로 적는다. 그러나 이 문제는 풀 수 없다. A_q 를 알아야 하기 때문이다. 그 대신 **아직 보지 못한 미래의 질의에도 일반화되는 부분 그래프 검색기를 학습하는 것**을 목표로 한다.
+      - 구체적으로, 부분 그래프 검색기를 KG 의 부분 그래프 공간 위의 분포 ℚ_θ(· | q, G) 라고 하자. θ 는 파라미터다. 질문-답 쌍의 학습 세트 D 가 주어지면, 부분 그래프 검색기의 학습 문제는 다음 문제로 정식화할 수 있다.
+      - eq: max_θ  𝔼_{(q, A_q) ∼ D, G_q ∼ ℚ_θ(G_q | q, G)}  ℙ(A_q | G_q, q)        (1)
+      - 이 문제는 LLM(ℙ)의 복잡도 때문에 풀기 어렵다. ℙ(A_q | G_q, q) 를 평가하려면 LLM 이 특정한 답 A_q 를 생성해야 한다. 이 평가는 비용이 클 수 있고, 출력 logit 에 접근할 수 있는 그레이박스 · 화이트박스 LLM 에만 적용할 수 있다. 기울기 dℙ/dG_q 를 계산할 수 없다는 점은 말할 것도 없다.
+      - "Eq. 1 의 문제를 풀려고 다음 전략을 택한다. 최적 부분 그래프 G_q* 를 안다면, 최대 가능도 추정(MLE) 원리로 검색기를 학습할 수 있다: max_θ 𝔼_{(q, A_q) ∼ D} ℚ_θ(G_q* | G, q). 그러나 이미 아는 질문-답 쌍 (q, A_q) 에서조차 G_q* 를 구하는 일은 계산이 어렵고 LLM 에 의존한다. 그 대신 **(q, A_q) 로 대리(surrogate) 근거 부분 그래프 G̃(q, A_q) 를 휴리스틱으로 구성하고, MLE 를 바탕으로 검색기를 학습한다.**"
+      - eq: max_θ  𝔼_{(q, A_q) ∼ D}  ℚ_θ(G̃_q | G, q),   where G̃_q = G̃(q, A_q)        (2)
+      - G̃_q 의 한 예는 topic entity T_q 와 정답 엔티티 A_q 사이의 최단 경로다. Eq. 2 는 개념상 Zhang et al. (2022)의 weak supervision(약한 지도)과 비슷하다. 그러나 Eq. 2 의 정식화는 표본으로 뽑는 부분 그래프가 경로 같은 정해진 유형을 따를 필요가 없음을 보인다. 그 대신 **검색기 분포 ℚ_θ 를 트리플 위의 분포들의 곱으로 분해되도록 구성할 수 있다.** 그러면 학습과 추론이 효율적이고, 부분 그래프의 꼴이 유연하며, 부분 그래프의 크기를 조절할 수 있다.
+      - Triple Factorization. 잠재 변수 z_τ = z_τ(G, q) (뒤에서 자세히 설명한다)가 주어졌을 때 **부분 그래프의 분포를 트리플 단위로 분해할 수 있는 검색기**를 채택할 것을 제안한다.
+      - eq: ℚ_θ(G_q | G, q) = ∏_{τ ∈ G_q} p_θ(τ | z_τ, q) · ∏_{τ ∈ G∖G_q} (1 − p_θ(τ | z_τ, q))        (3)
+      - 이 전략은 그래프 생성 모델 연구 (Kipf & Welling, 2016)에서 착안했고, 네 가지 이점이 있다.
+      - list:
+          - Efficiency in Training - Eq. 2 의 문제는 max_θ 𝔼_{(q, A_q) ∼ D} Σ_{τ ∈ G̃_q} log p_θ(τ | z_τ, q) + Σ_{τ ∈ G∖G̃_q} log(1 − p_θ(τ | z_τ, q)) 로 분해할 수 있다.
+          - Efficiency in Sampling - **z_τ 를 계산하고 나면 G 에서 트리플 τ 를 병렬로 고를 수 있다.**
+          - Flexibility - 트리플을 조합하면 임의의 부분 그래프를 이룰 수 있다.
+          - Adjustable Size - K 값을 달리해 상위 K개 트리플로 만든 부분 그래프는 추론 능력이 저마다 다른 여러 LLM 에 맞출 수 있다.
+      - 실제로는 topic entity T_q 가 주어지면 ℚ_θ 를 더 단순하게 만들 수 있다 (He et al., 2021; Jiang et al., 2023b). topic entity 에 가까운 부분 그래프만 고려하는 것이다. 곧 T_q 에서 먼 τ 는 p_θ(τ | z_τ, q) = 0 으로 둔다.
+      - "Relevant Designs. 이전 접근들은 흔히 휴리스틱을 쓰고 특정 유형의 부분 그래프에 집중한다. 제약을 둔 부분 그래프 탐색이 한 예다(예: 연결된 부분 그래프 (He et al., 2024)). topic entity 에서 출발하는 제약 있는 경로 탐색도 있다. 이 탐색은 흔히 경로의 수와 길이에 제약을 걸거나 (Luo et al., 2024b; Mavromatis & Karypis, 2024), 비용이 클 수 있는 반복 과정을 쓴다 (Zhang et al., 2022; Wu et al., 2023; Sun et al., 2024a; Liu et al., 2024a; Sun et al., 2024b). 엔티티를 먼저 고른 뒤 그 엔티티가 유도하는 부분 그래프를 뽑는 방식도 있다. 이때는 한 엔티티가 든 트리플이 전부 함께 포함된다 (Yasunaga et al., 2021; Taunk et al., 2023). **The loss in flexibility narrows the space of possible retrieved subgraphs, which eventually harms the RAG effectiveness.**"
+      - Directional Distance Encoding (DDE). z_τ(G, q) 는 G 가 주어졌을 때 트리플 τ 와 질의 q 의 관계를 모델링한다. 그래프 신경망(GNN)은 이 모델링의 한 가지 선택지다. 엔티티 · 관계 · 질문 임베딩으로 message passing 을 한다 (Yasunaga et al., 2021; Kang et al., 2023; Mavromatis & Karypis, 2024; Liu et al., 2024a). 그러나 GNN 은 표현력에 근본적인 한계가 있다 (Xu et al., 2019; Murphy et al., 2019; Morris et al., 2019; Chen et al., 2020). **결정적인 한계 하나는 엔티티와 topic entity 사이의 거리를 계산하지 못한다는 것이다** (Li et al., 2020). 이 한계는 multi-hop 질의응답에서 특히 문제가 될 수 있다.
+      - τ 와 q 의 구조적 관계는 둘의 의미적 관계를 보완하는 쓸모 있는 정보를 준다. distance encoding 과 labeling trick 은 GNN 의 구조 표현력을 높이는 데 성공했다 (Li et al., 2020; Zhang et al., 2021). 여기서 착안해 **구조적 관계를 모델링하는 z_τ(G, q) 로 DDE 를 제안한다.** topic entity T_q 가 주어지면, s_e^(0) 을 e ∈ T_q 인지 아닌지를 나타내는 one-hot 인코딩이라고 하자. l+1 번째 라운드에서는 특징 전파(feature propagation)를 해서 s_e^(l+1) = MEAN{s_e′^(l) | (e′, ·, e) ∈ G} 를 계산한다. G 에 방향이 있다는 점을 반영하려고 반대 방향으로도 s_e^(r,l+1) = MEAN{s_e′^(r,l) | (e, ·, e′) ∈ G} 를 계산한다. 여기서 s_e^(r,0) = s_e^(0) 이다. 모든 결과를 이어 붙여 최종 엔티티 인코딩 s_e = [s_e^(0) ‖ s_e^(1) ‖ ⋯ ‖ s_e^(r,1) ‖ ⋯] 를 얻는다. 그러면 **h 와 t 의 인코딩을 이어 붙인 트리플 인코딩 z_τ(G, q) = [s_h ‖ s_t] 가 나온다.** 4.1절에서는 z_τ(G, q) 를 계산하는 여러 접근, 곧 GNN, DDE, T_q 의 one-hot 인코딩만 쓰는 방식을 비교하며, DDE 의 성능이 가장 좋다. 추가 그림과 논의는 부록 A 를 본다.
+      - A Lightweight Implementation For p_θ(· | z_τ(G, q), q). 구조 정보와 의미 정보를 통합하는 p_θ 의 가벼운 구현을 제시한다. 이전 접근 (Karpukhin et al., 2020; Gao et al., 2024b)을 따라, 기성의 사전학습된 텍스트 인코더로 KG 의 모든 엔티티와 관계를 그 텍스트 속성을 바탕으로 임베딩한다. 이 의미 텍스트 임베딩은 전처리 단계에서 계산해 벡터 데이터베이스에 저장해 두고, 검색할 때 효율적으로 쓴다. 새 질문 q 가 들어오면 q 를 임베딩해 z_q 를 얻고, 관련된 엔티티와 관계의 임베딩 z_h, z_r, z_t 를 벡터 데이터베이스에서 가져온다. **DDE z_τ 를 계산한 뒤, 이어 붙인 입력 [z_q ‖ z_h ‖ z_r ‖ z_t ‖ z_τ] 를 MLP 에 넣어 이진 분류를 한다.**
+      - Relevant Designs. 몇 가지 대안을 검토했지만, 효율과 KG 갱신에 적응하는 능력이 걱정되어 덜 바람직하다고 판단했다. cross-encoder 는 질문과 검색 후보를 이어 붙여 함께 임베딩하며 (Wolf et al., 2019), 검색 성능이 더 좋을 가능성이 있다. 그러나 임베딩을 미리 계산해 둘 수 없다. 그래서 트리플 검색처럼 검색 후보가 많을 때는 검색 효율이 크게 떨어진다. Li et al. (2023a)는 엔티티와 관계를 따로 임베딩하지 않고 트리플 하나를 통째로 임베딩한다. 그러나 이 접근은 계산과 저장 비용이 더 크고, 기존 엔티티와 관계를 새로 조합한 트리플에는 일반화가 덜 된다. 이 논문의 가벼운 구현은 일반화 능력을 잘 유지하면서 트리플 점수를 빠르게 매긴다.
+      - fig: "Figure 2: SubgraphRAG 에서 쓰는 프롬프트. 구체적인 예는 부록 E 에 있다."
+        id: S3.F2
+      - h: 3.2 Prompting-Based LLM Reasoning
+      - "**G_q 를 이루는 트리플을 선형화한(차례로 늘어놓은) 목록을 프롬프트에 넣어, LLM 이 G_q 를 놓고 추론하게 한다.** 이렇게 하면 LLM 은 검색한 구조화 지식에 추론의 근거를 두고, G_q 안의 엔티티 가운데에서 답 Â_q 를 고른다. 그래서 환각과 낡은 지식 같은 문제가 줄어든다 (Lin et al., 2019; Shuster et al., 2021; Vu et al., 2024). 구체적으로는 LLM 에 프롬프트를 주어 답과 더불어 지식에 근거한 설명도 생성하게 한다. 이것이 환각을 한층 더 효과적으로 줄인다. in-context learning(ICL) (Brown et al., 2020)을 채택하고, 설명 시연(demonstration)이 든 전용 프롬프트 템플릿을 설계해 LLM 의 추론을 이끈다(Fig. 2 참고)."
+      - "**LLM 을 미세조정하지 않으므로 계산 비용이 줄고, state-of-the-art(SOTA) 블랙박스 LLM 을 쓸 수 있으며, 처음 보는 KG 에도 일반화되는 능력이 유지된다.** 미세조정에는 예측 정확도를 높이는 대가로 일반적인 추론 능력과 설명 능력을 잃을 위험도 있다. 실제 질의응답 과제에서는 품질 좋은 텍스트 설명을 대개 구할 수 없다. 그래서 미세조정에 의존하는 이전 KG 기반 RAG 접근은 추가 학습 데이터로 쓸 설명을 생성하려고, 미세조정하지 않은 더 큰 LLM(예: GPT-4)에 기대는 경우가 많다 (Luo et al., 2024b)."
+      - 검색하는 부분 그래프의 크기 K 를 보자. K 를 키우면 원리상 관련 정보의 커버리지가 좋아진다. 그러나 LLM 의 추론을 해칠 수 있는 무관한 정보도 더 많이 들어올 위험이 있다 (Xu et al., 2024; Liu et al., 2024b). LLM 마다 컨텍스트 윈도우의 크기가 본래 다르고, 긴 컨텍스트의 검색 결과를 놓고 추론하는 능력도 서로 다르다 (Dubey et al., 2024). 따라서 **SubgraphRAG 검색기의 학습은 LLM 과 무관하지만, 크기 K 는 LLM 과 제약 조건에 맞게 알맞게 골라야 한다.** 4.2절에서는 더 강력한 LLM 일수록 더 큰 부분 그래프를 넣었을 때 이득을 본다는 것을 실험으로 확인한다. 이것은 SubgraphRAG 에서 부분 그래프의 크기를 조절할 수 있다는 점의 이점을 보인다.
+  - heading: 4 Experiments
+    body:
+      - KG 기반 RAG 에 본래 따르는 여러 어려움을 SubgraphRAG 가 얼마나 효과적이고 효율적으로 다루는지 살피도록 실험을 설계했다. 검색과 추론 두 측면을 모두 다룬다. Q1) 전반적으로, KG 기반 RAG 가 요구하는 정확도와 낮은 지연 시간을 맞추려 할 때 SubgraphRAG 는 관련 정보를 효과적이고 효율적으로 검색하는가? Q2) multi-hop 추론과 여러 topic entity 가 얽힌 복잡한 질문에서, SubgraphRAG 는 구조 정보를 제대로 통합해 효과적으로 검색하는가? Q3) SubgraphRAG 는 KGQA 과제에서 얼마나 효과적이며, 정확도는 여러 요인에 어떤 영향을 받는가? Q4) 이 파이프라인은 질의응답에서 지식에 근거한 효과적인 설명을 어느 정도까지 줄 수 있는가?
+      - Datasets. multi-hop 추론이 필요한, 널리 쓰이고 어려운 KGQA 벤치마크 두 개를 쓴다. WebQSP (Yih et al., 2016)와 CWQ (Talmor & Berant, 2018)다. 두 벤치마크 모두 바탕 KG 로 Freebase (Bollacker et al., 2008)를 쓴다. LLM 추론기(reasoner)가 지식에 근거해 환각 없이 질문에 답하는 능력을 평가하려고 **WebQSP-sub 와 CWQ-sub 를 도입한다. 정답 엔티티가 KG 에 없는 표본을 뺀 데이터셋이다.**
+      - table:
+          caption: "Table 1: 검색 재현율과 wall-clock 시간(실제로 흐른 시간)의 평가 결과. 가장 좋은 결과는 굵게 적었다. cosine similarity 와 G-Retriever 는 학습이 필요 없으므로 일반화 평가에서도 값이 그대로다."
+          head:
+            - Model
+            - WebQSP · Triples · Shortest Path
+            - WebQSP · Triples · GPT-4o
+            - WebQSP · Entites · Answer
+            - WebQSP · Time (s)
+            - CWQ · Triples · Shortest Path
+            - CWQ · Triples · GPT-4o
+            - CWQ · Entites · Answer
+            - CWQ · Time (s)
+            - CWQ → WebQSP · Triples · Shortest Path
+            - CWQ → WebQSP · Triples · GPT-4o
+            - CWQ → WebQSP · Entites · Answer
+            - WebQSP → CWQ · Triples · Shortest Path
+            - WebQSP → CWQ · Triples · GPT-4o
+            - WebQSP → CWQ · Entites · Answer
+          rows:
+            - - cosine similarity
+              - "0.714"
+              - "0.719"
+              - "0.708"
+              - "**3**"
+              - "0.488"
+              - "0.567"
+              - "0.582"
+              - "13"
+              - "0.714"
+              - "0.719"
+              - "0.708"
+              - "0.488"
+              - "0.567"
+              - "0.582"
+            - - SR+NSM w E2E
+              - "0.487"
+              - "0.504"
+              - "0.707"
+              - "101"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+            - - Retrieve-Rewrite-Answer
+              - "0.058"
+              - "0.062"
+              - "0.740"
+              - "69"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+            - - RoG
+              - "0.713"
+              - "0.388"
+              - "0.807"
+              - "948"
+              - "0.623"
+              - "0.298"
+              - "0.841"
+              - "2327"
+              - "0.589"
+              - "0.323"
+              - "0.658"
+              - "0.301"
+              - "0.139"
+              - "0.412"
+            - - G-Retriever
+              - "0.294"
+              - "0.325"
+              - "0.545"
+              - "672"
+              - "0.183"
+              - "0.217"
+              - "0.375"
+              - "1530"
+              - "0.294"
+              - "0.325"
+              - "0.545"
+              - "0.183"
+              - "0.217"
+              - "0.375"
+            - - GNN-RAG
+              - "0.522"
+              - "0.405"
+              - "0.818"
+              - "68"
+              - "0.500"
+              - "0.386"
+              - "0.841"
+              - "160"
+              - "0.446"
+              - "0.364"
+              - "0.691"
+              - "0.444"
+              - "0.351"
+              - "0.697"
+            - - SubgraphRAG
+              - "**0.883**"
+              - "**0.865**"
+              - "**0.944**"
+              - "6"
+              - "**0.811**"
+              - "**0.840**"
+              - "**0.914**"
+              - "**12**"
+              - "**0.794**"
+              - "**0.776**"
+              - "**0.887**"
+              - "**0.622**"
+              - "**0.623**"
+              - "**0.773**"
+      - table:
+          caption: "Table 2: hop 수로 나눈 재현율 평가. 가장 좋은 결과는 굵게 적었다."
+          head:
+            - Model
+            - Shortest Path Triple Recall · WebQSP · 1 · (65.8%)
+            - Shortest Path Triple Recall · WebQSP · 2 · (34.2%)
+            - Shortest Path Triple Recall · CWQ · 1 · (28.0%)
+            - Shortest Path Triple Recall · CWQ · 2 · (65.9%)
+            - Shortest Path Triple Recall · CWQ · ≥ 3 · (6.1%)
+            - GPT-4o Triple Recall · WebQSP · 1 · (65.8%)
+            - GPT-4o Triple Recall · WebQSP · 2 · (34.2%)
+            - GPT-4o Triple Recall · CWQ · 1 · (28.0%)
+            - GPT-4o Triple Recall · CWQ · 2 · (65.9%)
+            - GPT-4o Triple Recall · CWQ · ≥ 3 · (6.1%)
+            - Answer Entity Recall · WebQSP · 1 · (65.8%)
+            - Answer Entity Recall · WebQSP · 2 · (34.2%)
+            - Answer Entity Recall · CWQ · 1 · (28.0%)
+            - Answer Entity Recall · CWQ · 2 · (65.9%)
+            - Answer Entity Recall · CWQ · ≥ 3 · (6.1%)
+          rows:
+            - - cosine similarity
+              - "0.874"
+              - "0.405"
+              - "0.629"
+              - "0.442"
+              - "0.333"
+              - "0.847"
+              - "0.483"
+              - "0.629"
+              - "0.511"
+              - "0.464"
+              - "0.943"
+              - "0.253"
+              - "0.903"
+              - "0.472"
+              - "0.289"
+            - - SR+NSM w E2E
+              - "0.565"
+              - "0.324"
+              - "-"
+              - "-"
+              - "-"
+              - "0.580"
+              - "0.376"
+              - "-"
+              - "-"
+              - "-"
+              - "0.916"
+              - "0.301"
+              - "-"
+              - "-"
+              - "-"
+            - - Retrieve-Rewrite-Answer
+              - "0.064"
+              - "0.046"
+              - "-"
+              - "-"
+              - "-"
+              - "0.062"
+              - "0.061"
+              - "-"
+              - "-"
+              - "-"
+              - "0.745"
+              - "0.729"
+              - "-"
+              - "-"
+              - "-"
+            - - RoG
+              - "0.869"
+              - "0.415"
+              - "0.766"
+              - "0.597"
+              - "0.253"
+              - "0.446"
+              - "0.271"
+              - "0.347"
+              - "0.293"
+              - "0.122"
+              - "0.874"
+              - "0.677"
+              - "0.920"
+              - "0.827"
+              - "0.628"
+            - - G-Retriever
+              - "0.335"
+              - "0.216"
+              - "0.134"
+              - "0.205"
+              - "0.168"
+              - "0.345"
+              - "0.284"
+              - "0.159"
+              - "0.240"
+              - "0.226"
+              - "0.596"
+              - "0.446"
+              - "0.377"
+              - "0.384"
+              - "0.269"
+            - - GNN-RAG
+              - "0.532"
+              - "0.502"
+              - "0.515"
+              - "0.498"
+              - "0.446"
+              - "0.384"
+              - "0.445"
+              - "0.328"
+              - "0.408"
+              - "0.418"
+              - "0.810"
+              - "0.831"
+              - "0.853"
+              - "0.841"
+              - "0.787"
+            - - MLP
+              - "0.828"
+              - "0.687"
+              - "0.651"
+              - "0.690"
+              - "0.534"
+              - "0.811"
+              - "0.781"
+              - "0.635"
+              - "0.707"
+              - "0.616"
+              - "0.933"
+              - "0.874"
+              - "0.932"
+              - "0.870"
+              - "**0.793**"
+            - - MLP + topic entity
+              - "0.944"
+              - "0.729"
+              - "**0.854**"
+              - "0.750"
+              - "0.560"
+              - "0.884"
+              - "0.775"
+              - "0.769"
+              - "0.773"
+              - "0.647"
+              - "0.976"
+              - "0.843"
+              - "**0.956**"
+              - "0.885"
+              - "0.665"
+            - - SubgraphRAG
+              - "**0.953**"
+              - "**0.748**"
+              - "0.831"
+              - "**0.820**"
+              - "**0.626**"
+              - "**0.908**"
+              - "**0.809**"
+              - "**0.823**"
+              - "**0.860**"
+              - "**0.755**"
+              - "**0.977**"
+              - "**0.881**"
+              - "0.946"
+              - "**0.916**"
+              - "0.741"
+      - fig: "Figure 3: 상위 K개 트리플 검색에서 K 값을 넓게 바꿔 가며 본 CWQ 의 검색 효과."
+        id: S4.F3
+      - h: 4.1 Evaluation for Retrieval (Q1 & Q2)
+      - Baseline Retrievers. cosine similarity 는 트리플 임베딩을 바탕으로 구조를 쓰지 않고 트리플을 검색한다 (Li et al., 2023a). SR+NSM w E2E (Zhang et al., 2022)와 Retrieve-Rewrite-Answer (Wu et al., 2023)는 사전학습된 텍스트 인코더에 기반한 제약 있는 경로 탐색을 제안한다. RoG (Luo et al., 2024b)는 비슷한 전략을 쓰되, 관계 경로를 예측하도록 LLM 을 미세조정한다. G-Retriever (He et al., 2024)는 cosine similarity 탐색과 조합 최적화를 결합해 연결된 부분 그래프를 구성한다. GNN-RAG 는 가벼운 GNN 으로 정답 엔티티를 예측하고, 그 엔티티와 topic entity 사이의 최단 경로를 뽑아낸다 (Mavromatis & Karypis, 2022; Mavromatis & Karypis, 2024).
+      - Implementation Details. cosine similarity baseline 과 SubgraphRAG 모두 사전학습된 텍스트 인코더로 gte-large-en-v1.5 (Li et al., 2023c)를 쓴다. 434M 크기의 모델이고, Massive Text Embedding Benchmark(MTEB) 리더보드 (Muennighoff et al., 2023)가 보이듯 효율과 영어 검색 성능 사이의 균형이 좋다. 지도 신호를 보면, 질의 q 에 관련 있는 부분 그래프의 정답(ground truth)은 없다. 이전의 경로 기반 부분 그래프 검색기는 topic entity 와 정답 엔티티 사이의 최단 경로를 weak supervision 신호로 쓴다 (Zhang et al., 2022; Luo et al., 2024b). 이 논문도 **이 최단 경로를 휴리스틱으로 정한 관련 부분 그래프 G̃_q 로 삼아, Eq. 2 대로 ℚ_θ 를 학습한다.** 후보 트리플 G 의 크기를 줄이려고, 이전 연구를 따라 topic entity T_q 를 중심으로 한 부분 그래프를 구성한다. 자세한 내용은 부록 C.1 을 본다.
+      - table:
+          caption: "Table 3: WebQSP 와 CWQ 의 질의응답 성능. 가장 좋은 결과는 굵게 적었다. 이 논문의 추론기는 기본으로 검색한 트리플 가운데 상위 100개를 쓴다. 트리플 200개와 500개를 쓴 결과(괄호 안에 표시)도 함께 보인다. (↔)가 붙은 결과는 검색기의 일반화를 평가한 것으로, 검색기를 한 데이터셋에서 학습하고 다른 데이터셋에 적용했다."
+          head:
+            - ""
+            - WebQSP · Macro-F1
+            - WebQSP · Hit
+            - CWQ · Macro-F1
+            - CWQ · Hit
+          rows:
+            - - UniKGQA
+              - "72.2"
+              - "-"
+              - "49.0"
+              - "-"
+            - - SR+NSM w E2E
+              - "64.1"
+              - "-"
+              - "46.3"
+              - "-"
+            - - KD-CoT
+              - "52.5"
+              - "68.6"
+              - "-"
+              - "55.7"
+            - - ToG (GPT-4)
+              - "-"
+              - "82.6"
+              - "-"
+              - "**67.6**"
+            - - StructGPT
+              - "-"
+              - "74.69"
+              - "-"
+              - "-"
+            - - Retrieve-Rewrite-Answer
+              - "-"
+              - "79.36"
+              - "-"
+              - "-"
+            - - G-Retriever
+              - "53.41"
+              - "73.46"
+              - "-"
+              - "-"
+            - - RoG-Joint
+              - "70.26"
+              - "86.67"
+              - "54.63"
+              - "61.94"
+            - - RoG-Sep
+              - "66.45"
+              - "82.19"
+              - "53.87"
+              - "60.55"
+            - - EtD
+              - "-"
+              - "82.5"
+              - "-"
+              - "62.0"
+            - - GNN-RAG
+              - "71.3"
+              - "85.7"
+              - "59.4"
+              - "66.8"
+            - - SubgraphRAG + Llama3.1-8B
+              - "70.57"
+              - "86.61"
+              - "47.16"
+              - "56.98"
+            - - SubgraphRAG + Llama3.1-70B
+              - "74.70"
+              - "86.24"
+              - "51.78"
+              - "57.89"
+            - - SubgraphRAG + ChatGPT
+              - "69.21"
+              - "83.11"
+              - "49.13"
+              - "56.27"
+            - - SubgraphRAG + GPT4o-mini
+              - "77.45"
+              - "90.11"
+              - "54.13"
+              - "62.02"
+            - - SubgraphRAG + GPT4o
+              - "76.46"
+              - "89.80"
+              - "59.08"
+              - "66.69"
+            - - SubgraphRAG + GPT4o-mini (200)
+              - "77.82"
+              - "90.54"
+              - "54.69"
+              - "63.49"
+            - - SubgraphRAG + GPT4o (200)
+              - "**78.24**"
+              - "90.91"
+              - "**59.42**"
+              - "67.49"
+            - - SubgraphRAG + GPT4o-mini (500)
+              - "77.67"
+              - "**91.22**"
+              - "55.41"
+              - "64.97"
+            - - SubgraphRAG + Llama3.1-8B ( ≤ftrightarrow)
+              - "66.42"
+              - "83.42"
+              - "37.96"
+              - "48.57"
+            - - SubgraphRAG + GPT4o-mini ( ≤ftrightarrow)
+              - "73.81"
+              - "88.08"
+              - "44.69"
+              - "54.21"
+            - - SubgraphRAG + GPT4o-mini ( ≤ftrightarrow, 500)
+              - "76.20"
+              - "91.22"
+              - "50.30"
+              - "60.80"
+            - - SubgraphRAG + GPT4o ( ≤ftrightarrow)
+              - "74.27"
+              - "87.10"
+              - "47.55"
+              - "54.89"
+            - - SubgraphRAG + GPT4o ( ≤ftrightarrow, 500)
+              - "77.12"
+              - "89.68"
+              - "55.14"
+              - "62.98"
+      - Evaluation Metrics. 평가는 효과와 효율을 모두 다룬다. 효과는 재현율 지표 세 가지로 잰다. 각각 최단 경로 트리플(곧 G̃_q), GPT-4o 가 골라낸 관련 트리플, 검색한 부분 그래프 안의 정답 엔티티를 대상으로 한다. 첫째 지표는 학습에 쓴 weak supervision 신호를 얼마나 검색하는지 평가한다. 더 정확하게 평가하려고, 모든 테스트 표본에서 GPT-4o 가 관련 트리플을 20개 이하로 골라내게 한다. 그러면 최단 경로 밖의 관련 트리플도 잡아낼 수 있다(레이블링의 세부는 부록 E 를 본다). 재현율은 질문마다 따로 계산한 뒤 평균을 낸다. 효율은 48GB NVIDIA RTX 6000 Ada GPU 에서 wall-clock 시간을 초 단위로 잰다. 모델의 계산 효율에 초점을 두려고 KG 질의 시간은 뺀다. SubgraphRAG 변형과 대부분의 baseline(cosine similarity, G-Retriever, GNN-RAG)이 쓰는 텍스트 임베딩에서는 질문을 임베딩하는 시간만 센다. KG 전체의 엔티티와 관계 임베딩은 미리 계산해 둘 수 있기 때문이다. 이런 사전 계산에는 시간과 메모리 사이의 trade-off 가 따를 수 있다.
+      - Overall Evaluation (Q1). Table 1 은 SubgraphRAG 가 검색 효과에서 다른 모든 접근을 일관되게 앞선다는 것을 보인다. 최단 경로 트리플의 검색에서는 RoG 가 baseline 가운데 가장 경쟁력 있는 성능을 낸다. 그러나 GPT-4o 가 레이블링한 트리플로 평가하면 **RoG 의 성능은 크게 떨어지고(WebQSP 에서 45.6%, CWQ 에서 52.2%), SubgraphRAG 는 견고하게 유지된다(WebQSP 에서 2.0% 감소, CWQ 에서 3.6% 증가).** 같은 학습 신호를 쓰는데도 이렇게 뚜렷한 차이가 난다. 이 차이는 SubgraphRAG 가 트리플을 하나씩 고르는 방식이 RoG 의 제약 있는 경로 탐색보다 더 유연하고 효과적으로 부분 그래프를 뽑아낸다는 것을 실험으로 입증한다. 효율을 보면, **SubgraphRAG 는 WebQSP 에서 cosine similarity baseline 보다 조금 느릴 뿐이고, GNN-RAG 를 포함한 다른 baseline 보다는 10배에서 100배쯤(one to two orders of magnitude) 빠르다.** cosine similarity baseline 과 SubgraphRAG 의 재현율 지표는 검색한 트리플 상위 100개(전체 후보 트리플의 평균 2.3%)를 기준으로 보고한다. 이 예산으로는 뒤따르는 실험에서 어느 LLM 이든 일관되게 견고한 추론 성능이 나온다.
+      - Generalizability. 검색기를 데이터셋 A 에서 학습하고 데이터셋 B 에서 평가해 검색기의 일반화도 살핀다. Table 1 에서 A → B 로 적은 것이다. 예상대로 성능은 떨어지지만, SubgraphRAG 는 다른 접근을 일관되게 앞선다.
+      - Ablation Study for Design Options and Retrieval Size. 구성 요소 하나하나의 기여를 평가하려고 여러 변형으로 ablation study 를 한다. MLP 는 텍스트 임베딩만 쓰는, 구조를 쓰지 않는 변형이다. 널리 쓰이는 GNN 인 GraphSAGE (Hamilton et al., 2017)로 트리플 점수를 매기기 전에 엔티티 표현을 갱신하는 변형도 본다. 여기에 더해 MLP 와 GraphSAGE 에 각각 one-hot 인코딩으로 된 topic entity 표시(indicator)를 붙인다(MLP + topic entity 와 GraphSAGE + topic entity). Sun et al. (2018)을 따라, topic entity 를 seed 로 삼은 Personalized PageRank(PPR) (Haveliwala, 2002)를 넣어 구조 정보를 통합한 변형도 둔다(MLP + topic entity + PPR). 뒷단 LLM 의 능력이 저마다 다르다는 점과 추론 비용 · 지연 시간의 제약을 함께 고려해, 이 변형들을 넓은 범위의 검색 크기(K)에서 평가한다.
+      - Fig. 3 은 CWQ 의 결과를 보이며, 참고용으로 baseline 도 함께 넣었다. 검색 크기가 클수록 모든 변형에서 재현율이 한결같이 오른다. **DDE 를 갖춘 SubgraphRAG 는 baseline 들의 비교적 작은 평균 검색 크기에서도 다른 변형을 앞선다.** This demonstrates that SubgraphRAG’s superiority is not solely attributable to larger retrieval sizes. 설계 선택지를 보면, topic entity 표시는 예외 없이 성능을 높인다. 반면 **GNN 변형은 짝이 되는 MLP 변형보다 성능이 떨어지는 경우가 많다.** 의미 정보가 확산되면서 트리플 선택에 잡음이 끼어드는 것으로 짐작한다. 끝으로 PPR 은 믿을 만한 개선을 내지 못한다. WebQSP 의 결과는 부록 C.3 에 있고, 여기서도 같은 경향이다.
+      - Multi-Hop and Multi-Topic Questions (Q2). 복잡한 multi-hop · multi-topic 질문에서 여러 접근이 구조 정보를 얼마나 잘 잡아내는지 평가하려고, 질문을 hop 수와 topic entity 수로 묶는다. Table 2 는 hop 수로 나눈 성능을 보인다. **SubgraphRAG 는 WebQSP 에서 다른 방법을 일관되게 앞서고, CWQ 에서는 전체적으로 가장 좋은 성능을 낸다.** 주목할 점은 cosine similarity baseline 과 RoG 가 single-hop 질문에서는 경쟁력 있는 성능을 보이지만, multi-hop 질문에서는 성능이 크게 떨어진다는 것이다. 부록 C.4 는 single-topic 질문과 multi-topic 질문으로 나눈 성능을 싣는다. WebQSP 테스트 세트는 single-topic 질문이 대부분(98.3%)이어서 CWQ 만 다룬다. SubgraphRAG 는 single-topic 질문과 multi-topic 질문 모두에서, 모든 지표에 걸쳐 일관되게 우수한 성능을 보인다. 이 종합 분석은 **multi-hop 추론과 여러 topic entity 가 얽힌 어려운 질문에 꼭 필요한, topic 중심의 복잡한 구조 정보를 DDE 가 매우 효과적으로 잡아낸다**는 것을 보여 준다.
+      - h: 4.2 KGQA Results (Q3 & Q4)
+      - KGQA Baselines. 검색 평가의 baseline 에 더해 KGQA 방법을 더 넣는다. UniKGQA (Jiang et al., 2023b), KD-CoT (Wang et al., 2023a), StructGPT (Jiang et al., 2023a), ToG (Sun et al., 2024a), EtD (Liu et al., 2024a)다. RoG 는 RoG-Joint 와 RoG-Sep 두 항목으로 싣는다. 원래 RoG 는 WebQSP 와 CWQ 두 학습 세트 모두에서 LLM 을 미세조정했다. 그런데 **이렇게 함께 학습하면 레이블 누출(label leakage)이 크게 생긴다. WebQSP 테스트 질문(또는 그 변형)의 50% 이상이 CWQ 의 학습 세트에 나오고, 그 반대도 마찬가지다.** 그래서 RoG 를 데이터셋마다 따로 다시 학습했고, 이것을 RoG-Sep 으로 적는다.
+      - Evaluation Metrics. 흔히 보고하는 Macro-F1 과 Hit 에 더해 두 지표를 넣는다. 표본마다 정답 수가 고르지 않다는 점을 반영하는 Micro-F1, 그리고 더 포괄적인 평가를 위한 Hit@1 이다. 모델 성능을 더 깊이 평가하려고 (Yang et al., 2024)에서 착안한 Score_h 를 도입한다. **Score_h 는 예측한 답이 사실에 얼마나 근거하는지와 환각의 정도를 평가한다.** 이 지표는 환각으로 만든 답에 벌점을 주고, 틀린 답보다는 답하지 않은 쪽을 더 좋게 본다. 점수는 0에서 100 사이로 정규화하며, 높을수록 모델의 답이 사실에 더 잘 근거한다는 뜻이다. 점수를 매기는 방식은 부록 D 에 자세히 적었다.
+      - table:
+          caption: "Table 4: WebQSP-sub 와 CWQ-sub 의 질의응답 성능. 가장 좋은 결과는 굵게 적었다. 이 논문의 추론기는 기본으로 검색한 트리플 가운데 상위 100개를 쓴다. 트리플 200개와 500개를 쓴 결과(괄호 안에 표시)도 함께 보인다. (↔)가 붙은 결과는 검색기의 일반화를 평가한 것으로, 검색기를 한 데이터셋에서 학습하고 다른 데이터셋에 적용했다."
+          head:
+            - ""
+            - WebQSP-sub · Macro-F1
+            - WebQSP-sub · Micro-F1
+            - WebQSP-sub · Hit
+            - WebQSP-sub · Hit@1
+            - WebQSP-sub · Score h
+            - CWQ-sub · Macro-F1
+            - CWQ-sub · Micro-F1
+            - CWQ-sub · Hit
+            - CWQ-sub · Hit@1
+            - CWQ-sub · Score h
+          rows:
+            - - SR+NSM w E2E
+              - "58.79"
+              - "37.04"
+              - "68.63"
+              - "60.62"
+              - "64.44"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+            - - G-Retriever
+              - "54.13"
+              - "23.84"
+              - "74.52"
+              - "67.56"
+              - "67.97"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+            - - RoG-Joint
+              - "72.01"
+              - "47.70"
+              - "88.90"
+              - "82.62"
+              - "76.13"
+              - "58.61"
+              - "52.12"
+              - "66.22"
+              - "61.17"
+              - "55.15"
+            - - RoG-Sep
+              - "67.94"
+              - "43.10"
+              - "84.03"
+              - "77.61"
+              - "72.79"
+              - "57.69"
+              - "52.83"
+              - "64.64"
+              - "60.64"
+              - "54.51"
+            - - SubgraphRAG + Llama3.1-8B
+              - "72.10"
+              - "46.56"
+              - "88.58"
+              - "84.80"
+              - "82.42"
+              - "54.76"
+              - "51.76"
+              - "65.80"
+              - "59.69"
+              - "62.89"
+            - - SubgraphRAG + Llama3.1-70B
+              - "75.97"
+              - "51.64"
+              - "87.88"
+              - "85.89"
+              - "**85.57**"
+              - "61.49"
+              - "59.91"
+              - "68.43"
+              - "65.52"
+              - "**67.62**"
+            - - SubgraphRAG + ChatGPT
+              - "70.81"
+              - "44.73"
+              - "85.18"
+              - "80.82"
+              - "81.53"
+              - "56.37"
+              - "54.44"
+              - "64.40"
+              - "60.99"
+              - "61.31"
+            - - SubgraphRAG + GPT4o-mini
+              - "78.34"
+              - "58.44"
+              - "91.34"
+              - "87.36"
+              - "82.21"
+              - "61.13"
+              - "58.86"
+              - "70.01"
+              - "65.48"
+              - "64.20"
+            - - SubgraphRAG + GPT4o
+              - "77.61"
+              - "56.78"
+              - "91.40"
+              - "86.40"
+              - "81.85"
+              - "65.99"
+              - "**63.18**"
+              - "73.91"
+              - "68.89"
+              - "66.57"
+            - - SubgraphRAG + GPT4o-mini (200)
+              - "78.66"
+              - "58.65"
+              - "91.73"
+              - "87.04"
+              - "81.98"
+              - "61.58"
+              - "57.47"
+              - "71.45"
+              - "65.87"
+              - "63.66"
+            - - SubgraphRAG + GPT4o (200)
+              - "**79.40**"
+              - "**58.91**"
+              - "**92.43**"
+              - "87.75"
+              - "82.46"
+              - "**66.48**"
+              - "61.30"
+              - "**75.14**"
+              - "**69.42**"
+              - "66.45"
+            - - SubgraphRAG + GPT4o-mini (500)
+              - "78.46"
+              - "57.08"
+              - "**92.43**"
+              - "**88.01**"
+              - "81.95"
+              - "62.18"
+              - "56.86"
+              - "72.82"
+              - "66.57"
+              - "62.77"
+            - - SubgraphRAG + Llama3.1-8B ( ≤ftrightarrow)
+              - "67.91"
+              - "42.79"
+              - "85.25"
+              - "81.21"
+              - "80.09"
+              - "43.03"
+              - "40.73"
+              - "55.09"
+              - "47.58"
+              - "56.78"
+            - - SubgraphRAG + GPT4o-mini ( ≤ftrightarrow)
+              - "74.42"
+              - "49.41"
+              - "89.10"
+              - "84.67"
+              - "81.35"
+              - "49.47"
+              - "45.16"
+              - "60.18"
+              - "54.18"
+              - "58.86"
+            - - SubgraphRAG + GPT4o-mini ( ≤ftrightarrow, 500)
+              - "76.83"
+              - "52.01"
+              - "92.30"
+              - "87.43"
+              - "81.41"
+              - "55.58"
+              - "49.13"
+              - "67.24"
+              - "59.69"
+              - "59.87"
+            - - SubgraphRAG + GPT4o ( ≤ftrightarrow)
+              - "74.98"
+              - "50.67"
+              - "88.26"
+              - "84.73"
+              - "83.24"
+              - "52.40"
+              - "52.28"
+              - "60.36"
+              - "56.39"
+              - "63.70"
+            - - SubgraphRAG + GPT4o ( ≤ftrightarrow, 500)
+              - "77.96"
+              - "56.40"
+              - "90.96"
+              - "86.66"
+              - "83.35"
+              - "61.96"
+              - "58.48"
+              - "70.47"
+              - "64.96"
+              - "66.86"
+      - table:
+          caption: "Table 5: 추론 hop 수로 나눈 QA 성능."
+          head:
+            - ""
+            - WebQSP-sub · 1 · (65.8%) · Marco-F1
+            - WebQSP-sub · 1 · (65.8%) · Hit
+            - WebQSP-sub · 2 · (34.2%) · Marco-F1
+            - WebQSP-sub · 2 · (34.2%) · Hit
+            - CWQ-sub · 1 · (28.0%) · Marco-F1
+            - CWQ-sub · 1 · (28.0%) · Hit
+            - CWQ-sub · 2 · (65.9%) · Marco-F1
+            - CWQ-sub · 2 · (65.9%) · Hit
+            - CWQ-sub · ≥ 3 · (6.1%) · Marco-F1
+            - CWQ-sub · ≥ 3 · (6.1%) · Hit
+          rows:
+            - - G-Retriever
+              - "56.41"
+              - "78.20"
+              - "45.73"
+              - "65.35"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+            - - RoG-Joint
+              - "77.05"
+              - "92.96"
+              - "62.53"
+              - "81.54"
+              - "59.75"
+              - "66.33"
+              - "59.70"
+              - "68.56"
+              - "41.46"
+              - "43.27"
+            - - RoG-Sep
+              - "74.50"
+              - "89.83"
+              - "55.62"
+              - "73.45"
+              - "59.35"
+              - "66.20"
+              - "59.45"
+              - "67.17"
+              - "31.33"
+              - "33.33"
+            - - SubgraphRAG (Llama3.1-8B)
+              - "75.50"
+              - "91.40"
+              - "65.87"
+              - "83.62"
+              - "51.54"
+              - "63.05"
+              - "57.52"
+              - "68.93"
+              - "41.88"
+              - "47.37"
+            - - SubgraphRAG (GPT4o-mini)
+              - "80.56"
+              - "92.86"
+              - "74.11"
+              - "88.51"
+              - "57.36"
+              - "67.34"
+              - "63.85"
+              - "72.74"
+              - "51.14"
+              - "54.39"
+      - table:
+          caption: "Table 6: 검색기를 바꿔 가며 한 ablation study. 프롬프트는 같고 추론기는 Llama3.1-8B-Instruct 다. Rand 는 트리플을 무작위로 뽑는 것이고, RandNoAns 는 무작위로 뽑은 뒤 정답이 든 트리플을 뺀 것이며, NoRetriever 는 KG 정보 없이 질문만 바로 묻는 것이다."
+          head:
+            - ""
+            - WebQSP · Macro-F1
+            - WebQSP · Hit
+            - CWQ · Macro-F1
+            - CWQ · Hit
+            - WebQSP-sub · Macro-F1
+            - WebQSP-sub · Micro-F1
+            - WebQSP-sub · Hit
+            - WebQSP-sub · Hit@1
+            - WebQSP-sub · Score h
+            - CWQ-sub · Macro-F1
+            - CWQ-sub · Micro-F1
+            - CWQ-sub · Hit
+            - CWQ-sub · Hit@1
+            - CWQ-sub · Score h
+          rows:
+            - - Rand + SubgraphRAG Reasoner
+              - "37.69"
+              - "60.14"
+              - "27.34"
+              - "35.85"
+              - "37.79"
+              - "17.79"
+              - "60.74"
+              - "54.97"
+              - "65.06"
+              - "29.97"
+              - "29.15"
+              - "39.15"
+              - "35.11"
+              - "52.45"
+            - - RandNoAns + SubgraphRAG Reasoner
+              - "21.18"
+              - "33.54"
+              - "16.40"
+              - "22.71"
+              - "20.61"
+              - "8.64"
+              - "33.03"
+              - "27.33"
+              - "47.29"
+              - "16.47"
+              - "16.44"
+              - "23.00"
+              - "19.42"
+              - "43.79"
+            - - NoRetriever + SubgraphRAG Reasoner
+              - "35.86"
+              - "51.90"
+              - "25.64"
+              - "32.34"
+              - "35.03"
+              - "17.01"
+              - "51.38"
+              - "47.59"
+              - "55.57"
+              - "27.42"
+              - "22.66"
+              - "33.95"
+              - "30.65"
+              - "44.87"
+            - - cosine similarity + SubgraphRAG Reasoner
+              - "58.41"
+              - "74.14"
+              - "34.59"
+              - "43.61"
+              - "59.26"
+              - "37.31"
+              - "75.43"
+              - "71.20"
+              - "73.16"
+              - "39.05"
+              - "35.48"
+              - "49.02"
+              - "43.68"
+              - "55.72"
+            - - Retrieve-Rewrite-Answer + SubgraphRAG Reasoner
+              - "8.96"
+              - "11.43"
+              - "-"
+              - "-"
+              - "9.11"
+              - "5.23"
+              - "11.43"
+              - "10.84"
+              - "63.45"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+            - - StructGPT + SubgraphRAG Reasoner
+              - "62.14"
+              - "75.00"
+              - "-"
+              - "-"
+              - "62.55"
+              - "44.72"
+              - "75.69"
+              - "73.57"
+              - "80.82"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+              - "-"
+            - - G-Retriever + SubgraphRAG Reasoner
+              - "48.91"
+              - "64.50"
+              - "28.47"
+              - "34.58"
+              - "49.92"
+              - "28.08"
+              - "65.88"
+              - "62.60"
+              - "72.54"
+              - "31.55"
+              - "32.22"
+              - "38.17"
+              - "35.22"
+              - "58.22"
+            - - RoG-Sep + SubgraphRAG Reasoner
+              - "57.68"
+              - "74.39"
+              - "36.85"
+              - "45.23"
+              - "59.36"
+              - "40.32"
+              - "76.65"
+              - "72.61"
+              - "79.69"
+              - "44.11"
+              - "43.69"
+              - "54.04"
+              - "47.68"
+              - "66.18"
+            - - GNN-RAG + SubgraphRAG Reasoner
+              - "62.34"
+              - "78.81"
+              - "46.40"
+              - "54.35"
+              - "63.93"
+              - "42.43"
+              - "80.89"
+              - "77.10"
+              - "82.86"
+              - "55.08"
+              - "53.38"
+              - "64.33"
+              - "59.76"
+              - "67.55"
+            - - GNN-RAG ( ≤ftrightarrow) + SubgraphRAG Reasoner
+              - "52.07"
+              - "71.38"
+              - "34.88"
+              - "43.13"
+              - "53.01"
+              - "34.58"
+              - "72.93"
+              - "67.99"
+              - "73.37"
+              - "39.98"
+              - "34.60"
+              - "49.54"
+              - "44.91"
+              - "57.42"
+            - - SubgraphRAG
+              - "70.57"
+              - "86.61"
+              - "47.16"
+              - "56.98"
+              - "72.10"
+              - "46.56"
+              - "88.58"
+              - "84.80"
+              - "82.42"
+              - "54.76"
+              - "51.76"
+              - "65.80"
+              - "59.69"
+              - "62.89"
+            - - SubgraphRAG ( ≤ftrightarrow)
+              - "66.42"
+              - "83.42"
+              - "37.96"
+              - "48.57"
+              - "67.91"
+              - "42.79"
+              - "85.25"
+              - "81.21"
+              - "80.09"
+              - "43.03"
+              - "40.73"
+              - "55.09"
+              - "47.58"
+              - "56.78"
+      - fig: "Figure 4: LLM 추론기에 넣는 검색 트리플의 수를 바꿔 가며 한 ablation study. (a) WebQSP-sub, (b) CWQ-sub."
+        id: S4.F4
+      - Experiment Settings. LLM 추론(inference)을 효율적으로 하려고 vllm (Kwon et al., 2023) 프레임워크를 쓴다. UniKGQA, KD-CoT, Retrieve-Rewrite-Answer, ToG, EtD 는 재현에 여러 어려움이 있어서 발표된 결과를 인용한다. StructGPT 는 저자들이 제공한 처리된 파일을 그대로 써서 WebQSP 의 결과를 얻는다. SR 은 WebQSP 와 CWQ 에서 보고된 결과를 싣고, WebQSP-sub 에서 추가로 평가한다. 두 CWQ 데이터셋에서는 SR 의 코드를 끝까지 돌리지 못했기 때문이다. 나머지 baseline 은 결과를 재현하는 데 성공했고, WebQSP-sub 와 CWQ-sub 를 포함한 추가 지표와 데이터셋에서도 평가했다. 다만 CWQ 에서 G-Retriever 의 결과는 싣지 않는다. NVIDIA RTX 6000 Ada GPU 2개로 200시간이 넘는 계산이 필요했기 때문이다. 따로 밝히지 않으면 SubgraphRAG 의 LLM 추론기는 검색한 트리플 가운데 상위 100개를 쓴다. 더 많은 트리플을 쓴 결과는 명시적으로 적는다. 사용한 Llama 모델은 모두 instruction 미세조정 버전, 곧 Llama3.1-8B(70B)-Instruct 다. 사용한 GPT 모델의 버전은 gpt-3.5-turbo-1106, gpt-4o-mini-2024-07-18, gpt-4o-2024-08-06 이다. SubgraphRAG 에 쓴 모든 LLM 추론기는 재현성을 위해 temperature 와 seed 를 모두 0으로 둔다.
+      - Overall Performance. Table 3 과 Table 4 가 결과를 보인다. SubgraphRAG 는 WebQSP 와 WebQSP-sub 에서 SOTA 를 달성한다. 8B LLM 으로도 이 방법은 이전 SOTA 접근을 Macro-F1 과 Hit 지표에서 최대 4% 앞선다(RoG-Joint 는 테스트 레이블 누출 때문에 뺐다). **Llama3.1-70B-Instruct 와 GPT-4o 같은 더 큰 모델을 쓰면 SubgraphRAG 의 성능은 더 높아져서, Macro-F1 은 최대 12%, Hit 은 최대 9% 향상된다.** 추론 hop 이 더 많이 필요해서 더 어려운 CWQ 와 CWQ-sub 데이터셋에서는, 작은 8B 모델로도 SubgraphRAG 가 경쟁력 있는 성능을 낸다. **GPT-4o 같은 고급 LLM 과 짝지으면 SubgraphRAG 는 CWQ 에서 ToG 다음으로 좋은 결과를 낸다. 눈여겨볼 점은 SubgraphRAG 는 GPT-4o 를 한 번만 호출하지만 ToG 는 6-8번 호출해서 계산 비용이 늘어난다는 것이다.** 또한 공개된 코드로는 ToG 의 성능을 재현할 수 없었다. CWQ-sub 에서 SubgraphRAG 는 Macro-F1 이 최대 9%, Hit 이 최대 11% 오른다. 추론이 더 복잡한 과제일수록 더 강력한 LLM 에서 크게 이득을 본다는 뜻이다. 이 방법은 사실에 근거한 QA 에서도 뛰어나다. Score_h 가 baseline 을 일관되게 최대 12% 앞서는데, 검색 결과에 근거한 추론을 유도하는 프롬프트 설계 덕분이다. 더 자세한 논의는 부록 D 를 본다.
+      - 또한 이 프레임워크는 잘 일반화된다. 한 데이터셋에서 학습한 검색기가 다른 데이터셋에서도 효과적으로 동작한다. 도메인이 달라져서 성능이 어느 정도 떨어지지만, 검색기가 뽑은 트리플을 더 많이 넣으면 대부분 만회할 수 있다. 눈여겨볼 점은 이 하락이 WebQSP 와 WebQSP-sub 에서는 대체로 작고 CWQ 와 CWQ-sub 에서는 더 뚜렷하다는 것이다. WebQSP 테스트 세트에서 CWQ 학습 세트로 새는 레이블 누출이 더 크기 때문일 수 있다.
+      - 효율을 보면, LLM 의 전체 지연 시간은 LLM 호출 수가 가장 크게 좌우하고, 그다음이 출력 토큰 수, 그다음이 입력 토큰 수라는 것이 여러 연구에서 드러났다. **SubgraphRAG 는 입력 토큰 수가 달라질 수는 있어도 질문 하나에 LLM 을 한 번만 호출한다.** 반면 여러 baseline 은 여러 번 호출해야 한다.
+      - Performance Breakdown & Analysis. Table 5 는 추론 hop 수로 나눈 성능을 보인다. **이 방법은 8B LLM 으로도 multi-hop 질문에서 훨씬 좋은 결과를 낸다.** 이것은 설계 철학 덕분으로 볼 수 있다. 검색하는 부분 그래프의 꼴을 제한하지 않고, 미세조정하지 않은 LLM 에 ICL 예시를 주어 그 추론 능력을 온전히 끌어내는 것이다. 흥미롭게도 **SubgraphRAG 는 CWQ-sub 의 일부 1-hop 질문에서 성능이 상대적으로 낮다.** 답이 사실에 근거하는지를 자세히 나눈 Table 8 과 맞대어 보면, 이전 방법들은 검색 결과가 뒷받침하지 않는 정답을 많이 생성할 수 있음을 알 수 있다. 더 조사해 보면 이 차이는 데이터셋 누출에서 일부 비롯할 수 있고, 누출은 튜닝 기반 방법에 유리하다. CWQ 에서는 테스트 표본의 60% 이상이 학습 세트에 이미 나온 답을 갖는다. 그래서 이 방법들은 견고한 추론 없이도 답을 맞히기가 더 쉽다. 따라서 이 잠재적 누출을 온전히 규명할 후속 연구가 필요하다.
+      - Performance with Different Retrievers. 이 검색기가 전체 성능에 미치는 영향을 평가하려고, 다른 설정은 모두 그대로 두고(같은 프롬프트, 같은 LLM 추론기) 검색 결과만 baseline 검색기의 것으로 바꿔 넣는 실험을 폭넓게 했다. Table 6 과 Table 9 는 각각 Llama3.1 8B 와 GPT4o-mini 를 LLM 추론기로 쓴 결과다. Retrieve-Rewrite-Answer, StructGPT, G-Retriever, RoG 의 검색기는 검색한 트리플을 전부 썼고, 나머지 경우에는 트리플 100개를 남겼다. 결과는 분명하다. **이 검색기와 짝지으면 baseline 검색기를 쓸 때보다 모든 지표와 데이터셋에서 성능이 훨씬 좋다.** 우수한 결과의 대부분이 개선한 검색기의 효과에서 나온다는 뜻이다.
+      - Impact of Retrieval Size. 무관한 컨텍스트는 LLM 을 잘못 이끌 수 있고 (Wu et al., 2024), 트리플을 더 많이 검색해도 도움이 되지 않을 수 있다. Llama 3.1 8B 와 GPT-4o-mini 에 넣는 검색 트리플의 수를 바꿔 가며 실험했다(Fig. 4). 상한(upper bound)은 정답 엔티티가 검색 결과에 들어 있으면 정답으로 치는 것으로 정의한다. 결과를 보면 **트리플이 늘수록 Llama 3.1 8B 의 성능은 크게 떨어지고, GPT-4o-mini 는 검색 트리플이 더해질수록 오히려 더 좋아진다.** 이것은 LLM 마다 견고하게 추론할 수 있는 용량이 다르다는 것을 시사한다. 따라서 사용자는 쓰는 LLM 의 용량과 쓸 수 있는 계산 예산에 맞게 알맞은 수의 검색 결과를 넣어야 한다. 더 많은 결과는 부록 D 를 본다.
+      - Explainability. SubgraphRAG 는 유연하고 품질 좋은 근거 부분 그래프를 컨텍스트로 검색하고, 사전학습된 LLM 의 강한 추론 능력을 활용한다. 그래서 **답의 예측과 함께 효과적인 설명을 별도의 장치 없이도 내놓을 수 있다.** 반면 미세조정한 LLM 으로 설명 가능한 예측을 하려면, 설명 가능성을 지키기 위한 추가 레이블링 작업 (Luo et al., 2024b)이나 사후(post hoc) 설명 기법 (Krishna et al., 2023)이 필요하다. 이 프레임워크의 설명 가능성을 보이려고 추론기의 응답 예시를 여러 개 싣는다(부록 F 참고).
+  - heading: 5 Conclusion
+    body:
+      - SubgraphRAG 를 제안한다. SubgraphRAG 는 **부분 그래프를 효율적이고 유연하게 검색한 뒤, 미세조정하지 않은 LLM 에 프롬프트를 주는 KG 기반 RAG 프레임워크**다. SubgraphRAG demonstrates **better or comparable accuracy, efficiency, and explainability** compared to existing approaches.
+citations:
+  - ref: Brown et al., 2020
+    title: Language models are few-shot learners
+    as: LLM 의 놀라운 능력을 보인 연구 — few-shot 학습
+    group: LLM 의 능력과 한계
+  - ref: Kojima et al., 2022
+    title: Large language models are zero-shot reasoners
+    as: LLM 의 놀라운 능력을 보인 연구 — zero-shot 추론
+    group: LLM 의 능력과 한계
+  - ref: Wei et al., 2022
+    title: Chain of thought prompting elicits reasoning in large language models
+    as: LLM 의 놀라운 능력을 보인 연구 — chain-of-thought 프롬프트
+    group: LLM 의 능력과 한계
+  - ref: Bubeck et al., 2023
+    title: "Sparks of artificial general intelligence: Early experiments with gpt-4"
+    as: LLM 의 놀라운 능력을 보인 연구 — GPT-4 초기 실험
+    group: LLM 의 능력과 한계
+    arxiv: "2303.12712"
+  - ref: Yao et al., 2023
+    title: "Tree of thoughts: Deliberate problem solving with large language models"
+    as: LLM 의 놀라운 능력을 보인 연구 — tree of thoughts
+    group: LLM 의 능력과 한계
+  - ref: Huang & Chang, 2023
+    title: "Towards reasoning in large language models: A survey"
+    as: LLM 의 놀라운 능력을 정리한 추론 서베이
+    group: LLM 의 능력과 한계
+  - ref: Ji et al., 2023
+    title: Survey of hallucination in natural language generation
+    as: LLM 의 신뢰성을 떨어뜨리는 환각 문제의 근거
+    group: LLM 의 능력과 한계
+  - ref: Huang et al., 2023
+    title: "A survey on hallucination in large language models: Principles, taxonomy, challenges, and open questions"
+    as: LLM 의 신뢰성을 떨어뜨리는 환각 문제의 근거
+    group: LLM 의 능력과 한계
+    arxiv: "2311.05232"
+  - ref: Zhang et al., 2023
+    title: "Siren’s song in the ai ocean: A survey on hallucination in large language models"
+    as: LLM 의 신뢰성을 떨어뜨리는 환각 문제의 근거
+    group: LLM 의 능력과 한계
+    arxiv: "2309.01219"
+  - ref: Dhingra et al., 2022
+    title: Time-aware language models as temporal knowledge bases
+    as: LLM 의 지식이 낡는다는 문제의 근거
+    group: LLM 의 능력과 한계
+  - ref: Kasai et al., 2023
+    title: "Realtime QA: What’s the answer right now?"
+    as: LLM 의 지식이 낡는다는 문제의 근거
+    group: LLM 의 능력과 한계
+  - ref: Li et al., 2023b
+    title: Are ChatGPT and GPT-4 general-purpose solvers for financial text analytics? a study on several typical tasks
+    as: LLM 에 도메인 전문성이 부족하다는 근거
+    group: LLM 의 능력과 한계
+  - ref: Shuster et al., 2021
+    title: Retrieval augmentation reduces hallucination in conversation
+    as: 외부 지식에 근거를 두어 LLM 의 문제를 줄이는 RAG 연구
+    group: RAG 일반
+  - ref: Borgeaud et al., 2022
+    title: Improving language models by retrieving from trillions of tokens
+    as: 외부 지식에 근거를 두어 LLM 의 문제를 줄이는 RAG 연구
+    group: RAG 일반
+  - ref: Vu et al., 2024
+    title: "FreshLLMs: Refreshing large language models with search engine augmentation"
+    as: 외부 지식에 근거를 두어 LLM 의 문제를 줄이는 RAG 연구
+    group: RAG 일반
+  - ref: Gao et al., 2024b
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: 외부 지식에 근거를 두어 LLM 의 문제를 줄이는 RAG 의 서베이
+    group: RAG 일반
+    arxiv: "2312.10997"
+  - ref: Chein & Mugnier, 2008
+    title: "Graph-based knowledge representation: computational foundations of conceptual graphs"
+    as: 그래프 구조가 지식을 더 효율적으로 정리한다는 근거
+    group: 그래프와 KG
+  - ref: Robinson et al., 2015
+    title: "Graph databases: new opportunities for connected data"
+    as: 그래프는 관계를 명시하고 중복을 줄이며 갱신이 유연하다는 근거
+    group: 그래프와 KG
+  - ref: Pan et al., 2024
+    title: "Unifying large language models and knowledge graphs: A roadmap"
+    as: KG 를 RAG 의 자원으로 쓰는 최근 연구
+    group: 그래프와 KG
+  - ref: Peng et al., 2024
+    title: "Graph retrieval-augmented generation: A survey"
+    as: KG 를 RAG 의 자원으로 쓰는 최근 연구
+    group: 그래프와 KG
+    arxiv: "2408.08921"
+  - ref: Edge et al., 2024
+    title: "From local to global: A graph rag approach to query-focused summarization"
+    as: KG 를 RAG 의 자원으로 쓰는 최근 연구
+    group: 그래프와 KG
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: Robertson et al., 1994
+    title: Okapi at trec-3
+    as: 전통적인 텍스트 검색 방법 BM25
+    group: 텍스트 검색과 컨텍스트
+  - ref: Robertson & Zaragoza, 2009
+    title: "The probabilistic relevance framework: Bm25 and beyond"
+    as: 전통적인 텍스트 검색 방법 BM25
+    group: 텍스트 검색과 컨텍스트
+  - ref: Karpukhin et al., 2020
+    title: Dense passage retrieval for open-domain question answering
+    as: 전통적인 텍스트 검색 방법 dense retrieval
+    group: 텍스트 검색과 컨텍스트
+  - ref: Sun et al., 2018
+    title: Open domain question answering using early fusion of knowledge bases and text
+    as: 텍스트 검색은 복잡한 추론을 뒷받침하기에 부족하다는 근거
+    group: 텍스트 검색과 컨텍스트
+  - ref: Jiang et al., 2023a
+    title: "Structgpt: A general framework for large language model to reason over structured data"
+    as: KG 검색은 multi-hop 관계로 이어진 엔티티까지 뽑아야 한다는 근거
+    group: LLM 으로 KG 탐색
+  - ref: Luo et al., 2024b
+    title: "Reasoning on graphs: Faithful and interpretable large language model reasoning"
+    as: multi-hop 관계 검색의 근거이자, 경로만 검색하는 방법의 예
+    group: 부분 그래프 검색
+    study: rog
+  - ref: Sun et al., 2024a
+    title: "Think-on-graph: Deep and responsible reasoning of large language model on knowledge graph"
+    as: multi-hop 관계 검색의 근거이자, LLM 을 여러 번 호출하는 방법의 예
+    group: LLM 으로 KG 탐색
+    study: tog
+  - ref: Trivedi et al., 2017
+    title: "Know-evolve: Deep temporal reasoning for dynamic knowledge graphs"
+    as: KG 가 동적으로 갱신된다는 근거
+    group: 그래프와 KG
+  - ref: Liang et al., 2024
+    title: "A survey of knowledge graph reasoning on graph types: Static, dynamic, and multi-modal"
+    as: KG 가 동적으로 갱신된다는 근거
+    group: 그래프와 KG
+  - ref: Indyk & Motwani, 1998
+    title: "Approximate nearest neighbors: towards removing the curse of dimensionality"
+    as: 구조 추출에는 맞지 않는 근사 최근접 이웃 탐색(locality-sensitive hashing)
+    group: 텍스트 검색과 컨텍스트
+  - ref: Xu et al., 2024
+    title: Retrieval meets long context large language models
+    as: 컨텍스트를 넓히면 무관한 정보 탓에 RAG 성능이 떨어진다는 근거
+    group: 텍스트 검색과 컨텍스트
+  - ref: Liu et al., 2024b
+    title: "Lost in the middle: How language models use long contexts"
+    as: “lost in the middle” 현상의 근거
+    group: 텍스트 검색과 컨텍스트
+  - ref: Kim et al.
+    title: "Kg-gpt: A general framework for reasoning on knowledge graphs using large language models"
+    as: KG 를 반복 탐색하느라 LLM 을 여러 번 호출하는 방법
+    group: LLM 으로 KG 탐색
+  - ref: Gao et al., 2024a
+    title: Two-stage generative question answering on temporal knowledge graph using large language models
+    as: KG 를 반복 탐색하느라 LLM 을 여러 번 호출하는 방법
+    group: LLM 으로 KG 탐색
+    arxiv: "2402.16568"
+  - ref: Wang et al., 2024
+    title: Knowledge graph prompting for multi-document question answering
+    as: KG 를 반복 탐색하느라 LLM 을 여러 번 호출하는 방법
+    group: LLM 으로 KG 탐색
+  - ref: Guo et al., 2024
+    title: "Knowledgenavigator: Leveraging large language models for enhanced reasoning over knowledge graph"
+    as: KG 를 반복 탐색하느라 LLM 을 여러 번 호출하는 방법
+    group: LLM 으로 KG 탐색
+  - ref: Ma et al., 2024
+    title: "Think-on-graph 2.0: Deep and interpretable large language model reasoning with knowledge graph-guided retrieval"
+    as: KG 를 반복 탐색하느라 LLM 을 여러 번 호출하는 방법
+    group: LLM 으로 KG 탐색
+    arxiv: "2407.10805"
+  - ref: Jiang et al., 2024
+    title: "Kg-agent: An efficient autonomous agent framework for complex reasoning over knowledge graph"
+    as: KG 를 반복 탐색하느라 LLM 을 여러 번 호출하는 방법
+    group: LLM 으로 KG 탐색
+    arxiv: "2402.11163"
+  - ref: Jin et al., 2024
+    title: "Graph chain-of-thought: Augmenting large language models by reasoning on graphs"
+    as: KG 를 반복 탐색하느라 LLM 을 여러 번 호출하는 방법
+    group: LLM 으로 KG 탐색
+    arxiv: "2404.07103"
+  - ref: Xiong et al., 2024
+    title: "Interactive-KBQA: Multi-turn interactions for knowledge base question answering with large language models"
+    as: KG 를 반복 탐색하느라 LLM 을 여러 번 호출하는 방법
+    group: LLM 으로 KG 탐색
+  - ref: Zhang et al., 2022
+    title: Subgraph retrieval enhanced model for multi-hop knowledge base question answering
+    as: 검색과 추론에 가벼운 모델을 쓰고, 경로만 검색하는 방법의 예
+    group: 부분 그래프 검색
+  - ref: Liu et al., 2024a
+    title: "Explore then determine: A gnn-llm synergy framework for reasoning over knowledge graph"
+    as: 검색과 추론에 가벼운 모델(LSTM · GNN)을 쓰는 방법
+    group: 부분 그래프 검색
+    arxiv: "2406.01145"
+  - ref: Sun et al., 2019
+    title: "Pullnet: Open domain question answering with iterative retrieval on knowledge bases and text"
+    as: 검색과 추론에 가벼운 모델(LSTM · GNN)을 쓰는 방법
+    group: 부분 그래프 검색
+  - ref: He et al., 2021
+    title: Improving multi-hop knowledge base question answering by learning intermediate supervision signals
+    as: 부분 그래프를 검색한 뒤 추론하는, SubgraphRAG 와 닮은 기존 방법
+    group: 부분 그래프 검색
+  - ref: Jiang et al., 2023b
+    title: "UniKGQA: Unified retrieval and reasoning for solving multi-hop question answering over knowledge graph"
+    as: 부분 그래프를 검색한 뒤 추론하는, SubgraphRAG 와 닮은 기존 방법
+    group: 부분 그래프 검색
