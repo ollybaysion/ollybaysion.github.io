@@ -1,5 +1,5 @@
 /**
- * GraphRAG 대시보드의 손길 — 가리킨 것의 풍선 하나.
+ * GraphRAG 대시보드의 손길 — 가리킨 것의 풍선, 논문의 차례, 좁은 화면의 서랍, 밝기, 관계도.
  *
  * 표의 칸에서는 값이 글로도 적혀 있고, 풍선은 그 칸이 무엇이고 기준과 얼마나 다른지를 다시 말한다.
  * 방법의 흐름에서는 단계의 이름만 서 있고, 풍선이 그 단계가 하는 일을 말한다. 그래서 풍선은
@@ -105,6 +105,49 @@ function markSection() {
 if (sections.length > 0) {
   window.addEventListener("scroll", markSection, { passive: true });
   markSection();
+}
+
+/**
+ * 좁은 화면의 서랍(메뉴)과 차례 — 둘 다 팝오버다. 여닫기 · 바깥을 눌러 닫기 · Esc 는 브라우저가 맡는다.
+ * 여기서는 세 가지만 한다: 열릴 때 지금 보는 줄을 가운데로 굴리고, 차례에서 절을 고르면 차례를 닫고,
+ * 화면이 넓어져 제자리에 서게 되면 열린 것을 닫는다.
+ */
+const sheets = [...document.querySelectorAll<HTMLElement>("[data-g-sheet]")];
+
+/** 열려 있으면 닫는다. 팝오버를 모르는 브라우저에서는 아무 일도 하지 않는다. */
+function closeSheet(sheet: HTMLElement): void {
+  if (typeof sheet.hidePopover !== "function") return;
+  if (sheet.matches(":popover-open")) sheet.hidePopover();
+}
+
+for (const sheet of sheets) {
+  sheet.addEventListener("toggle", (event) => {
+    if ((event as ToggleEvent).newState !== "open") return;
+    const here = sheet.querySelector<HTMLElement>("[aria-current]");
+    if (!here) return;
+    const top =
+      here.getBoundingClientRect().top - sheet.getBoundingClientRect().top;
+    sheet.scrollTop += top - (sheet.clientHeight - here.offsetHeight) / 2;
+  });
+}
+
+const tocSheet = document.querySelector<HTMLElement>(".g-toc");
+tocSheet?.addEventListener("click", (event) => {
+  if (event.target instanceof Element && event.target.closest("a")) {
+    closeSheet(tocSheet);
+  }
+});
+
+// 메뉴는 861px 부터, 차례는 1181px 부터 제자리에 선다(styles/graphrag.css 의 값과 같다).
+for (const [selector, query] of [
+  [".g-side", "(min-width: 861px)"],
+  [".g-toc", "(min-width: 1181px)"],
+] as const) {
+  const sheet = document.querySelector<HTMLElement>(selector);
+  const wide = window.matchMedia(query);
+  wide.addEventListener("change", () => {
+    if (sheet && wide.matches) closeSheet(sheet);
+  });
 }
 
 /**

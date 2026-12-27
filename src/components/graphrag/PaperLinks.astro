@@ -1,0 +1,27 @@
+---
+/**
+ * 논문과 코드로 가는 단추. 연구 상세의 두 자리에 선다 — 넓은 화면에서는 머리 줄 오른쪽,
+ * 좁은 화면(560px 아래)에서는 서지 아래. 어느 쪽이 보일지는 `styles/graphrag.css`가 정한다.
+ */
+import { arxivUrl } from '../../lib/graphrag/benchmarks.ts';
+
+interface Props {
+	arxiv: string;
+	/** 논문의 제목 — 단추의 풍선 글. */
+	paper: string;
+	code?: string;
+}
+
+const { arxiv, paper, code } = Astro.props;
+---
+
+<a class="g-btn" href={arxivUrl(arxiv)} target="_blank" rel="noopener" title={paper}>
+	논문 <span>arXiv {arxiv}</span> ↗
+</a>
+{
+	code && (
+		<a class="g-btn" href={code} target="_blank" rel="noopener">
+			코드 ↗
+		</a>
+	)
+}
