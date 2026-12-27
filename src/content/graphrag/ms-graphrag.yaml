@@ -24,6 +24,20 @@ relations:
     - g-retriever
     - raptor
   baselines: []
+schema:
+  kind: types
+  defines: "엔티티 유형과 few-shot 예시"
+  by: "사람이 말뭉치의 도메인에 맞춘다"
+  index: "엔티티와 관계를 짧은 설명과 함께 뽑는다"
+  search: "커뮤니티 요약으로 답한다"
+  passages:
+    - section: "3 Methods"
+      sub: "3.1.2 Text Chunks → Entities & Relationships"
+      take: 5
+    - section: "4 Analysis"
+      sub: "4.1.2 Conditions"
+      skip: 3
+      take: 1
 why:
   result: 문서 묶음 전체를 읽어야 답할 수 있는 질문에서 벡터 RAG 를 이겼다. 두 답을 맞대어 판정하면 72~83% 의 경우에 더 빠짐없는 답을 썼다.
   contribution: 문서에서 뽑은 그래프를 주제별 무리(커뮤니티)로 나누고, 질문을 받기 전에 무리마다 요약을 써 둔다.

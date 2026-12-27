@@ -16,7 +16,7 @@ import '../styles/graphrag.css';
 interface Props {
 	title: string;
 	description: string;
-	/** 지금 보는 곳 — 'overview' · 'network'거나 연구의 id. 메뉴에서 그 줄이 켜진다. */
+	/** 지금 보는 곳 — 'overview' · 'network' · 'schema'거나 연구의 id. 메뉴에서 그 줄이 켜진다. */
 	current: string;
 }
 
@@ -101,6 +101,22 @@ const here = (id: string) => (current === id ? 'page' : undefined);
 									<circle cx="7.1" cy="11" r="1.6"></circle>
 								</svg>
 								관계도
+							</a>
+						</li>
+						<li>
+							<a href="/graphrag/schema/" aria-current={here('schema')}>
+								<svg
+									viewBox="0 0 14 14"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.2"
+									aria-hidden="true">
+									<path d="M7 5v2M3.5 9V7h7v2"></path>
+									<rect x="5" y="1.5" width="4" height="3.5" rx="1"></rect>
+									<rect x="1.5" y="9" width="4" height="3.5" rx="1"></rect>
+									<rect x="8.5" y="9" width="4" height="3.5" rx="1"></rect>
+								</svg>
+								스키마
 							</a>
 						</li>
 					</ul>

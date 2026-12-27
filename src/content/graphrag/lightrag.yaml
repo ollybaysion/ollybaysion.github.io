@@ -20,6 +20,15 @@ relations:
     - ms-graphrag
   baselines:
     - ms-graphrag
+schema:
+  kind: types
+  defines: "엔티티 유형 — 조직 · 사람 · 장소 · 사건"
+  by: "사람이 추출 프롬프트에 적는다"
+  index: "엔티티를 유형으로 분류하고, 엔티티 사이의 관계를 뽑는다"
+  search: "질문의 키워드로 엔티티와 관계를 찾는다"
+  passages:
+    - section: "7 Appendix"
+      sub: "7.3.1 Prompts for Graph Generation"
 why:
   result: GraphRAG 와 비슷한 품질의 답을 내면서, 검색 단계에서 LLM 이 읽는 토큰을 약 61만에서 100 미만으로 줄였다.
   contribution: 엔티티와 관계마다 찾기용 키와 요약을 붙여 둔다. 질문이 오면 키워드 두 종류를 뽑아 한 번에 찾는다.
