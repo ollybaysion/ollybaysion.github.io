@@ -11,6 +11,15 @@ version: 1
 code: https://github.com/cmavro/GNN-RAG
 license: cc-by
 family: learned
+relations:
+  cites:
+    - g-retriever
+    - rog
+    - tog
+  baselines:
+    - g-retriever
+    - rog
+    - tog
 why:
   result: "7B LLM 으로 지식 그래프 질의응답(KGQA) 벤치마크 WebQSP · CWQ 에서 Hit 90.7 · 68.7 을 냈다. RoG 는 85.7 · 62.6 이고, GPT-4 를 쓰는 ToG 는 82.6 · 69.5 다."
   contribution: "그래프 신경망(GNN)이 지식 그래프의 부분 그래프에서 답 후보를 고른다. 질문 엔티티와 답 후보를 잇는 최단 경로를 글로 풀어 LLM 에 넘긴다."

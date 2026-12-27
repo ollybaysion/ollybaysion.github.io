@@ -16,6 +16,9 @@ code: https://github.com/parthsarthi03/raptor
 license: cc-by
 family: summary
 figure: tree
+relations:
+  cites: []
+  baselines: []
 why:
   result: "GPT-4 와 결합해 QuALITY 정확도 82.6% 를 냈다. 이전 최고 62.3% 보다 20%p 높다. QASPER F-1 과 NarrativeQA METEOR 도 새 최고 기록이다."
   contribution: "텍스트 청크를 임베딩하고 클러스터로 묶어 요약하는 일을 되풀이해서, 요약 트리를 아래에서 위로 쌓는다. 검색은 트리의 모든 층을 한 층으로 펼쳐 놓고 한다."

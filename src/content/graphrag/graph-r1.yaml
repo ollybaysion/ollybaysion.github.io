@@ -20,6 +20,24 @@ version: 2
 code: https://github.com/LHRLAB/Graph-R1
 license: cc-by-nc-sa
 family: agent
+relations:
+  cites:
+    - gfm-rag
+    - hipporag-2
+    - hypergraphrag
+    - kag
+    - lightrag
+    - linearrag
+    - ms-graphrag
+    - noderag
+    - pathrag
+    - youtu-graphrag
+  baselines:
+    - hipporag-2
+    - hypergraphrag
+    - lightrag
+    - ms-graphrag
+    - pathrag
 why:
   result: "RAG 데이터셋 6종의 평균 F1 에서 Search-R1 을 앞섰다. Qwen2.5-7B 기준 57.82 대 46.19 다. GPT-4o-mini 로 돌린 HyperGraphRAG 는 29.40 이다."
   contribution: "문서에서 지식 하이퍼그래프를 만들고, 에이전트가 그 위에서 생각 · 질의 · 검색을 여러 턴 되풀이한 뒤 답한다. 이 과정 전체를 강화학습(GRPO)으로 학습한다."

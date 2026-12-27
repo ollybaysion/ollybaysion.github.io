@@ -10,6 +10,21 @@ arxiv: "2609.10239"
 version: 1
 license: cc-by
 family: expand
+relations:
+  cites:
+    - g-retriever
+    - hipporag
+    - hirag
+    - lightrag
+    - linearrag
+    - ms-graphrag
+    - raptor
+    - tog
+  baselines:
+    - hirag
+    - lightrag
+    - linearrag
+    - ms-graphrag
 why:
   result: "저자가 만든 벤치마크 DistComp 에서 종합 품질 0.798 로 견준 방법 가운데 가장 높다. 2위 LinearRAG 는 0.784 다. 질의 하나에 1.42초, $0.0003 이 들어 지연 시간과 비용도 가장 낮다."
   contribution: "질의와 가까운 엔티티에서 출발해, 점수가 임계값을 넘는 이웃만 따라가며 부분 그래프를 넓힌다. 찾은 관계는 짧은 문장의 사슬로 바꿔 LLM 에 준다. 검색하는 동안 LLM 을 부르지 않는다."

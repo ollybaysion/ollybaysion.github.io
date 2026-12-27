@@ -15,6 +15,17 @@ code: https://github.com/OSU-NLP-Group/HippoRAG
 license: arxiv
 family: expand
 figure: ppr
+relations:
+  cites:
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - raptor
+  baselines:
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - raptor
 why:
   result: 쉬운 질문부터 어려운 질문까지 QA 과제 7종 전부에서 벡터 RAG 이상의 점수를 냈다. 평균 F1 이 59.8 대 57.0 이다.
   contribution: 원문 문단을 그래프의 노드로 넣는다. 질문과 맞는 사실에서 출발해 그래프를 따라 점수를 퍼뜨리고, 점수가 높은 문단을 고른다.

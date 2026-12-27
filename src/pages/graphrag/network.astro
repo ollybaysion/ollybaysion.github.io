@@ -1,0 +1,231 @@
+---
+/**
+ * GraphRAG 연구 대시보드의 관계도(`/graphrag/network/`).
+ *
+ * 연구를 시간 축(가로 = arXiv 제출일)과 갈래의 줄(세로)에 놓고 그 사이를 선으로 잇는다.
+ * 선은 두 가지이고 단추로 바꾼다 — 결과 표에서 견준 연구, 참고문헌에 있는 연구.
+ * 연구를 가리키거나 누르면 그 연구에 이어진 선과 연구만 남는다(`scripts/graphrag-dash.ts`).
+ * 자리 계산은 `lib/graphrag/network.ts`가, 관계의 값은 연구의 yaml(`relations`)이 맡는다.
+ * 같은 내용이 아래 표에도 있다.
+ */
+import { getCollection } from 'astro:content';
+import { SITE_TITLE } from '../../consts';
+import GraphragDash from '../../layouts/GraphragDash.astro';
+import { byFamily, colorOf, familyOf } from '../../lib/graphrag/benchmarks.ts';
+import { RELATIONS, buildNetwork } from '../../lib/graphrag/network.ts';
+
+const studies = (await getCollection('graphrag')).sort(byFamily);
+const net = buildNetwork(studies);
+const nameOf = new Map(studies.map((study) => [study.id, study.data.name]));
+const names = (ids: string[]) => ids.map((id) => nameOf.get(id)).join(' · ');
+const month = (date: Date) => date.toISOString().slice(0, 7);
+
+/** 표의 순서 — 다른 연구가 많이 견준 연구부터. */
+const rows = [...net.nodes].sort(
+	(a, b) =>
+		b.in.baselines.length - a.in.baselines.length ||
+		b.in.cites.length - a.in.cites.length ||
+		a.study.data.submitted.getTime() - b.study.data.submitted.getTime(),
+);
+---
+
+<GraphragDash
+	title={`GraphRAG 연구 관계도 — ${SITE_TITLE}`}
+	description="GraphRAG 연구가 서로를 어떻게 견주고 인용했는지를 시간 축 위에 그린다."
+	current="network"
+>
+	<h1 slot="bar" class="g-top-title">관계도</h1>
+
+	<div class="g-grid">
+		<section class="g-panel g-span-12 g-net" data-net data-net-mode="baselines">
+			<header class="g-panel-head">
+				<div>
+					<h3>
+						<span data-kind="baselines">결과 표에서 견준 연구를 이었다</span>
+						<span data-kind="cites">참고문헌에 있는 연구를 이었다</span>
+					</h3>
+				</div>
+				<div class="g-net-modes" role="group" aria-label="선의 종류">
+					{
+						RELATIONS.map((relation, i) => (
+							<button type="button" data-net-kind={relation.kind} aria-pressed={i === 0 ? 'true' : 'false'}>
+								{relation.label}
+							</button>
+						))
+					}
+				</div>
+			</header>
+
+			<div class="g-net-info" aria-live="polite">
+				<p data-net-none>연구를 가리키거나 누르면 그 연구에 이어진 선만 남는다.</p>
+				{
+					net.nodes.map((node) => {
+						const data = node.study.data;
+						return (
+							<p data-net-for={node.study.id} hidden>
+								<i class="g-dot" style={`--c:${colorOf(node.study)}`} />
+								<b>{data.name}</b>
+								<span>{[familyOf(node.study).label, month(data.submitted), data.venue].filter(Boolean).join(' · ')}</span>
+								{RELATIONS.map((relation) => (
+									<span data-kind={relation.kind}>
+										{relation.out} {node.out[relation.kind].length} · {relation.in} {node.in[relation.kind].length}
+									</span>
+								))}
+								<a href={`/graphrag/${node.study.id}/`}>논문 보기 →</a>
+							</p>
+						);
+					})
+				}
+			</div>
+
+			<div class="g-panel-body">
+				<div class="g-scroll bare">
+					<svg
+						class="g-net-svg"
+						viewBox={`0 0 ${net.width} ${net.height}`}
+						role="group"
+						aria-label="연구 관계도. 같은 내용이 아래 표에 있다."
+					>
+						{
+							net.lanes.map((lane, i) => (
+								<g class="g-net-lane">
+									{i > 0 && <line x1="0" x2={net.width} y1={lane.y} y2={lane.y} />}
+									<circle cx="5" cy={lane.first} r="4" style={`fill:var(--g-s${lane.family.slot})`} />
+									<text x="17" y={lane.first + 4.5}>
+										{lane.family.label}
+									</text>
+								</g>
+							))
+						}
+						{
+							net.ticks.map((tick) => (
+								<g class="g-net-tick">
+									<line x1={tick.x} x2={tick.x} y1="22" y2={net.height} />
+									<text x={tick.x + 6} y="13">
+										{tick.label}
+									</text>
+								</g>
+							))
+						}
+						{
+							RELATIONS.map(({ kind }) => (
+								<g class="g-net-edges" data-kind={kind}>
+									{net.edges[kind].map((edge) => (
+										<path d={edge.d} data-from={edge.from} data-to={edge.to} />
+									))}
+								</g>
+							))
+						}
+						{
+							net.nodes.map((node) => {
+								const reach = Math.max(...RELATIONS.map(({ kind }) => node.r[kind]));
+								const half = Math.max(reach, node.labelWidth / 2);
+								const summary = RELATIONS.map(
+									(relation) =>
+										`${relation.out} ${node.out[relation.kind].length}편, ${relation.in} ${node.in[relation.kind].length}편`,
+								).join(', ');
+								return (
+									<g
+										class="g-net-node"
+										data-net-node={node.study.id}
+										tabindex="0"
+										role="button"
+										aria-pressed="false"
+										aria-label={`${node.study.data.name} — ${summary}`}
+										style={`--c:${colorOf(node.study)}`}
+									>
+										<rect
+											class="hit"
+											x={node.x - half - 5}
+											y={node.y - reach - 4}
+											width={half * 2 + 10}
+											height={reach * 2 + 26}
+											rx="6"
+										/>
+										{RELATIONS.map(({ kind }) => (
+											<circle data-kind={kind} cx={node.x} cy={node.y} r={node.r[kind]} />
+										))}
+										<text x={node.x} y={node.y + reach + 15}>
+											{node.study.data.name}
+										</text>
+									</g>
+								);
+							})
+						}
+					</svg>
+				</div>
+			</div>
+
+			<footer class="g-panel-foot">
+				<ul class="g-net-legend">
+					{
+						RELATIONS.map((relation) => (
+							<>
+								<li data-kind={relation.kind}>
+									<i class="k" />
+									{relation.legend.out}
+								</li>
+								<li data-kind={relation.kind}>
+									<i class="k dashed" />
+									{relation.legend.in}
+								</li>
+								<li data-kind={relation.kind}>
+									<i class="k size" />
+									{relation.legend.size}
+								</li>
+							</>
+						))
+					}
+					<li>가로는 arXiv 제출일, 세로는 방법의 갈래다</li>
+				</ul>
+				<p>
+					관계는 논문의 결과 표와 참고문헌에서 연구의 이름과 논문 제목으로 찾았다. 표에 이름이 다르게 적힌
+					경우는 빠질 수 있다.
+				</p>
+			</footer>
+		</section>
+
+		<section class="g-panel g-span-12">
+			<header class="g-panel-head">
+				<div>
+					<h3>연구별 관계</h3>
+				</div>
+			</header>
+			<div class="g-panel-body">
+				<div class="g-scroll bare">
+					<table class="g-table g-net-table">
+						<thead>
+							<tr>
+								<th scope="col">연구</th>
+								<th scope="col">제출</th>
+								<th scope="col" class="names">결과 표에서 견준 연구</th>
+								<th scope="col">다른 연구가 견준 횟수</th>
+								<th scope="col">인용한 연구</th>
+								<th scope="col">인용받은 횟수</th>
+							</tr>
+						</thead>
+						<tbody>
+							{
+								rows.map((node) => (
+									<tr>
+										<th scope="row">
+											<a href={`/graphrag/${node.study.id}/`}>
+												<i class="g-dot" style={`--c:${colorOf(node.study)}`} />
+												{node.study.data.name}
+											</a>
+										</th>
+										<td>{month(node.study.data.submitted)}</td>
+										<td class="names">{names(node.out.baselines) || '—'}</td>
+										<td>{node.in.baselines.length}</td>
+										<td>{node.out.cites.length}</td>
+										<td>{node.in.cites.length}</td>
+									</tr>
+								))
+							}
+						</tbody>
+					</table>
+				</div>
+			</div>
+		</section>
+	</div>
+</GraphragDash>

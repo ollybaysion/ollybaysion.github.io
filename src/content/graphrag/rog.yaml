@@ -13,6 +13,10 @@ version: 2
 code: https://github.com/RManLuo/reasoning-on-graphs
 license: arxiv
 family: learned
+relations:
+  cites:
+    - tog
+  baselines: []
 why:
   result: "지식 그래프 질의응답(KGQA) 벤치마크 WebQSP · CWQ 에서 첫 답이 맞은 비율(Hits@1)이 85.7 · 62.6 으로 가장 높다. 논문이 견준 기준은 DECAF 82.1 · UniKGQA 51.2 다."
   contribution: "LLM 이 질문을 보고 관계 경로(관계를 순서대로 이은 것)를 계획으로 생성한다. 그 경로를 지식 그래프에서 따라가 실제 경로를 찾고, 같은 LLM 이 그 경로를 근거로 답한다."

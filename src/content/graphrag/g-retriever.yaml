@@ -19,6 +19,11 @@ license: arxiv
 family: learned
 figure: subgraph
 
+relations:
+  cites:
+    - rog
+    - tog
+  baselines: []
 why:
   result: "LLM 가중치를 고정한 설정에서 세 과제 모두 기준 방법을 넘었다. 지식 그래프 질의응답 WebQSP 의 Hit@1 이 70.49 로, GraphToken 57.05 · prompt tuning 48.34 보다 높다."
   contribution: "질문과 가까운 노드 · 엣지를 고른 뒤, 그것들을 잇는 작은 연결 부분 그래프를 PCST(Prize-Collecting Steiner Tree) 최적화로 뽑는다. 이 부분 그래프를 GNN 이 만든 soft prompt 와 글, 두 형태로 LLM 에 준다."

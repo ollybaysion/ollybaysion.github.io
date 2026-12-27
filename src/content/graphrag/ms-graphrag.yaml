@@ -19,6 +19,11 @@ code: https://github.com/microsoft/graphrag
 license: cc-by
 family: summary
 figure: communities
+relations:
+  cites:
+    - g-retriever
+    - raptor
+  baselines: []
 why:
   result: 문서 묶음 전체를 읽어야 답할 수 있는 질문에서 벡터 RAG 를 이겼다. 두 답을 맞대어 판정하면 72~83% 의 경우에 더 빠짐없는 답을 썼다.
   contribution: 문서에서 뽑은 그래프를 주제별 무리(커뮤니티)로 나누고, 질문을 받기 전에 무리마다 요약을 써 둔다.

@@ -14,6 +14,20 @@ version: 1
 code: https://github.com/DMiC-Lab-HFUT/Relink
 license: cc-by-nc-sa
 family: learned
+relations:
+  cites:
+    - g-retriever
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - raptor
+    - tog
+  baselines:
+    - g-retriever
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - raptor
 why:
   result: "QA 벤치마크 5종 전부에서 비교한 방법을 모두 앞섰다. HippoRAG 와 견주면 정답 일치율(EM)이 평균 5.4%p, F1 이 평균 5.2%p 높다."
   contribution: "질문을 받은 뒤에 근거 그래프를 만드는 틀이다. 기존 그래프의 사실과 원문에서 찾은 관계 후보를 한 기준으로 채점하고, 쓸모 있는 것만 잇는다."

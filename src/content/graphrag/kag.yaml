@@ -28,6 +28,15 @@ version: 3
 license: arxiv
 family: agent
 
+relations:
+  cites:
+    - gnn-rag
+    - hipporag
+    - ms-graphrag
+    - raptor
+  baselines:
+    - hipporag
+    - raptor
 why:
   result: "멀티홉 QA 과제 3종 전부에서 같은 LLM 을 쓴 IRCoT + HippoRAG 보다 F1 이 높다. HotpotQA 76.2 대 63.7, 2Wiki 76.2 대 57.1, MuSiQue 48.7 대 36.5 다."
   contribution: "LLM 이 질문을 logical form(검색 · 정렬 · 계산 · 비교 함수를 이은 단계)으로 나눠 지식 그래프와 원문 청크를 함께 조회한다. 색인 때는 그래프와 청크를 서로 잇고, 뜻이 같은 노드를 합친다."

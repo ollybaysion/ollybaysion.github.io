@@ -21,6 +21,10 @@ version: 2
 code: https://github.com/microsoft/Mnemis
 license: cc-by
 family: agent
+relations:
+  cites:
+    - ms-graphrag
+  baselines: []
 why:
   result: "장기 기억 벤치마크 둘에서 견준 방법 가운데 가장 높은 점수를 냈다. LoCoMo 는 93.9점(RAG 73.8점), LongMemEval-S 는 91.6점(RAG 72.6점)이다."
   contribution: "대화에서 뽑은 엔티티를 여러 층의 카테고리로 묶은 계층 그래프를 만든다. LLM 이 맨 위층부터 골라 내려가는 검색을 유사도 검색과 함께 쓴다."

@@ -16,6 +16,26 @@ arxiv: "2604.08256"
 version: 2
 license: arxiv
 family: summary
+relations:
+  cites:
+    - g-retriever
+    - hipporag
+    - hipporag-2
+    - hirag
+    - hypergraphrag
+    - lightrag
+    - minirag
+    - ms-graphrag
+    - pathrag
+    - raptor
+    - rog
+    - sirerag
+    - subgraphrag
+  baselines:
+    - hipporag-2
+    - hypergraphrag
+    - lightrag
+    - ms-graphrag
 why:
   result: "긴 대화의 내용을 묻는 LoCoMo 벤치마크에서 정답률 92.73% 를 냈다. 가장 높은 RAG 방법(HyperGraphRAG)은 86.49%, 가장 높은 기억 시스템(MIRIX)은 85.38% 다."
   contribution: "대화를 토픽 · 에피소드 · 팩트의 세 층으로 정리하고, 같은 토픽의 에피소드와 같은 에피소드의 팩트를 하이퍼엣지로 묶는다. 질문이 오면 토픽부터 팩트까지 좁혀 가며 찾는다."

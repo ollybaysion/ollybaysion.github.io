@@ -12,6 +12,18 @@ version: 4
 code: https://github.com/Graph-COM/SubgraphRAG
 license: cc-by
 family: learned
+relations:
+  cites:
+    - g-retriever
+    - gnn-rag
+    - ms-graphrag
+    - rog
+    - tog
+  baselines:
+    - g-retriever
+    - gnn-rag
+    - rog
+    - tog
 why:
   result: 미세조정 없이 WebQSP 에서 최고 성능(SOTA)을 냈다. GPT-4o 같은 큰 LLM 을 붙이면 이전 최고 방법보다 Macro-F1 이 최대 12%, Hit 이 최대 9% 높다.
   contribution: 가벼운 MLP 가 지식 그래프의 트리플마다 점수를 병렬로 매겨 상위 K개를 부분 그래프로 뽑는다. LLM 은 미세조정 없이 그 트리플 목록을 읽고 한 번의 호출로 답한다.

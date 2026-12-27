@@ -18,6 +18,18 @@ code: https://github.com/hhy-huang/HiRAG
 license: cc-by
 family: summary
 
+relations:
+  cites:
+    - gnn-rag
+    - hipporag
+    - kag
+    - lightrag
+    - ms-graphrag
+    - raptor
+  baselines:
+    - kag
+    - lightrag
+    - ms-graphrag
 why:
   result: "LLM 이 두 답을 맞대어 판정하면 HiRAG 가 데이터셋 네 종 모두에서 절반 넘게 이긴다. 종합 승률이 GraphRAG 상대로 54.0~64.1%, LightRAG 상대로 52.0~65.9% 다."
   contribution: "지식 그래프 위에, 뜻이 비슷한 엔티티를 묶어 요약한 엔티티를 층층이 쌓는다. 검색할 때는 엔티티 설명과 커뮤니티 요약에 더해 둘을 잇는 최단 경로를 LLM 에 준다."

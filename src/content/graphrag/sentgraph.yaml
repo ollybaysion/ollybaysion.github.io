@@ -15,6 +15,13 @@ arxiv: "2601.03014"
 version: 3
 license: arxiv
 family: expand
+relations:
+  cites:
+    - lightrag
+    - ms-graphrag
+    - raptor
+  baselines:
+    - lightrag
 why:
   result: "멀티홉 QA 데이터셋 4종 전부에서 비교한 방법 가운데 점수가 가장 높다. MuSiQue 의 정답 일치율(EM)은 26.80 으로, 문단 그래프를 쓰는 KGP 의 21.20 을 넘는다."
   contribution: "문장을 노드로 삼고 원인 · 대조 같은 논리 관계를 엣지로 삼는 3층 그래프를 만들었다. 질문이 오면 이 그래프를 따라 근거 문장을 모은다."

@@ -14,6 +14,26 @@ version: 2
 code: https://github.com/yfsong00/EHRAG
 license: arxiv
 family: expand
+relations:
+  cites:
+    - g-retriever
+    - gfm-rag
+    - gnn-rag
+    - hipporag
+    - hipporag-2
+    - lightrag
+    - linearrag
+    - ms-graphrag
+    - raptor
+  baselines:
+    - g-retriever
+    - gfm-rag
+    - hipporag
+    - hipporag-2
+    - lightrag
+    - linearrag
+    - ms-graphrag
+    - raptor
 why:
   result: "QA 데이터셋 4종의 모든 지표에서 견준 방법을 전부 앞섰다. 2WikiMultiHop 의 LLM 채점 정확도가 70.60% 로, LinearRAG 의 63.70% 보다 높다. 색인에 쓰는 LLM 토큰은 0 이다."
   contribution: "같은 문장에 나온 엔티티와 뜻이 가까운 엔티티를 각각 하이퍼엣지로 묶어 하이퍼그래프를 만든다. 질문의 엔티티에서 두 하이퍼엣지를 따라 점수를 퍼뜨려 문단을 고른다."

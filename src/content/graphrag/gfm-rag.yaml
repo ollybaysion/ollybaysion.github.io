@@ -15,6 +15,25 @@ version: 3
 license: cc-by-nc-nd
 family: learned
 
+relations:
+  cites:
+    - g-retriever
+    - gnn-rag
+    - hipporag
+    - kag
+    - lightrag
+    - ms-graphrag
+    - raptor
+    - rog
+    - subgraphrag
+    - tog
+  baselines:
+    - g-retriever
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - raptor
+    - subgraphrag
 why:
   result: "한 번의 검색으로 멀티홉 QA 데이터셋 3종 전부에서 recall 이 가장 높다. HotpotQA 의 recall@2 가 78.3 이고, LLM 으로 여러 번 검색하는 IRCoT + HippoRAG 는 67.0 이다."
   contribution: "지식 그래프 위에서 질문과 관련된 엔티티를 찾는 GNN 검색기(파라미터 8M)를 만들었다. 지식 그래프 60개로 미리 학습해 두고, 새 데이터셋에는 추가 학습 없이 쓴다."

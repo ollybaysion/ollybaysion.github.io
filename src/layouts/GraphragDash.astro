@@ -3,7 +3,7 @@
  * GraphRAG 연구 대시보드의 틀 — 왼쪽 메뉴, 본문 맨 위의 머리 줄(`bar` 슬롯), 본문 자리.
  * 메뉴는 연구를 방법의 갈래로 묶는다. 갈래 이름 앞의 점이 그 갈래의 색이다.
  * 머리 줄에는 지금 보는 곳의 이름이 서고, 오른쪽에 그 쪽의 단추가 선다.
- * `/graphrag/`(개요)와 `/graphrag/{id}/`(연구 하나)가 함께 쓴다.
+ * `/graphrag/`(개요) · `/graphrag/network/`(관계도) · `/graphrag/{id}/`(연구 하나)가 함께 쓴다.
  *
  * 블로그에서는 CLI의 `/graphrag`로만 들어온다. 생김새는 블로그 무대와 나누지 않고
  * `styles/graphrag.css`가 전부 정한다.
@@ -16,7 +16,7 @@ import '../styles/graphrag.css';
 interface Props {
 	title: string;
 	description: string;
-	/** 지금 보는 곳 — 'overview'거나 연구의 id. 메뉴에서 그 줄이 켜진다. */
+	/** 지금 보는 곳 — 'overview' · 'network'거나 연구의 id. 메뉴에서 그 줄이 켜진다. */
 	current: string;
 }
 
@@ -85,6 +85,22 @@ const here = (id: string) => (current === id ? 'page' : undefined);
 									<rect x="8" y="8" width="4.5" height="4.5" rx="1"></rect>
 								</svg>
 								개요
+							</a>
+						</li>
+						<li>
+							<a href="/graphrag/network/" aria-current={here('network')}>
+								<svg
+									viewBox="0 0 14 14"
+									fill="none"
+									stroke="currentColor"
+									stroke-width="1.2"
+									aria-hidden="true">
+									<path d="M4.5 4.2 9.4 3.3M3.8 6l2.5 3.6M10.2 4.6 7.9 9.6"></path>
+									<circle cx="3" cy="4.5" r="1.6"></circle>
+									<circle cx="11" cy="3" r="1.6"></circle>
+									<circle cx="7.1" cy="11" r="1.6"></circle>
+								</svg>
+								관계도
 							</a>
 						</li>
 					</ul>

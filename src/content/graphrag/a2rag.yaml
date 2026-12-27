@@ -21,6 +21,13 @@ arxiv: "2601.21162"
 version: 2
 license: arxiv
 family: expand
+relations:
+  cites:
+    - lightrag
+    - ms-graphrag
+    - subgraphrag
+  baselines:
+    - lightrag
 why:
   result: "HotpotQA 에서 상위 2개 안에 근거를 담은 비율(Recall@2)이 62.4 다. 가장 강한 LightRAG 는 56.8 이다. 멀티홉 질문의 토큰과 응답 시간은 IRCoT 의 절반 남짓이다."
   contribution: "가까운 이웃부터 찾고, 근거가 모자랄 때만 검색을 넓힌다. 마지막 단계에서는 그래프가 가리킨 원문을 읽는다. 답은 세 가지 기준으로 검증한다."

@@ -17,6 +17,26 @@ version: 4
 code: https://github.com/DEEP-PolyU/LinearRAG
 license: arxiv
 family: expand
+relations:
+  cites:
+    - g-retriever
+    - gfm-rag
+    - hipporag
+    - hipporag-2
+    - kag
+    - lightrag
+    - ms-graphrag
+    - raptor
+    - rog
+    - tog
+  baselines:
+    - g-retriever
+    - gfm-rag
+    - hipporag
+    - hipporag-2
+    - lightrag
+    - ms-graphrag
+    - raptor
 why:
   result: "QA 데이터셋 4종의 모든 지표에서 견준 방법을 전부 앞섰다. 2Wiki 의 GPT 채점 정확도가 63.70% 로, 2위 HippoRAG 의 59.90% 보다 높다. 색인과 검색에 쓰는 LLM 토큰은 0 이다."
   contribution: "관계 추출 대신 가벼운 NER 만으로 엔티티 · 문장 · 문단을 잇는 그래프 Tri-Graph 를 만든다. 검색 때는 질문과 비슷한 문장을 타고 엔티티를 넓혀 찾고, 그 엔티티를 씨앗으로 Personalized PageRank 를 돌려 문단을 고른다."

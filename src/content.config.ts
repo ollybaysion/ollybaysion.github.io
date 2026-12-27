@@ -149,6 +149,16 @@ const graphrag = defineCollection({
 		/** 방법의 갈래 — 색과 메뉴의 묶음을 정한다(`lib/graphrag/benchmarks.ts`의 FAMILIES). */
 		family: z.enum(['summary', 'index', 'expand', 'agent', 'learned']),
 		/**
+		 * 대시보드의 다른 연구와의 관계 — 값은 그 연구의 id 다. 관계도(`/graphrag/network/`)가 쓴다.
+		 * `cites`는 이 논문의 참고문헌에 있는 연구, `baselines`는 결과 표에서 견준 연구다.
+		 */
+		relations: z
+			.object({
+				cites: z.array(z.string()).default([]),
+				baselines: z.array(z.string()).default([]),
+			})
+			.default({ cites: [], baselines: [] }),
+		/**
 		 * 왜 읽나 — 성과 → 기여 → 문제 → 기준. 넷 다 한 줄이고, 그 줄만 읽어도 뜻이 통해야 한다.
 		 * 풀이는 적지 않는다 — 풀이는 아래 논문 본문이 한다.
 		 */

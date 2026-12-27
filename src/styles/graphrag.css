@@ -2115,3 +2115,269 @@
     transition: none;
   }
 }
+
+/* ── 관계도: 시간 축 위의 연구와 그 사이의 선 ── */
+.g-net-modes {
+  display: inline-flex;
+  flex: none;
+  padding: 3px;
+  background: var(--g-raise);
+  border-radius: var(--g-r-md);
+}
+
+.g-net-modes button {
+  height: 28px;
+  padding: 0 12px;
+  background: none;
+  border: 0;
+  border-radius: calc(var(--g-r-md) - 2px);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--g-text-2);
+  cursor: pointer;
+}
+
+.g-net-modes button:hover {
+  color: var(--g-text);
+}
+
+.g-net-modes button[aria-pressed="true"] {
+  background: var(--g-surface);
+  color: var(--g-text);
+  box-shadow: var(--g-shadow);
+}
+
+/* 고른 연구 한 줄 — 높이가 그대로여서 연구를 바꿔도 그림이 밀리지 않는다. */
+.g-net-info {
+  display: flex;
+  align-items: center;
+  min-height: 38px;
+  margin: 0 24px;
+  padding: 0 12px;
+  background: var(--g-inset);
+  border: 1px solid var(--g-line);
+  border-radius: var(--g-r-md);
+  font-size: 13px;
+  color: var(--g-text-2);
+}
+
+.g-net-info p {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px 14px;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+.g-net-info p[hidden] {
+  display: none;
+}
+
+.g-net-info b {
+  font-weight: 600;
+  color: var(--g-text);
+}
+
+.g-net-info a {
+  margin-left: auto;
+  font-weight: 500;
+  color: var(--g-text);
+  text-decoration: none;
+}
+
+.g-net-info a:hover {
+  text-decoration: underline;
+}
+
+.g-net-svg {
+  display: block;
+  width: 100%;
+  min-width: 940px;
+  height: auto;
+  overflow: visible;
+}
+
+.g-net-lane line {
+  stroke: var(--g-line);
+}
+
+.g-net-lane text {
+  font-size: 12.5px;
+  font-weight: 500;
+  fill: var(--g-text-2);
+}
+
+.g-net-tick line {
+  stroke: var(--g-line);
+  stroke-dasharray: 2 4;
+}
+
+.g-net-tick text {
+  font-size: 11.5px;
+  fill: var(--g-text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.g-net-edges path {
+  fill: none;
+  stroke: var(--g-text-3);
+  stroke-width: 1;
+  opacity: 0.32;
+  transition: opacity 0.12s;
+}
+
+.g-net[data-net-active] .g-net-edges path {
+  opacity: 0.05;
+}
+
+.g-net[data-net-active] .g-net-edges path.is-out,
+.g-net[data-net-active] .g-net-edges path.is-in {
+  stroke: var(--g-text);
+  stroke-width: 1.5;
+  opacity: 1;
+}
+
+.g-net[data-net-active] .g-net-edges path.is-in {
+  stroke-dasharray: 5 4;
+}
+
+.g-net-node {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.12s;
+}
+
+.g-net-node .hit {
+  fill: transparent;
+  stroke: transparent;
+}
+
+.g-net-node:focus-visible .hit {
+  stroke: var(--g-line-3);
+}
+
+.g-net-node circle {
+  fill: var(--c);
+  stroke: var(--g-surface);
+  stroke-width: 2;
+}
+
+/* 이름표는 원 아래 가운데에 선다. 테두리가 뒤로 지나는 선을 가려서 글자가 읽힌다. */
+.g-net-node text {
+  font-size: 12.5px;
+  fill: var(--g-text-2);
+  stroke: var(--g-surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+  text-anchor: middle;
+}
+
+.g-net[data-net-active] .g-net-node {
+  opacity: 0.26;
+}
+
+.g-net[data-net-active] .g-net-node.is-on,
+.g-net[data-net-active] .g-net-node.is-near {
+  opacity: 1;
+}
+
+.g-net-node.is-on text,
+.g-net[data-net-active] .g-net-node.is-near text {
+  fill: var(--g-text);
+}
+
+.g-net-node.is-on text {
+  font-weight: 600;
+}
+
+.g-net-node.is-on circle {
+  stroke: var(--g-text);
+}
+
+/* 선의 종류에 딸린 것(선 · 원 · 글)은 고른 종류의 것만 보인다. */
+.g-net[data-net-mode="baselines"] [data-kind="cites"],
+.g-net[data-net-mode="cites"] [data-kind="baselines"] {
+  display: none;
+}
+
+.g-net-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.g-net-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.g-net-legend .k {
+  flex: none;
+  width: 22px;
+  border-top: 1.5px solid var(--g-text);
+}
+
+.g-net-legend .k.dashed {
+  border-top-style: dashed;
+}
+
+.g-net-legend .k.size {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--g-base);
+}
+
+.g-net-table th a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.g-net-table th a:hover {
+  text-decoration: underline;
+}
+
+.g-net-table .names {
+  text-align: left;
+}
+
+.g-net-table td.names {
+  min-width: 260px;
+  font-size: 13px;
+  color: var(--g-text-2);
+  white-space: normal;
+}
+
+@media (max-width: 860px) {
+  .g-net-info {
+    padding: 8px 12px;
+  }
+
+  .g-net-info p {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+
+  .g-net-info a {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .g-net-edges path,
+  .g-net-node {
+    transition: none;
+  }
+}

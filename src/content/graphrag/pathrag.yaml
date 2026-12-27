@@ -17,6 +17,21 @@ version: 2
 code: https://github.com/BUPT-GAMMA/PathRAG
 license: arxiv
 family: expand
+relations:
+  cites:
+    - g-retriever
+    - gnn-rag
+    - hipporag
+    - lightrag
+    - minirag
+    - ms-graphrag
+    - subgraphrag
+    - tog
+  baselines:
+    - g-retriever
+    - hipporag
+    - lightrag
+    - ms-graphrag
 why:
   result: "LLM 이 두 답을 맞대어 판정하면 여섯 데이터셋과 다섯 평가 기준 전부에서 PathRAG 가 절반 넘게 이긴다. 평균 승률이 GraphRAG 상대로 59.93%, LightRAG 상대로 57.09% 다."
   contribution: "질문과 관련된 노드들 사이의 핵심 관계 경로만 골라 글로 바꿔 LLM 에 준다. 경로는 자원을 흘려 보내는 가지치기로 고르고, 믿을 만한 경로일수록 프롬프트 끝에 둔다."

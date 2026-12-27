@@ -12,6 +12,14 @@ version: 3
 code: https://github.com/HKUDS/MiniRAG
 license: arxiv
 family: index
+relations:
+  cites:
+    - lightrag
+    - ms-graphrag
+    - subgraphrag
+  baselines:
+    - lightrag
+    - ms-graphrag
 why:
   result: "소형 언어 모델(SLM) 4종과 데이터셋 2종의 모든 조합에서 정확도가 가장 높다. LiHuaWorld 에서 Phi-3.5-mini-instruct 로 53.29% 이고 LightRAG 는 39.81% 다. 저장 공간은 LightRAG 의 25% 만 쓴다."
   contribution: "텍스트 청크와 엔티티를 한 그래프의 노드로 함께 넣는다. 검색 때 소형 언어 모델에는 질문에서 엔티티와 답의 유형을 뽑는 일만 맡긴다. 청크는 그래프 경로에 점수를 매겨 고른다."

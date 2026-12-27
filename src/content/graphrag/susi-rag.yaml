@@ -14,6 +14,11 @@ arxiv: "2611.30588"
 version: 1
 license: arxiv
 family: index
+relations:
+  cites:
+    - ms-graphrag
+    - subgraphrag
+  baselines: []
 why:
   result: "정비 질문 26개에서 맞는 문서를 1순위로 찾은 비율(top-1)이 96.2% 다. 벡터 RAG 는 61.5% 다. 전문가가 매긴 답변 점수는 84.1% 대 44.9% 다(질문 23개)."
   contribution: "질문과 정비 기록을 같은 모양의 작은 그래프로 바꿔 항목끼리 견준다. 항목마다 전문가가 정한 가중치를 준다. Bosch 생산 라인에서 8개월 운영한 기록도 함께 싣는다."

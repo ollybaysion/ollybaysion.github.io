@@ -21,6 +21,19 @@ version: 3
 code: https://github.com/LHRLAB/HyperGraphRAG
 license: cc-by-nc-sa
 family: index
+relations:
+  cites:
+    - hipporag-2
+    - kag
+    - lightrag
+    - minirag
+    - ms-graphrag
+    - pathrag
+  baselines:
+    - hipporag-2
+    - lightrag
+    - ms-graphrag
+    - pathrag
 why:
   result: "다섯 도메인 모두에서 답의 정확도(F1) · 검색 유사도(R-S) · 생성 품질(G-E)이 견준 여섯 방법보다 높다. Medicine 도메인의 F1 이 35.35 이고, StandardRAG 는 27.90 이다."
   contribution: "LLM 이 문서에서 하이퍼엣지를 뽑아 지식 하이퍼그래프를 만든다. 하이퍼엣지 하나는 엔티티 여러 개를 한꺼번에 잇는다. 질문과 비슷한 엔티티와 하이퍼엣지를 벡터로 찾고, 청크와 합쳐 답한다."

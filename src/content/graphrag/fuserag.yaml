@@ -10,6 +10,21 @@ arxiv: "2610.22818"
 version: 1
 license: arxiv
 family: learned
+relations:
+  cites:
+    - g-retriever
+    - gfm-rag
+    - hipporag
+    - hipporag-2
+    - lightrag
+    - linearrag
+    - ms-graphrag
+    - raptor
+    - rog
+    - sirerag
+    - tog
+  baselines:
+    - raptor
 why:
   result: "가장 빠른 그래프 RAG 인 RAPTOR 보다 첫 토큰이 최대 2.7배 빨리 나온다. Llama-3-8B 로는 멀티홉 QA 데이터셋 셋 모두에서 F1 과 정확도가 가장 높다."
   contribution: "찾은 근거를 대부분 벡터로 바꿔 LLM 의 어텐션에 바로 넣는다. 프롬프트에는 짧은 사실 몇 개만 글로 적는다."

@@ -15,6 +15,11 @@ code: https://github.com/HKUDS/LightRAG
 license: cc-by-nc-sa
 family: index
 figure: dual-level
+relations:
+  cites:
+    - ms-graphrag
+  baselines:
+    - ms-graphrag
 why:
   result: GraphRAG 와 비슷한 품질의 답을 내면서, 검색 단계에서 LLM 이 읽는 토큰을 약 61만에서 100 미만으로 줄였다.
   contribution: 엔티티와 관계마다 찾기용 키와 요약을 붙여 둔다. 질문이 오면 키워드 두 종류를 뽑아 한 번에 찾는다.

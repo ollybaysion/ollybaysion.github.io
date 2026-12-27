@@ -15,6 +15,13 @@ code: https://github.com/nju-websoft/KG2RAG
 license: cc-by
 family: expand
 
+relations:
+  cites:
+    - lightrag
+    - ms-graphrag
+  baselines:
+    - lightrag
+    - ms-graphrag
 why:
   result: "HotpotQA 와 그 변형의 네 설정 전부에서 응답 F1 이 견준 방법 가운데 가장 높다. 문서 66,581개에서 찾는 fullwiki 설정의 F1 은 0.631 이고, 그다음인 Semantic RAG + Rerank 는 0.587 이다."
   contribution: "임베딩 검색으로 찾은 씨앗 청크에서 지식 그래프의 이웃을 따라 청크를 넓힌다. 넓힌 청크는 그래프를 뼈대로 걸러 내고 문단으로 엮어서 LLM 에 준다."

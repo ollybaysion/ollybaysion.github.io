@@ -16,6 +16,19 @@ arxiv: "2603.23512"
 version: 1
 license: cc-by
 family: learned
+relations:
+  cites:
+    - g-retriever
+    - gnn-rag
+    - graph-r1
+    - pathrag
+    - subgraphrag
+    - tog
+  baselines:
+    - g-retriever
+    - gnn-rag
+    - rog
+    - tog
 why:
   result: "지식 그래프 질의응답 벤치마크 WebQSP · CWQ 에서 F1 79.8 · 76.9 를 냈다. 최단 경로를 글로 풀어 넘기는 GNN-RAG+RA 는 73.5 · 60.4 다."
   contribution: "질문과 뜻이 맞는 짧은 경로를 찾아 점수를 매기는 모델을 학습한다. 고른 경로는 글이 아닌 벡터로 LLM 에 넣고, LLM 이 확신하지 못하면 그래프를 고쳐 다시 찾는다."

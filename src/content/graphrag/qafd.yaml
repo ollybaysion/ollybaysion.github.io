@@ -18,6 +18,22 @@ arxiv: "2605.18775"
 version: 1
 license: cc-by
 family: expand
+relations:
+  cites:
+    - g-retriever
+    - gnn-rag
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - pathrag
+    - raptor
+    - rog
+    - subgraphrag
+  baselines:
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - raptor
 why:
   result: "여러 문서를 이어야 답하는 HotpotQA 에서 F1 73.42 로 HippoRAG 의 58.67 을 앞섰다. 2WikiMultiHopQA 에서는 69.41 대 70.33 으로 조금 뒤진다."
   contribution: "질의와 잘 맞는 엣지로 흐름을 더 많이 보내는 그래프 탐색을 만들었다. 학습이 필요 없고, 관련 부분 그래프를 높은 확률로 찾는다는 것을 증명했다."

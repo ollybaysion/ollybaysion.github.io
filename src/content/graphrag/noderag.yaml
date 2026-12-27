@@ -15,6 +15,17 @@ version: 1
 code: https://github.com/Terry-Xu-666/NodeRAG
 license: cc-by
 family: expand
+relations:
+  cites:
+    - g-retriever
+    - hipporag
+    - lightrag
+    - ms-graphrag
+    - raptor
+    - rog
+  baselines:
+    - lightrag
+    - ms-graphrag
 why:
   result: 멀티홉 벤치마크 MuSiQue 에서 정확도 46.29% 를 냈다. GraphRAG 는 41.71%, LightRAG 는 36.00% 다. 검색한 토큰은 5.96k 로 GraphRAG 의 6.6k 보다 적다.
   contribution: 엔티티 · 관계 · 사건 단위 요약 · 속성 · 커뮤니티 통찰 · 원문 청크를 모두 노드로 펼친 이종 그래프(heterograph)를 만든다. 질문이 오면 진입점을 잡고, 얕은 PageRank 로 가까운 노드만 모은다.

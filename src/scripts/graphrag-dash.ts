@@ -142,3 +142,92 @@ themeButton?.addEventListener("click", () => {
     document.documentElement.dataset.gTheme === "light" ? "dark" : "light",
   );
 });
+
+/**
+ * 관계도 — 연구 하나를 가리키거나 누르면 그 연구에 이어진 선과 연구만 남긴다.
+ * 누른 연구는 다시 누르거나 빈 곳을 누르거나 Esc 를 누를 때까지 남는다.
+ * 선의 종류(견준 관계 · 인용 관계)는 단추가 바꾼다.
+ */
+const net = document.querySelector<HTMLElement>("[data-net]");
+
+if (net) {
+  const nodes = [...net.querySelectorAll<SVGGElement>("[data-net-node]")];
+  const paths = [...net.querySelectorAll<SVGPathElement>(".g-net-edges path")];
+  const infos = [...net.querySelectorAll<HTMLElement>("[data-net-for]")];
+  const none = net.querySelector<HTMLElement>("[data-net-none]");
+  const modes = [...net.querySelectorAll<HTMLButtonElement>("[data-net-kind]")];
+
+  /** 눌러서 붙들어 둔 연구와 지금 보이는 연구. */
+  let pinned: string | null = null;
+  let current: string | null = null;
+
+  const show = (id: string | null) => {
+    current = id;
+    const kind = net.dataset.netMode;
+    const near = new Set<string>();
+
+    for (const path of paths) {
+      const live = path.parentElement?.dataset.kind === kind;
+      const out = live && path.dataset.from === id;
+      const into = live && path.dataset.to === id;
+      path.classList.toggle("is-out", out);
+      path.classList.toggle("is-in", into);
+      if (out && path.dataset.to) near.add(path.dataset.to);
+      if (into && path.dataset.from) near.add(path.dataset.from);
+    }
+
+    for (const node of nodes) {
+      const nodeId = node.dataset.netNode;
+      node.classList.toggle("is-on", nodeId === id);
+      node.classList.toggle(
+        "is-near",
+        nodeId !== undefined && near.has(nodeId),
+      );
+      node.setAttribute("aria-pressed", String(nodeId === pinned));
+    }
+
+    for (const info of infos) info.hidden = info.dataset.netFor !== id;
+    if (none) none.hidden = id !== null;
+    net.toggleAttribute("data-net-active", id !== null);
+  };
+
+  const pin = (id: string | null) => {
+    pinned = id;
+    show(id);
+  };
+
+  for (const node of nodes) {
+    const id = node.dataset.netNode;
+    if (!id) continue;
+
+    node.addEventListener("pointerenter", () => show(id));
+    node.addEventListener("pointerleave", () => show(pinned));
+    node.addEventListener("focus", () => show(id));
+    node.addEventListener("blur", () => show(pinned));
+    node.addEventListener("click", (event) => {
+      event.stopPropagation();
+      pin(pinned === id ? null : id);
+    });
+    node.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      pin(pinned === id ? null : id);
+      if (pinned === null) show(id);
+    });
+  }
+
+  net.querySelector("svg")?.addEventListener("click", () => pin(null));
+  net.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") pin(null);
+  });
+
+  for (const button of modes) {
+    button.addEventListener("click", () => {
+      net.dataset.netMode = button.dataset.netKind ?? "baselines";
+      for (const other of modes) {
+        other.setAttribute("aria-pressed", String(other === button));
+      }
+      show(current);
+    });
+  }
+}
