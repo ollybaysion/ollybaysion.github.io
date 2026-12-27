@@ -36,6 +36,26 @@ relations:
     - lightrag
     - ms-graphrag
     - raptor
+schema:
+  kind: seed
+  defines: "엔티티 유형 · 관계 · 속성 유형"
+  by: "사람이 시드를 쓰고, 추출 에이전트가 문서를 읽으며 넓힌다"
+  index: "스키마에 있는 유형 · 관계 · 속성만 뽑는다"
+  search: "질문을 스키마의 유형과 관계에 맞는 하위 질의로 쪼갠다"
+  passages:
+    - section: "3 Approach: Youtu-GraphRAG"
+      sub: "3.1 Schema-Bounded Agentic Extraction"
+      take: 7
+    - section: "3 Approach: Youtu-GraphRAG"
+      sub: "3.3 Agentic Retriever"
+      take: 1
+    - section: "4 Experiments"
+      sub: "4.6 Ablation Studies"
+    - section: "4 Experiments"
+      sub: "4.5 Analysis of Generalizability"
+      skip: 4
+      take: 1
+      as: "4.6 Ablation Studies"
 why:
   result: "벤치마크 여섯 개 모두에서 baseline 보다 정확하다. HotpotQA 의 top-20 정확도가 86.5% 이고, baseline 최고인 HippoRAG 2 는 81.8% 다. 그래프를 만드는 토큰은 최대 90.71% 줄였다."
   contribution: "그래프 스키마 하나로 그래프 구성과 검색을 묶는다. 추출 에이전트는 스키마에 있는 유형만 뽑고, 검색 에이전트는 같은 스키마로 질문을 하위 질의로 쪼갠다. 그 사이에 커뮤니티 탐지로 4층 지식 트리를 만든다."

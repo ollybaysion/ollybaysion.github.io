@@ -19,6 +19,19 @@ relations:
     - ms-graphrag
     - subgraphrag
   baselines: []
+schema:
+  kind: ontology
+  defines: "정비 온톨로지 — 정비 이벤트에 설비 부품과 에러 코드가 이어진다"
+  by: "앞선 연구에서 반자동으로 만들고, 공통 개념은 Bosch I4.0 온톨로지에서 가져왔다"
+  index: "정비 문서와 그래프를 따로 벡터로 바꿔 둔다"
+  search: "질문에서 온톨로지 항목의 값을 뽑아 정비 이벤트마다 견준다"
+  passages:
+    - section: "IV SuSi-RAG for Intelligent Equipment Maintenance"
+      sub: "IV-B Ontology and Knowledge Graph"
+    - section: "IV SuSi-RAG for Intelligent Equipment Maintenance"
+      sub: "IV-D Runtime Modules"
+      skip: 2
+      take: 2
 why:
   result: "정비 질문 26개에서 맞는 문서를 1순위로 찾은 비율(top-1)이 96.2% 다. 벡터 RAG 는 61.5% 다. 전문가가 매긴 답변 점수는 84.1% 대 44.9% 다(질문 23개)."
   contribution: "질문과 정비 기록을 같은 모양의 작은 그래프로 바꿔 항목끼리 견준다. 항목마다 전문가가 정한 가중치를 준다. Bosch 생산 라인에서 8개월 운영한 기록도 함께 싣는다."

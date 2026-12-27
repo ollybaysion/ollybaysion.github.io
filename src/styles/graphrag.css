@@ -2381,3 +2381,107 @@
     transition: none;
   }
 }
+
+/* ── 스키마 보기 — 방식을 견주는 표와, 논문이 스키마를 적은 자리의 글 ── */
+
+.g-schema-table th,
+.g-schema-table td {
+  text-align: left;
+  vertical-align: top;
+}
+
+.g-schema-table tbody td {
+  min-width: 172px;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--g-text-2);
+  white-space: normal;
+}
+
+.g-schema-table tbody td.kind {
+  min-width: 0;
+  color: var(--g-text);
+  white-space: nowrap;
+}
+
+.g-schema-table th a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.g-schema-table th a:hover {
+  text-decoration: underline;
+}
+
+/* 제출 달과 게재처 — 이름의 첫 글자에 맞춘다(점 8px + 간격 8px). */
+.g-schema-table tbody th small {
+  padding-left: 16px;
+}
+
+.g-schema-study {
+  scroll-margin-top: 12px;
+}
+
+.g-schema-study .g-panel-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.g-schema-sec {
+  padding-top: 0;
+}
+
+.g-schema-sec + .g-schema-sec {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--g-line);
+}
+
+/* 글이 온 자리 — 논문의 절과 소절 제목 그대로. 누르면 상세 화면의 그 절로 간다. */
+.g-schema-sec > h4 {
+  margin: 0 0 14px;
+  font-family: var(--g-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.g-schema-sec > h4 a {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--g-text-3);
+  text-decoration: none;
+}
+
+.g-schema-sec > h4 span {
+  color: var(--g-text-2);
+}
+
+.g-schema-sec > h4 span::before {
+  margin-right: 10px;
+  color: var(--g-text-3);
+  content: "›";
+}
+
+.g-schema-sec > h4 a:hover,
+.g-schema-sec > h4 a:hover span {
+  color: var(--g-text);
+}
+
+.g-schema-sec > :last-child {
+  margin-bottom: 0;
+}
+
+.g-schema-study .g-panel-foot a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.g-schema-study .g-panel-foot a:hover {
+  color: var(--g-text);
+}

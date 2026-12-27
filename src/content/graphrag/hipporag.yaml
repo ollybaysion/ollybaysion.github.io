@@ -22,6 +22,19 @@ relations:
     - tog
   baselines:
     - raptor
+schema:
+  kind: open
+  defines: "LLM 이 뽑는 대로 둔다 (OpenIE)"
+  by: "LLM"
+  index: "문단에서 엔티티를 먼저 뽑고, 그 엔티티로 트리플을 뽑는다"
+  search: "그래프의 연결 위에서 Personalized PageRank 를 돌린다"
+  passages:
+    - section: "2 HippoRAG"
+      sub: "2.3 Detailed Methodology"
+      take: 1
+    - section: "7 Conclusions & Limitations"
+      skip: 1
+      take: 2
 why:
   result: "멀티홉 QA 3종에서 필요한 문단을 찾은 비율(recall@5)이 평균 72.9 로, ColBERTv2 의 65.6 보다 높다. 검색과 생성을 되풀이하는 IRCoT 와 성능이 비슷하면서 검색이 10~30배 싸고 6~13배 빠르다."
   contribution: "LLM 이 문단에서 트리플을 뽑아 스키마 없는 지식 그래프를 만든다. 질문의 엔티티에서 출발해 Personalized PageRank 로 점수를 퍼뜨리고, 점수가 모인 문단을 한 번의 검색으로 고른다."

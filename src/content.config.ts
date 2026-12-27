@@ -159,6 +159,33 @@ const graphrag = defineCollection({
 			})
 			.default({ cites: [], baselines: [] }),
 		/**
+		 * 스키마 — 그래프를 만들 때 유형과 관계를 어떻게 정해 두는가. 스키마 보기(`/graphrag/schema/`)가 쓴다.
+		 * `defines` · `by` · `index` · `search`는 표의 칸이고 한 줄씩이다.
+		 * `passages`는 이 파일의 절 본문에서 그 내용을 적은 자리를 가리킨다: `section`은 절의 제목,
+		 * `sub`는 소절의 제목(`h`), `skip` · `take`는 그 소절 안의 블록 범위다(비우면 소절 전체).
+		 * 논문의 표가 다른 소절 자리에 떠 있으면 `as`에 그 표가 속한 소절을 적는다.
+		 */
+		schema: z
+			.object({
+				kind: z.enum(['open', 'types', 'seed', 'layered', 'ontology']),
+				defines: z.string(),
+				by: z.string(),
+				index: z.string(),
+				search: z.string(),
+				passages: z
+					.array(
+						z.object({
+							section: z.string(),
+							sub: z.string().default(''),
+							skip: z.number().int().min(0).default(0),
+							take: z.number().int().min(1).optional(),
+							as: z.string().optional(),
+						}),
+					)
+					.min(1),
+			})
+			.optional(),
+		/**
 		 * 왜 읽나 — 성과 → 기여 → 문제 → 기준. 넷 다 한 줄이고, 그 줄만 읽어도 뜻이 통해야 한다.
 		 * 풀이는 적지 않는다 — 풀이는 아래 논문 본문이 한다.
 		 */
