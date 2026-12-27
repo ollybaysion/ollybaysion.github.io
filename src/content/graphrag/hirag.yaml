@@ -1,0 +1,754 @@
+name: HiRAG
+paper: "Retrieval-Augmented Generation with Hierarchical Knowledge"
+authors:
+  - Haoyu Huang
+  - Yongfeng Huang
+  - Junjie Yang
+  - Zhenyu Pan
+  - Yongqiang Chen
+  - Kaili Ma
+  - Hongzhi Chen
+  - James Cheng
+org: "KASMA.ai · The Chinese University of Hong Kong"
+submitted: 2025-03-13
+venue: EMNLP 2025 Findings
+arxiv: "2503.10150"
+version: 3
+code: https://github.com/hhy-huang/HiRAG
+license: cc-by
+family: summary
+
+why:
+  result: "LLM 이 두 답을 맞대어 판정하면 HiRAG 가 데이터셋 네 종 모두에서 절반 넘게 이긴다. 종합 승률이 GraphRAG 상대로 54.0~64.1%, LightRAG 상대로 52.0~65.9% 다."
+  contribution: "지식 그래프 위에, 뜻이 비슷한 엔티티를 묶어 요약한 엔티티를 층층이 쌓는다. 검색할 때는 엔티티 설명과 커뮤니티 요약에 더해 둘을 잇는 최단 경로를 LLM 에 준다."
+  problem: "기존 그래프 RAG 에서는 뜻이 비슷한 엔티티가 그래프에서 멀리 떨어져 있다. 따로 찾은 엔티티 설명과 커뮤니티 요약은 내용이 서로 어긋나서 LLM 의 답이 앞뒤가 엇갈린다."
+  baseline:
+    name: "GraphRAG · LightRAG"
+    text: "둘 다 층이 하나인 지식 그래프를 색인하고, 지역 지식과 전역 지식을 따로 찾아 LLM 에 준다."
+
+kpis:
+  - label: "GraphRAG 를 이긴 비율"
+    value: "54.0~64.1%"
+    note: "종합 승률 · 절반이 비김 · 데이터셋 4종"
+  - label: "LightRAG 를 이긴 비율"
+    value: "52.0~65.9%"
+    note: "종합 승률 · 절반이 비김 · 데이터셋 4종"
+  - label: "2WikiMultiHopQA F1"
+    value: "60.06%"
+    note: "baseline 최고 44.81%(FastGraphRAG) · 높을수록 좋다"
+  - label: "색인 토큰 (Mix)"
+    value: "21,898,765"
+    note: "GraphRAG 8,507,697 · 작을수록 싸다"
+
+abstract:
+  - "그래프 기반 검색 증강 생성(Retrieval-Augmented Generation, RAG) 방법은 도메인 특화 과제에서 대규모 언어 모델(LLM)의 성능을 크게 높였다. 그러나 **기존 RAG 방법은 사람의 인지에 본래 들어 있는 계층적 지식을 충분히 활용하지 못하고, 이 점이 RAG 시스템의 능력을 제한한다.** 이 논문은 HiRAG 라는 새 RAG 접근을 소개한다. **HiRAG 는 색인과 검색 과정에서 계층적 지식을 활용해, RAG 시스템이 의미를 이해하고 구조를 포착하는 능력을 높인다.** 폭넓은 실험으로 HiRAG 가 현재 최고 수준인 baseline 방법들보다 성능을 크게 개선함을 보인다. 제안한 방법의 코드는 https://github.com/hhy-huang/HiRAG 에 있다."
+
+sections:
+  - heading: "1 Introduction"
+    body:
+      - fig: "Figure 1: 기존 RAG 시스템이 마주한 난제. (1) 의미가 비슷한 엔티티 사이의 구조적 관계가 멀다. (2) 지역 지식과 전역 지식 사이에 지식 격차가 있다."
+        id: "S1.F1"
+      - "검색 증강 생성(Retrieval Augmented Generation, RAG) Gao et al. (2023); Lewis et al. (2020); Fan et al. (2024)은 도메인 특화 과제나 지식 집약적 과제에서 LLM 의 능력을 높이려고 등장했다. Naive RAG 방법은 질의와 관련 있는 텍스트 청크를 검색하고, LLM 은 이 청크를 참고 자료로 삼아 응답을 생성한다. 그래서 “환각(Hallucination)” 문제 Zhang et al. (2023); Tang and Yang (2024)를 푸는 데 도움이 된다. 그러나 naive RAG 방법은 검색한 텍스트 청크 안에 있는 엔티티 사이의 관계를 대개 놓친다. 이 문제를 풀려고 그래프 구조를 쓰는 RAG 시스템이 제안되었다 Edge et al. (2024); Liang et al. (2024); Zhang et al. (2025); Peng et al. (2024a). 이 시스템들은 지식 그래프(KG)를 구성해 입력 문서에 나오는 엔티티 사이의 관계를 모델링한다. 그래프 구조를 통합한 기존 RAG 시스템은 여러 과제에서 뛰어난 성능을 보였지만, 여전히 심각한 한계가 몇 가지 있다. GraphRAG Edge et al. (2024)는 색인할 때 Leiden 알고리즘 Traag et al. (2019)으로 커뮤니티를 도입한다. 그러나 **이 커뮤니티는 KG 안에서 엔티티가 구조적으로 얼마나 가까운지만 포착한다.** KAG Liang et al. (2024)는 정보와 지식의 계층적 표현으로 색인한다. 그러나 그 계층 구조는 수작업 주석에 지나치게 기대고 사람의 도메인 지식을 많이 요구한다. 그래서 이 방법은 일반적인 과제로 확장되지 못한다. LightRAG Guo et al. (2024)는 dual-level retrieval(두 수준 검색) 접근으로 지역 지식과 전역 지식을 얻어 질의의 컨텍스트로 쓴다. 그러나 **LightRAG 는 지역 지식과 전역 지식 사이의 지식 격차를 무시한다.** 곧 검색한 개별 엔티티가 나타내는 지역 지식(엔티티 하나하나의 세부)은, 검색한 커뮤니티 요약이 나타내는 전역 지식(더 넓게 모은 요약)과 의미상 관련이 없을 수 있다. 그 개별 엔티티가 질의로 검색한 커뮤니티에 속하지 않을 수 있기 때문이다."
+      - "그래프 구조를 통합한 기존 RAG 시스템의 핵심 난제(challenge) 두 가지를 짚는다. **(1) 의미가 비슷한 엔티티 사이의 구조적 관계가 멀다. (2) 지역 지식과 전역 지식 사이에 지식 격차가 있다.** Figure 1 은 공개 데이터셋에서 가져온 실제 예로 두 난제를 보인다."
+      - "난제 (1)은 기존 방법이 원본 문서에 지나치게 기대기 때문에 생긴다. 그 결과 흔히 **의미상 비슷한 속성을 공유하면서도 KG 안에서 구조적으로 가깝지 않은 엔티티가 많이 생긴다.** 예를 들어 Figure 1 에서 엔티티 “BIG DATA” 와 “RECOMMENDATION SYSTEM” 은 “DATA MINING” 이라는 개념 아래에서 의미상 관련이 있다. 그런데도 KG 안에서 둘의 구조적 관계는 멀고, 이는 말뭉치에서 비롯한 단절을 반영한다. 의미상의 관련성과 구조적 근접성이 이렇게 어긋나는 일은 KG 전반에 퍼져 있는 문제다. 문맥의 일관성이 중요한 RAG 시스템에서 이 문제는 KG 의 쓸모를 떨어뜨린다."
+      - "난제 (2)는 기존 방법 Guo et al. (2024); Edge et al. (2024)이 대개 전역 관점이나 지역 관점 가운데 한쪽에서 컨텍스트를 검색하면서, 이 지식 층들 사이에 본래 있는 차이는 다루지 못하기 때문에 생긴다. Figure 1 의 질의 “Please introduce Amazon” 을 보자. 전역 컨텍스트는 Amazon 이 빅데이터나 클라우드 컴퓨팅 같은 기술 영역에 관여한다는 점을 강조한다. 반면 지역 컨텍스트는 Amazon 에 직접 연결된 엔티티(예: 자회사, 경영진)를 검색한다. **이 두 지식 층을 문맥을 서로 맞추지 않은 채 질의의 컨텍스트로 LLM 에 넣으면, LLM 은 범위가 서로 다른 두 지식을 조화시키기 어렵다.** 그러면 추론이 끊기거나, 답이 불완전해지거나, 심지어 모순된 출력이 나온다. 예를 들어 LLM 은 클라우드 제공자라는 Amazon 의 역할(전역)과 전자상거래 사업(지역)을 뒤섞을 수 있다. 그 결과 이 사례에서 빨간 글자로 표시한 것처럼, 앞뒤가 맞지 않거나 사실과 어긋나는 응답이 나온다. 이 사례는 **RAG 시스템이 일관되게 추론하도록 계층적 지식 층을 이어 주는 새 방법이 필요하다**는 점을 보여 준다."
+      - "이 난제들을 풀려고 Retrieval-Augmented Generation with Hierarchical Knowledge (HiRAG)를 제안한다. HiRAG 는 색인과 검색 과정에 계층적 지식을 통합한다. 계층적 지식 Sarrafzadeh and Lank (2017)은 그래프 구조에서도 사람의 인지에서도 자연스러운 개념인데, 기존 접근은 이를 간과해 왔다. 구체적으로, 난제 (1)을 풀려고 Indexing with Hierarchical Knowledge (HiIndex)를 도입한다. 단순히 flat KG(층이 하나뿐인 평평한 KG)를 구성하는 대신, KG 를 한 층씩 계층적으로 색인한다. **더 높은 층의 엔티티(또는 노드) 하나하나는 더 낮은 층에 있는 엔티티 클러스터 하나를 요약하고, 이것이 의미가 비슷한 엔티티 사이의 연결성을 높인다.** 예를 들어 Figure 1 에서 요약 엔티티 “DATA MINING” 을 넣으면 “BIG DATA” 와 “RECOMMENDATION SYSTEM” 사이의 연결이 강해진다. 난제 (2)를 풀려고 Retrieval with Hierarchical Knowledge (HiRetrieval)를 제안한다. HiRetrieval 은 엔티티 설명이 담은 지역 지식을 커뮤니티가 담은 전역 지식에 효과적으로 이어서, 지식 층 사이의 차이를 해소한다. **HiRetrieval 은 전역 수준, bridge 수준, 지역 수준의 지식으로 이루어진 세 수준의 컨텍스트를 LLM 에 준다.** 그래서 LLM 이 더 포괄적이고 정확한 응답을 생성할 수 있다."
+      - "정리하면, 이 논문의 주요 기여는 다음과 같다."
+      - list:
+          - "그래프 기반 RAG 시스템의 핵심 난제 두 가지를 찾아내고 푼다. 하나는 의미가 비슷한 엔티티 사이의 먼 구조적 관계이고, 다른 하나는 지역 정보와 전역 정보 사이의 지식 격차다."
+          - "**HiRAG 를 제안한다. HiRAG 는 비지도(unsupervised) 방식의 계층적 색인과, 지식을 효과적으로 통합하는 새로운 bridging 메커니즘을 도입한다.** 이로써 RAG 시스템의 최고 수준을 크게 끌어올린다."
+          - "폭넓은 실험으로 이 접근의 효과와 효율을 모두 보인다. 포괄적인 ablation study 로 구성 요소 각각의 기여도 검증한다."
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "이 절에서는 그래프로 증강한 LLM, 그 가운데서도 그래프 구조를 쓰는 RAG 방법의 최근 연구를 다룬다. GNN-RAG Mavromatis and Karypis (2024)는 GNN 기반 추론으로 질의와 관련 있는 엔티티를 검색한다. 그다음 검색한 엔티티와 후보 답 엔티티 사이의 최단 경로를 찾아 추론 경로를 구성한다. **LightRAG Guo et al. (2024)는 dual-level retrieval 방법을 그래프로 강화한 텍스트 색인과 통합한다.** 계산 비용을 줄이고 조정 과정의 속도도 높인다. GRAG Hu et al. (2024)는 soft pruning 접근으로, 검색한 부분 그래프에서 관련 없는 엔티티가 끼치는 영향을 최소화한다. 또한 graph soft prompt 를 넣는 prompt tuning 을 구현해, LLM 이 부분 그래프의 텍스트 정보와 위상 정보를 이해하도록 돕는다. StructRAG Li et al. (2024)는 과제마다 가장 알맞은 구조를 찾고, 원래 문서를 이 정돈된 구조로 변환한 뒤, 정해진 구조에 따라 응답을 생성한다. **Microsoft GraphRAG Edge et al. (2024)는 먼저 관련 커뮤니티를 검색한 다음, 검색한 커뮤니티로 LLM 이 응답을 생성하게 한다.** 질의에 답할 때 global search 와 local search 도 쓴다. KAG Liang et al. (2024)는 전문 도메인 지식 서비스 프레임워크를 도입하고, 개념 의미 추론(conceptual semantic reasoning)을 쓰는 지식 정렬로 OpenIE 의 잡음 문제를 줄인다. KAG 는 사람이 주석을 단 스키마로 도메인 전문가 지식도 구성한다. ReG Zou et al. (2025)는 LLM 으로 약한 지도 신호(weak supervision signal)를 다듬어, 세밀한 그래프 기반 RAG 시스템에서 검색기를 정렬한다."
+  - heading: "3 Preliminary and Definitions"
+    body:
+      - "이 절에서는 Guo et al. (2024)와 Peng et al. (2024b)의 정의를 참고해, 그래프 구조를 쓰는 RAG 시스템을 일반적인 형식으로 정리한다."
+      - "Equation 1 에 보인 RAG 프레임워크 ℳ 에서 **LLM 은 생성 모듈이고, ℛ 은 검색 모듈이다. φ 는 그래프 색인기를, ψ 는 그래프 검색기를 가리킨다.**"
+      - eq: |-
+          ℳ = (LLM, ℛ(φ, ψ))    (1)
+      - "질의에 답할 때 RAG 시스템에서 얻는 답을 a* 로 나타내며, 다음과 같이 쓸 수 있다."
+      - eq: |-
+          a* = argmax_{a ∈ A} ℳ(a | q, 𝒢)    (2)
+          𝒢 = φ(𝒟) = {(h, r, t) | h, t ∈ 𝒱, r ∈ ℰ}    (3)
+      - "여기서 ℳ(a | q, 𝒢) 는 그래프 검색기 ψ(G | q, 𝒢) 와 생성기 LLM(a | q, G) 로 이루어진 목표 분포이고, A 는 가능한 응답의 집합이다. 그래프 데이터베이스 𝒢 는 원래의 외부 데이터베이스 𝒟 에서 구성한다. 전확률 공식으로 ℳ(a | q, 𝒢) 를 분해하면 다음과 같이 쓸 수 있다."
+      - eq: |-
+          ℳ(a | q, 𝒢) = Σ_{G ∈ 𝒢} LLM(a | q, G) · ψ(G | q, 𝒢)    (4)
+      - "**대부분의 경우에는 외부 그래프 데이터베이스 𝒢 에서 가장 관련 있는 부분 그래프 G 만 검색하면 된다.** 그래서 여기서는 ℳ(a | q, 𝒢) 를 다음과 같이 근사할 수 있다."
+      - eq: |-
+          ℳ(a | q, 𝒢) ≈ LLM(a | q, G*) · ψ(G* | q, 𝒢)    (5)
+      - "여기서 G* 는 외부 그래프 데이터베이스 𝒢 에서 검색하는 최적의 부분 그래프를 가리킨다. 최종 목표는 더 나은 생성 답 a* 를 얻는 것이다."
+      - fig: "Figure 2: HiRAG 프레임워크의 전체 구조."
+        id: "S3.F2"
+  - heading: "4 The HiRAG Framework"
+    body:
+      - "Figure 2 가 보이듯 **HiRAG 는 HiIndex 와 HiRetrieval 두 모듈로 이루어진다.** HiIndex 모듈에서는 층마다 지식의 입도(granularity)가 다른 계층적 KG 를 구성한다. 더 높은 층의 요약 엔티티는 입도가 더 굵고 수준이 높은 지식을 나타내지만, 더 낮은 층에서 의미가 비슷한 엔티티 사이의 연결성을 높여 준다. HiRetrieval 모듈에서는 검색한 커뮤니티마다 가장 관련 있는 엔티티를 고르고, 그 엔티티들을 잇는 최단 경로를 찾는다. **이 경로가 지역 수준과 전역 수준의 지식을 잇는 bridge 수준 지식이 된다.** 그다음 LLM 이 이 세 수준의 지식을 컨텍스트로 삼아 응답을 생성한다."
+      - attach: figure
+      - h: "4.1 Indexing with Hierarchical Knowledge"
+      - "HiIndex 모듈에서는 입력 문서를 계층적 KG 로 색인한다. 먼저 Carta et al. (2023)을 따라 엔티티 중심 트리플 추출(entity-centric triple extraction)로 기본 KG 𝒢_0 을 구성한다. 구체적으로는 입력 문서를 조금씩 겹치는 텍스트 청크로 나눈다. 이 청크를 잘 설계한 프롬프트와 함께 LLM 에 넣어 먼저 엔티티 𝒱_0 을 추출한다. 그다음 LLM 이 해당 텍스트 청크의 정보를 바탕으로, 추출한 엔티티 쌍 사이의 관계(또는 엣지) ℰ_0 을 생성한다. 기본 KG 는 다음과 같이 나타낼 수 있다."
+      - eq: |-
+          𝒢_0 = {(h, r, t) | h, t ∈ 𝒱_0, r ∈ ℰ_0}    (6)
+      - "**기본 KG 는 계층적 KG 의 0번째 층이기도 하다.** i 번째 층의 엔티티(노드) 집합을 ℒ_i 로 적으며, ℒ_0 = 𝒱_0 이다. i ≥ 1 일 때 계층적 KG 의 i 번째 층을 구성하려면, 먼저 계층적 KG 의 (i−1) 번째 층에 있는 엔티티의 임베딩을 가져온다. 이를 다음과 같이 적는다."
+      - eq: |-
+          𝒵_{i−1} = {Embedding(v) | v ∈ ℒ_{i−1}}    (7)
+      - "여기서 Embedding(v) 는 엔티티 v 의 임베딩이다. 그다음 RAPTOR Sarthi et al. (2024)가 설명한 방법을 따라, **Gaussian Mixture Model(GMM)을 써서, 𝒵_{i−1} 을 바탕으로 ℒ_{i−1} 을 의미에 따라 클러스터링한다.** 그러면 다음과 같은 클러스터 집합을 얻는다."
+      - eq: |-
+          𝒞_{i−1} = GMM(ℒ_{i−1}, 𝒵_{i−1}) = {𝒮_1, …, 𝒮_c}    (8)
+      - "여기서 모든 x, y ∈ [1, c] 에서 |𝒮_x ∩ 𝒮_y| ≥ 0 이고, ⋃_{1≤x≤c} 𝒮_x = ℒ_{i−1} 이다. GMM 으로 클러스터링한 뒤, **𝒞_{i−1} 의 클러스터마다 그 안에 있는 엔티티의 설명을 LLM 에 넣어 i 번째 층의 요약 엔티티 집합을 생성한다.** 따라서 i 번째 층의 요약 엔티티 집합, 곧 ℒ_i 는 𝒞_{i−1} 의 모든 클러스터에서 생성한 요약 엔티티 집합의 합집합이다. 그다음 ℒ_{i−1} 의 엔티티와 ℒ_i 의 엔티티 사이에 관계를 만들고, 이를 ℰ_{i−1,i} 로 적는다. 클러스터 𝒮 ∈ 𝒞_{i−1} 마다 그 안의 엔티티를, 𝒮 의 엔티티에서 생성한 ℒ_i 의 해당 요약 엔티티에 연결하는 것이다."
+      - "ℒ_i 의 요약 엔티티를 생성할 때는 메타 요약 엔티티(meta summary entity) 집합 𝒳 를 써서 LLM 이 요약 엔티티를 생성하도록 이끈다. 여기서 𝒳 는 LLM 이 생성한 일반 개념의 작은 집합이다. “organization”, “person”, “location”, “event”, “technology” 같은 것이다. 예를 들어 메타 요약 “technology” 는 LLM 이 “big data” 나 “AI” 같은 요약 엔티티를 생성하도록 이끌 수 있다. Figure 2 에서 𝒳 는 개념상 맨 위 층으로 더해져 있지만, 실제로는 계층적 KG 의 일부가 아니라는 점에 유의한다."
+      - "i 번째 층의 요약 엔티티와 관계를 생성한 뒤 KG 를 다음과 같이 갱신한다."
+      - eq: |-
+          ℰ_i = ℰ_{i−1} ∪ ℰ_{i−1,i}    (9)
+          𝒱_i = 𝒱_{i−1} ∪ ℒ_i    (10)
+          𝒢_i = {(h, r, t) | h, t ∈ 𝒱_i, r ∈ ℰ_i}    (11)
+      - "1번째 층부터 k 번째 층까지 층마다 위 과정을 되풀이한다. 파라미터 k 를 고르는 방법은 5절에서 다룬다. 또한 0번째 층(곧 기본 KG)을 빼면, 각 층의 요약 엔티티 사이에는 관계가 없다는 점에 유의한다."
+      - "또한 **Leiden 알고리즘 Traag et al. (2019)으로 계층적 KG 에서 커뮤니티 집합 𝒫 를 계산한다.** 커뮤니티 하나에 여러 층의 엔티티가 들어갈 수 있고, 엔티티 하나가 여러 커뮤니티에 나타날 수 있다. 커뮤니티 p ∈ 𝒫 마다 해석 가능한 의미 보고서를 LLM 으로 생성한다. GraphRAG Edge et al. (2024)와 LightRAG Guo et al. (2024) 같은 기존 방법은 기본 KG 안의 직접적인 구조적 근접성만 보고 커뮤니티를 찾는다. 이와 달리 이 논문의 계층적 KG 는 다중 해상도의 의미 집계(multi-resolution semantic aggregation)를 도입한다. **이 KG 에서 더 높은 층의 엔티티는 의미 허브로 작동한다. 의미상 관련 있는 엔티티의 클러스터를, 그 엔티티들이 더 낮은 층에서 서로 얼마나 떨어져 있든 추상화한다.** 예를 들어 flat KG 에서는 “cardiologist”(심장 전문의) 노드와 “neurologist”(신경과 전문의) 노드가 직접 연결이 적어서 갈라질 수 있다. 그러나 위쪽 층에서 둘이 “medical specialists”(전문의)로 추상화되면 같은 커뮤니티에 함께 속할 수 있다. 이렇게 계층 구조는 연결성을 두 겹으로 강화한다. 하나는 낮은 층의 국소적인 연결이 주는 구조적 응집이고, 다른 하나는 높은 층의 추상화가 주는 의미상의 이음(semantic bridging)이다. 이 이중 메커니즘 덕분에 커뮤니티는 명시적인 관계 패턴과 암묵적인 개념 관계를 모두 반영한다. 그래서 구조만 쓰는 접근보다 더 포괄적인 지식 묶음이 나온다."
+      - h: "4.2 Retrieval with Hierarchical Knowledge"
+      - "이제 지식 격차 문제를 풀려고 계층적 지식을 어떻게 검색하는지 설명한다. 4.1절에서 구성한 계층적 KG 𝒢_k 를 바탕으로 **세 수준의 지식을 검색한다. 지역 수준과 전역 수준의 지식, 그리고 그 둘을 잇는 bridge 지식이다.**"
+      - "지역 수준 지식을 검색하려면 Equation 12 처럼 **가장 관련 있는 엔티티 top-n 개 𝒱̂ 을 추출한다.** 여기서 Sim(q, v) 는 사용자 질의 q 와 계층적 KG 𝒢_k 의 엔티티 v 사이의 의미 유사도를 재는 함수다. n 의 기본값은 20 으로 둔다."
+      - eq: |-
+          𝒱̂ = TopN({v ∈ 𝒱_k | Sim(q, v)}, n)    (12)
+      - "질의와 관련된 전역 수준 지식을 얻으려면 Equation 13 처럼, **검색한 엔티티에 연결된 커뮤니티 𝒫̂ ⊂ 𝒫 를 찾는다.** 𝒫 는 4.1절의 색인 과정에서 계산한 것이다. 그다음 이 커뮤니티들의 커뮤니티 보고서를 검색한다. 이 보고서는 사용자 질의와 관련된, 입도가 굵은 지식을 나타낸다."
+      - eq: |-
+          𝒫̂ = ⋃_{p ∈ 𝒫} {p | p ∩ 𝒱̂ ≠ ∅}    (13)
+      - "검색한 지역 수준 지식과 전역 수준 지식 사이의 지식 격차를 메우려고, **검색한 커뮤니티들을 잇는 추론 경로 집합 ℛ 도 찾는다.** 구체적으로는 Equation 14 처럼 커뮤니티마다 질의와 관련된 핵심 엔티티 top-m 개를 골라 𝒱̂_𝒫̂ 에 모은다. **추론 경로 집합 ℛ 은 Equation 15 처럼, 𝒱̂_𝒫̂ 안의 순서에 따른 핵심 엔티티 쌍마다 그 사이의 최단 경로를 모은 집합으로 정의한다.** ℛ 을 바탕으로 Equation 16 처럼 부분 그래프 ℛ̂ 을 구성한다. 여기서 ℛ̂ 은 지역 엔티티의 지식과 전역 커뮤니티의 지식을 잇는 트리플을 KG 에서 모은 것이다."
+      - eq: |-
+          𝒱̂_𝒫̂ = ⋃_{p ∈ 𝒫̂} TopN({v ∈ p | Sim(q, v)}, m)    (14)
+          ℛ = ⋃_{i ∈ [1, |𝒱̂_𝒫̂| − 1]} ShortestPath_{𝒢_k}(𝒱̂_𝒫̂[i], 𝒱̂_𝒫̂[i+1])    (15)
+          ℛ̂ = {(h, r, t) ∈ 𝒢_k | h, t ∈ ℛ}    (16)
+      - "세 수준의 계층적 지식을 검색한 뒤, 이를 컨텍스트로 LLM 에 넣어 질의의 포괄적인 답을 생성한다. 세 수준의 지식은 𝒱̂ 에 있는 개별 엔티티의 지역 수준 설명, 𝒫̂ 에 있는 커뮤니티의 전역 수준 커뮤니티 보고서, ℛ̂ 에 있는 트리플의 bridge 수준 설명이다. HiRAG 의 자세한 절차는 부록 C 에 의사코드로 실었다."
+      - h: "4.3 Why is HiRAG effective?"
+      - "HiRAG 의 효과는 계층적 구조, 곧 HiIndex(계층적 KG)와 HiRetrieval(세 수준 지식 검색)에서 나온다. 이 구조가 1절에서 설명한 난제 (1)과 (2)의 한계를 직접 줄인다."
+      - "Addressing Challenge (1): **계층적 지식 그래프 𝒢_k 는 높은 층에 요약 엔티티를 넣어, 낮은 층에서 멀리 떨어진 엔티티 사이에 지름길을 만든다.** 이 설계는 의미상 관련 있는 개념을 효율적으로 잇는다. KG 의 세밀한 관계를 빠짐없이 따라갈 필요가 없어진다."
+      - "Resolving Challenge (2): **HiRetrieval 은 질의와 의미상 가장 관련 있는 엔티티 top-n 개를 그 엔티티와 연관된 커뮤니티에 이어서 추론 경로를 구성한다.** 이 경로는 국소적인 엔티티 설명과 전역적인 커뮤니티 수준 통찰 사이의 가장 짧은 연결이다. 그래서 세밀한 세부와 더 넓은 문맥 지식이 모두 추론 과정에 반영된다."
+      - "Synthesis: HiRAG 는 (i) 계층의 지름길로 이은, 의미가 비슷한 엔티티, (ii) 전역 커뮤니티 컨텍스트, (iii) 지역 지식과 전역 지식을 잇는 최적화된 경로를 통합한다. 그래서 사용자 질의에 포괄적이고 문맥을 반영한 답을 생성한다."
+  - heading: "5 Experimental Evaluation"
+    body:
+      - "이 절에서는 HiRAG 의 성능 평가 결과를 보고한다."
+      - "Baseline Methods. HiRAG 를 현재 최고 수준이면서 널리 쓰이는 baseline RAG 방법들과 비교했다. NaiveRAG Gao et al. (2022); Gao et al. (2023)는 원본 문서를 청크로 나누고, 벡터 검색으로 관련 텍스트 청크를 검색한다. GraphRAG Edge et al. (2024)는 커뮤니티를 활용한다. **실험에서는 GraphRAG 의 local search 모드를 쓴다.** local search 모드가 커뮤니티 보고서를 전역 지식으로 검색하기 때문이다. 반면 global search 모드는 비용이 너무 크다고 알려져 있고, 지역 엔티티 설명을 쓰지 않는다. LightRAG Guo et al. (2024)는 전역 지식과 지역 지식을 모두 써서 질의에 답한다. FastGraphRAG Circlemind (2024)는 HippoRAG Gutiérrez et al. (2024)가 제안한 대로 KG 와 personalized PageRank 를 통합한다. KAG Liang et al. (2024)는 KG 의 구조화된 추론을 LLM 과 통합하고, mutual indexing 과 logical-form-guided reasoning(논리 형식이 이끄는 추론)을 써서 전문 도메인 지식 서비스를 강화한다."
+      - "Datasets and Queries. **UltraDomain 벤치마크 Qian et al. (2024)의 데이터셋 네 개를 썼다.** 이 벤치마크는 여러 응용에 걸쳐 RAG 시스템을 평가하도록 설계되었고, 전문 도메인의 긴 컨텍스트 과제와 높은 수준의 질의에 초점을 둔다. LightRAG Guo et al. (2024)처럼 Mix, CS, Legal, Agriculture 데이터셋을 썼다. 네 데이터셋 각각에 UltraDomain 이 제공하는 벤치마크 질의도 썼다. 이 데이터셋들의 통계는 부록 A 에 있다."
+      - "LLM. HiRAG 와 다른 baseline 방법에서 정보 추출, 엔티티 요약, 답 생성에 쓰는 LLM 으로 DeepSeek-V3 DeepSeek-AI et al. (2024)를 썼다. 벡터 검색과 의미 클러스터링에 쓰는 임베딩 모델로는 GLM-4-Plus GLM et al. (2024)를 썼다. DeepSeek-V3 가 접근할 수 있는 임베딩 모델을 제공하지 않기 때문이다."
+      - table:
+          caption: "Table 1: HiRAG, HiRAG 의 두 변형(ablation study 용), baseline 방법의 승률(%)."
+          head:
+            [
+              "상대",
+              "",
+              "Mix · 상대",
+              "Mix · HiRAG",
+              "CS · 상대",
+              "CS · HiRAG",
+              "Legal · 상대",
+              "Legal · HiRAG",
+              "Agriculture · 상대",
+              "Agriculture · HiRAG",
+            ]
+          rows:
+            - [
+                "NaiveRAG",
+                "Comprehensiveness",
+                "16.6%",
+                "83.4%",
+                "30.0%",
+                "70.0%",
+                "32.5%",
+                "67.5%",
+                "34.0%",
+                "66.0%",
+              ]
+            - [
+                "NaiveRAG",
+                "Empowerment",
+                "11.6%",
+                "88.4%",
+                "29.0%",
+                "71.0%",
+                "25.0%",
+                "75.0%",
+                "31.0%",
+                "69.0%",
+              ]
+            - [
+                "NaiveRAG",
+                "Diversity",
+                "12.7%",
+                "87.3%",
+                "14.5%",
+                "85.5%",
+                "22.0%",
+                "78.0%",
+                "21.0%",
+                "79.0%",
+              ]
+            - [
+                "NaiveRAG",
+                "Overall",
+                "12.4%",
+                "87.6%",
+                "26.5%",
+                "73.5%",
+                "25.5%",
+                "74.5%",
+                "28.5%",
+                "71.5%",
+              ]
+            - [
+                "GraphRAG",
+                "Comprehensiveness",
+                "42.1%",
+                "57.9%",
+                "40.5%",
+                "59.5%",
+                "48.5%",
+                "51.5%",
+                "49.0%",
+                "51.0%",
+              ]
+            - [
+                "GraphRAG",
+                "Empowerment",
+                "35.1%",
+                "64.9%",
+                "38.5%",
+                "61.5%",
+                "43.5%",
+                "56.5%",
+                "48.5%",
+                "51.5%",
+              ]
+            - [
+                "GraphRAG",
+                "Diversity",
+                "40.5%",
+                "59.5%",
+                "30.5%",
+                "69.5%",
+                "47.0%",
+                "53.0%",
+                "45.5%",
+                "54.5%",
+              ]
+            - [
+                "GraphRAG",
+                "Overall",
+                "35.9%",
+                "64.1%",
+                "36.0%",
+                "64.0%",
+                "45.5%",
+                "54.5%",
+                "46.0%",
+                "54.0%",
+              ]
+            - [
+                "LightRAG",
+                "Comprehensiveness",
+                "36.8%",
+                "63.2%",
+                "44.5%",
+                "55.5%",
+                "49.0%",
+                "51.0%",
+                "38.5%",
+                "61.5%",
+              ]
+            - [
+                "LightRAG",
+                "Empowerment",
+                "34.9%",
+                "65.1%",
+                "41.5%",
+                "58.5%",
+                "43.5%",
+                "56.5%",
+                "36.5%",
+                "63.5%",
+              ]
+            - [
+                "LightRAG",
+                "Diversity",
+                "34.1%",
+                "65.9%",
+                "33.0%",
+                "67.0%",
+                "63.0%",
+                "37.0%",
+                "37.5%",
+                "62.5%",
+              ]
+            - [
+                "LightRAG",
+                "Overall",
+                "34.1%",
+                "65.9%",
+                "41.0%",
+                "59.0%",
+                "48.0%",
+                "52.0%",
+                "38.5%",
+                "61.5%",
+              ]
+            - [
+                "FastGraphRAG",
+                "Comprehensiveness",
+                "0.8%",
+                "99.2%",
+                "0.0%",
+                "100.0%",
+                "1.0%",
+                "99.0%",
+                "0.0%",
+                "100.0%",
+              ]
+            - [
+                "FastGraphRAG",
+                "Empowerment",
+                "0.8%",
+                "99.2%",
+                "0.0%",
+                "100.0%",
+                "0.0%",
+                "100.0%",
+                "0.0%",
+                "100.0%",
+              ]
+            - [
+                "FastGraphRAG",
+                "Diversity",
+                "0.8%",
+                "99.2%",
+                "0.5%",
+                "99.5%",
+                "1.5%",
+                "98.5%",
+                "0.0%",
+                "100.0%",
+              ]
+            - [
+                "FastGraphRAG",
+                "Overall",
+                "0.8%",
+                "99.2%",
+                "0.0%",
+                "100.0%",
+                "0.0%",
+                "100.0%",
+                "0.0%",
+                "100.0%",
+              ]
+            - [
+                "KAG",
+                "Comprehensiveness",
+                "2.3%",
+                "97.7%",
+                "1.0%",
+                "99.0%",
+                "16.5%",
+                "83.5%",
+                "5.0%",
+                "99.5%",
+              ]
+            - [
+                "KAG",
+                "Empowerment",
+                "3.5%",
+                "96.5%",
+                "4.5%",
+                "95.5%",
+                "9.0%",
+                "91.0%",
+                "5.0%",
+                "99.5%",
+              ]
+            - [
+                "KAG",
+                "Diversity",
+                "3.8%",
+                "96.2%",
+                "5.0%",
+                "95.0%",
+                "11.0%",
+                "89.0%",
+                "3.5%",
+                "96.5%",
+              ]
+            - [
+                "KAG",
+                "Overall",
+                "2.3%",
+                "97.7%",
+                "1.5%",
+                "98.5%",
+                "8.5%",
+                "91.5%",
+                "0.0%",
+                "100.0%",
+              ]
+            - [
+                "w/o HiIndex",
+                "Comprehensiveness",
+                "46.7%",
+                "53.3%",
+                "44.2%",
+                "55.8%",
+                "49.0%",
+                "51.0%",
+                "50.5%",
+                "49.5%",
+              ]
+            - [
+                "w/o HiIndex",
+                "Empowerment",
+                "43.2%",
+                "56.8%",
+                "38.8%",
+                "61.2%",
+                "47.5%",
+                "52.5%",
+                "50.5%",
+                "49.5%",
+              ]
+            - [
+                "w/o HiIndex",
+                "Diversity",
+                "40.5%",
+                "59.5%",
+                "40.0%",
+                "60.0%",
+                "48.0%",
+                "52.0%",
+                "48.5%",
+                "51.5%",
+              ]
+            - [
+                "w/o HiIndex",
+                "Overall",
+                "42.4%",
+                "57.6%",
+                "40.0%",
+                "60.0%",
+                "46.5%",
+                "53.5%",
+                "48.0%",
+                "52.0%",
+              ]
+            - [
+                "w/o Bridge",
+                "Comprehensiveness",
+                "49.2%",
+                "50.8%",
+                "46.5%",
+                "53.5%",
+                "49.5%",
+                "50.5%",
+                "47.0%",
+                "53.0%",
+              ]
+            - [
+                "w/o Bridge",
+                "Empowerment",
+                "44.2%",
+                "55.8%",
+                "43.0%",
+                "57.0%",
+                "38.5%",
+                "61.5%",
+                "41.0%",
+                "59.0%",
+              ]
+            - [
+                "w/o Bridge",
+                "Diversity",
+                "44.6%",
+                "55.4%",
+                "44.0%",
+                "56.0%",
+                "43.5%",
+                "56.5%",
+                "46.0%",
+                "54.0%",
+              ]
+            - [
+                "w/o Bridge",
+                "Overall",
+                "47.3%",
+                "52.7%",
+                "42.5%",
+                "57.5%",
+                "44.0%",
+                "56.0%",
+                "42.0%",
+                "58.0%",
+              ]
+      - h: "5.1 Overall Performance Comparison"
+      - "Evaluation Details. 실험은 최근 연구 Edge et al. (2024); Guo et al. (2024)의 평가 방법을 따라, 강력한 LLM 으로 여러 차원에서 비교했다. 방법을 비교하는 데는 승률(win rate)을 썼다. **승률은 LLM 의 판정에서 한 방법이 다른 방법보다 품질이 높은 답을 생성한 경우의 비율이다.** 평가 모델로는 GPT-4o Achiam et al. (2023)를 써서, 질의마다 어느 방법이 더 나은 답을 생성하는지를 다음 네 차원에서 판정했다. (1) Comprehensiveness: 답이 관련된 측면과 세부를 모두 다루면서 질문을 얼마나 철저하게 다루는가? (2) Empowerment: 답이 사용자가 의미 있는 조치를 하도록 힘을 실어 주는, 실행할 수 있는 통찰이나 해법을 얼마나 효과적으로 주는가? (3) Diversity: 답이 문제를 보는 여러 관점, 접근, 해법을 얼마나 잘 담는가? (4) Overall: comprehensiveness, empowerment, diversity, 그 밖의 관련 요소를 모두 고려할 때 답이 전반적으로 얼마나 좋은가? 공정하게 비교하려고, 프롬프트에서 방법 쌍마다 두 방법이 생성한 답의 순서를 번갈아 바꾸고 방법마다 전체 승률을 계산했다."
+      - "Evaluation Results. Table 1 에 HiRAG 와 baseline 방법 다섯 가지의 승률을 실었다. **HiRAG 는 네 데이터셋과 네 평가 차원 전체에 걸쳐 대부분의 경우에 기존 접근을 일관되게 앞선다.** 결과에서 얻은 핵심 통찰을 아래에 정리한다."
+      - "Graph structure enhances RAG systems: **NaiveRAG 는 그래프 구조를 통합한 방법들보다 성능이 낮다.** 주된 이유는 검색한 구성 요소 안에 있는 엔티티 사이의 관계를 모델링하지 못한다는 데 있다. 게다가 NaiveRAG 의 컨텍스트 처리는 LLM 의 토큰 한도에 묶인다. 이는 견고한 검색과 추론에 구조화된 지식 표현이 중요함을 보여 준다."
+      - "Global knowledge improves answer quality: **전역 지식을 넣는 접근(GraphRAG, LightRAG, KAG, HiRAG)은 FastGraphRAG 를 크게 앞선다.** FastGraphRAG 는 personalized PageRank 로 얻는 지역 지식에 기댄다. 전역 컨텍스트 없이 생성한 답은 깊이와 다양성이 부족하다. 포괄적인 응답을 내려면 지식을 전체적으로 통합해야 한다는 점이 드러난다."
+      - "HiRAG’s superior performance: **그래프로 강화한 RAG 시스템 가운데 HiRAG 가 (여러 도메인에 걸친) 모든 데이터셋과 평가 차원에서 가장 높은 성능을 낸다.** 이 우위는 주로 두 가지 혁신에서 나온다. (1) HiIndex 는 계층적 KG 에서 멀리 떨어져 있지만 의미가 비슷한 엔티티 사이의 연결을 강화한다. (2) HiRetrieval 은 전역 지식을 국소적인 컨텍스트와 효과적으로 이어서 관련성과 일관성을 최적화한다."
+      - h: "5.2 Hierarchical KG vs. Flat KG"
+      - "계층적 KG 가 얼마나 중요한지 평가하려고, 계층적 KG 를 flat KG(곧 기본 KG)로 바꿨다. Table 1 에 w/o HiIndex 로 적은 변형이다. **HiRAG 와 견주면 w/o HiIndex 의 승률은 거의 모든 경우에 떨어지고, 적어도 절반의 경우에는 꽤 크게 떨어진다.** 따라서 이 ablation study 는 계층적 색인이 답 생성의 품질에 중요한 역할을 한다는 것을 보인다. 계층적 KG 가 의미가 비슷한 엔티티 사이의 연결성을 높이고, 그 덕분에 관련 엔티티를 구조와 의미 두 관점에서 함께 묶을 수 있기 때문이다."
+      - "Table 1 에서는 HiRAG 와 맞대었을 때 w/o HiIndex 의 승률이 GraphRAG 와 LightRAG 의 승률보다 높거나 비슷하다는 점도 볼 수 있다. 이는 **세 수준 지식 검색 방법인 HiRetrieval 이 flat KG 에 적용해도 효과가 있음**을 시사한다. GraphRAG 와 LightRAG 도 flat KG 를 색인하지만 지역 엔티티 설명과 전역 커뮤니티 보고서만 쓰는 데 비해, w/o HiIndex 는 bridge 수준 지식을 추가로 쓰기 때문이다."
+      - fig: "Figure 3: Figure 1 의 질의에 bridge 수준 지식을 더해 답한 결과."
+        id: "S5.F3"
+      - table:
+          caption: "Table 2: 네 데이터셋에서 bridge 수준 설명이 전역 수준 지식과 지역 수준 지식을 덮는 평균 지식 커버리지. 값은 Recall (%) 이다."
+          head: ["", "Mix", "CS", "Legal", "Agriculture"]
+          rows:
+            - ["Global", "38.61", "48.96", "53.44", "50.75"]
+            - ["Local", "83.07", "81.88", "78.13", "64.47"]
+      - h: "5.3 HiRetrieval vs. Gapped Knowledge"
+      - "HiRetrieval 의 효과를 보이려고, bridge 수준 지식을 쓰지 않는 HiRAG 의 변형도 하나 더 만들었다. Table 1 에 w/o Bridge 로 적은 변형이다. 결과를 보면 **bridge 층의 지식이 없을 때 모든 데이터셋과 평가 차원에서 승률이 크게 떨어진다.** 1절에서 다룬 대로 지역 수준 지식과 전역 수준 지식 사이에 지식 격차가 있기 때문이다. bridge 수준 설명이 전역 수준 지식과 지역 수준 지식을 얼마나 덮는지를 나타내는 지식 커버리지도 Table 2 와 부록 G 에 실었다. 이 결과는 **지역 수준 지식과 전역 수준 지식이 bridge 수준 설명 안에서 잘 이어져 있음**을 한 번 더 뒷받침한다."
+      - "Case Study. Figure 3 은 Figure 1 의 질의에 답할 때 LLM 에 컨텍스트로 준 세 수준의 지식을 보인다. Figure 3 에 서로 다른 색으로 표시했듯이, bridge 수준 지식에는 서로 다른 커뮤니티에서 온 엔티티 설명이 들어 있다. 이 지식 덕분에 LLM 은 전자상거래 기업이자 클라우드 제공자인 Amazon 의 역할을 묻는 질문에 올바르게 답한다."
+      - h: "5.4 Determining the Number of Layers"
+      - fig: "Figure 4: cluster sparsity CS_i 와, CS_i 에서 CS_{i+1} 로 가는 변화율. 음영 영역은 네 데이터셋의 값 범위를 나타내고, 파란색/분홍색 선은 각각의 평균값이다."
+        id: "S5.F4"
+      - table:
+          caption: "Table 3: 네 데이터셋에서 토큰, API 호출, 시간 비용을 비교한 결과."
+          head:
+            [
+              "Dataset",
+              "Method",
+              "Token Cost · Indexing",
+              "Token Cost · Retrieval",
+              "API Calls · Indexing",
+              "API Calls · Retrieval",
+              "Time Cost (s) · Indexing",
+              "Time Cost (s) · Retrieval",
+            ]
+          rows:
+            - [
+                "Mix",
+                "GraphRAG",
+                "8,507,697",
+                "0.00",
+                "2,666",
+                "1.00",
+                "6,696",
+                "0.70",
+              ]
+            - [
+                "Mix",
+                "LightRAG",
+                "3,849,030",
+                "357.76",
+                "1,160",
+                "2.00",
+                "3,342",
+                "3.06",
+              ]
+            - [
+                "Mix",
+                "KAG",
+                "6,440,668",
+                "110,532.00",
+                "831",
+                "9.17",
+                "8,530",
+                "58.47",
+              ]
+            - [
+                "Mix",
+                "HiRAG",
+                "21,898,765",
+                "0.00",
+                "6,790",
+                "1.00",
+                "17,208",
+                "0.85",
+              ]
+            - [
+                "CS",
+                "GraphRAG",
+                "27,506,689",
+                "0.00",
+                "8,649",
+                "1.00",
+                "19,255",
+                "0.98",
+              ]
+            - [
+                "CS",
+                "LightRAG",
+                "12,638,997",
+                "353.37",
+                "3,799",
+                "2.00",
+                "14,307",
+                "4.97",
+              ]
+            - [
+                "CS",
+                "KAG",
+                "7,358,717",
+                "89,746.00",
+                "2,190",
+                "6.29",
+                "14,837",
+                "46.37",
+              ]
+            - [
+                "CS",
+                "HiRAG",
+                "56,042,906",
+                "0.00",
+                "16,535",
+                "1.00",
+                "44,994",
+                "1.17",
+              ]
+            - [
+                "Legal",
+                "GraphRAG",
+                "51,168,359",
+                "0.00",
+                "13,560",
+                "1.00",
+                "30,065",
+                "1.12",
+              ]
+            - [
+                "Legal",
+                "LightRAG",
+                "30,299,958",
+                "353.77",
+                "9,442",
+                "2.00",
+                "21,505",
+                "5.44",
+              ]
+            - [
+                "Legal",
+                "KAG",
+                "18,431,706",
+                "97,683.00",
+                "4,980",
+                "7.82",
+                "29,191",
+                "51.26",
+              ]
+            - [
+                "Legal",
+                "HiRAG",
+                "106,427,778",
+                "0.00",
+                "27,224",
+                "1.00",
+                "115,232",
+                "2.04",
+              ]
+            - [
+                "Agriculture",
+                "GraphRAG",
+                "27,974,472",
+                "0.00",
+                "8,669",
+                "1.00",
+                "20,362",
+                "1.17",
+              ]
+            - [
+                "Agriculture",
+                "LightRAG",
+                "12,031,096",
+                "354.62",
+                "3,694",
+                "2.00",
+                "13,550",
+                "5.64",
+              ]
+            - [
+                "Agriculture",
+                "KAG",
+                "7,513,424",
+                "93,217.00",
+                "2,358",
+                "6.83",
+                "22,557",
+                "49.57",
+              ]
+            - [
+                "Agriculture",
+                "HiRAG",
+                "96,080,883",
+                "0.00",
+                "22,736",
+                "1.00",
+                "50,920",
+                "1.76",
+              ]
+      - "HiIndex 에서 중요한 일 하나는 계층적 KG 의 층 수 k 를 정하는 것이다. **k 는 층마다 클러스터의 품질에 따라 동적으로 정해야 한다.** 클러스터의 대다수가 적은 수의 엔티티로만 이루어지면 층을 더 쌓지 않는다. 엔티티를 더는 효과적으로 묶을 수 없다는 뜻이기 때문이다. 이를 재려고 graph sparsity 에서 착안한 cluster sparsity(클러스터 희소도) CS_i 라는 개념을 도입한다. CS_i 는 Equation 17 처럼 i 번째 층의 클러스터 품질을 잰다."
+      - eq: |-
+          CS_i = 1 − [Σ_{𝒮 ∈ 𝒞_i} |𝒮|(|𝒮| − 1)] / [|ℒ_i|(|ℒ_i| − 1)]    (17)
+      - "𝒞_i 에 엔티티 수가 적은 클러스터가 많을수록 CS_i 가 커진다. 최악의 경우는 클러스터마다 엔티티가 하나뿐일 때다(곧 CS_i = 1). Figure 4 는 층이 늘어날수록 cluster sparsity 가 커지다가 안정된다는 것을 보인다. CS_i 에서 CS_{i+1} 로 가는 변화율도 그렸는데, 일정한 수의 층을 구성한 뒤에는 변화가 거의 또는 전혀 없다. **임계값 ε = 5% 를 두고, cluster sparsity 의 변화율이 ε 보다 낮아지면 층을 더 구성하지 않는다.** 그 뒤로는 클러스터 품질이 거의 또는 전혀 나아지지 않기 때문이다."
+      - h: "5.5 Efficiency and Costs Analysis"
+      - "HiRAG 의 효율과 비용을 평가하려고, HiRAG 와 baseline 의 색인과 검색에 드는 토큰 비용, API 호출 수, 시간 비용도 Table 3 에 실었다. 색인은 색인 과정 전체에 든 총비용을 기록한다. 검색은 검색 과정에서 질의 하나에 드는 평균 비용을 계산한다. 이 값은 방법을 온라인으로 배포했을 때의 성능을 반영할 수 있다."
+      - "**HiRAG 는 더 나은 성능을 얻으려고 색인에 시간과 자원을 더 쓴다.** 다만 색인은 오프라인 작업이고, DeepSeek-V3 를 쓰면 Mix 데이터셋의 총비용이 약 7.55 USD 에 그친다는 점을 짚어 둔다. 검색에서는 KAG 나 LightRAG 와 달리 **HiRAG 는 검색에 토큰을 전혀 쓰지 않는다.** 따라서 온라인 검색에서는 HiRAG 가 더 효율적이다."
+  - heading: "6 Conclusions"
+    body:
+      - "계층적 지식을 담은 그래프 구조를 효과적으로 활용해 RAG 시스템을 강화하는 새 접근을 제시했다. HiRAG 는 다음 두 가지를 개발해 **기존 방법보다 뛰어난 성능을 낸다.** (1) HiIndex 는 계층의 여러 층에 걸쳐 구조와 의미의 연결성을 높인다. (2) HiRetrieval 은 전역의 개념적 추상화를 국소적인 엔티티 설명과 효과적으로 잇는다."
+  - heading: "7 Limitations"
+    body:
+      - "HiRAG 에는 다음과 같은 한계가 있다. 첫째, **품질 좋은 계층적 KG 를 구성하려면 토큰 소비와 시간 부담이 상당할 수 있다.** LLM 이 층마다 엔티티 요약을 해야 하기 때문이다. 다만 LLM 사용 비용이 최근 빠르게 내려가고 있어서 금전 비용은 큰 걱정거리가 아닐 수 있다. 그래서 색인 시간을 줄이려고 색인 과정을 병렬화하는 방안을 고려할 수 있다. 둘째, 검색 모듈에는 질의를 더 정교하게 반영하는 순위 매김 메커니즘이 필요하다. **지금의 HiRetrieval 모듈은 관계의 순위를 매길 때 LLM 이 생성한 가중치에만 기대고, 이 점이 질의 관련성에 영향을 줄 수 있다.** 앞으로 검색 품질을 더 높이도록 더 효과적인 순위 매김 메커니즘을 연구할 것이다. 그 밖에 HiRAG 에 인과성을 넣어 LLM 의 추론 능력을 높일 수도 있다 Liu et al. (2024); Chen et al. (2022)."
+
+citations:
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "RAG 를 소개하는 첫 문장에서 든 서베이"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive nlp tasks"
+    as: "RAG 를 제안한 연구"
+    group: "RAG 일반"
+  - ref: "Fan et al., 2024"
+    title: "A survey on rag meeting llms: Towards retrieval-augmented large language models"
+    as: "RAG 를 소개하는 첫 문장에서 든 서베이"
+    group: "RAG 일반"
+  - ref: "Zhang et al., 2023"
+    title: "Siren’s song in the ai ocean: a survey on hallucination in large language models"
+    as: "naive RAG 가 덜어 주는 환각 문제의 근거"
+    group: "환각 문제"
+    arxiv: "2309.01219"
+  - ref: "Tang and Yang, 2024"
+    title: "Multihop-rag: Benchmarking retrieval-augmented generation for multi-hop queries"
+    as: "naive RAG 가 덜어 주는 환각 문제의 근거"
+    group: "환각 문제"
+    arxiv: "2401.15391"
+  - ref: "Edge et al., 2024"
+    title: "From local to global: A graph rag approach to query-focused summarization"
+    as: "커뮤니티가 구조적 근접성만 포착한다고 짚은 그래프 RAG — GraphRAG"
+    group: "그래프 RAG"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Liang et al., 2024"
+    title: "Kag: Boosting llms in professional domains via knowledge augmented generation"
+    as: "계층 구조가 수작업 주석에 기댄다고 짚은 그래프 RAG — KAG"
+    group: "그래프 RAG"
+    arxiv: "2409.13731"
+    study: kag
+  - ref: "Zhang et al., 2025"
+    title: "A survey of graph retrieval-augmented generation for customized large language models"
+    as: "그래프 구조를 쓰는 RAG 시스템의 예로 든 서베이"
+    group: "그래프 RAG"
+    arxiv: "2501.13958"
+  - ref: "Peng et al., 2024a"
+    title: "Graph retrieval-augmented generation: A survey"
+    as: "그래프 구조를 쓰는 RAG 시스템의 예로 든 서베이"
+    group: "그래프 RAG"
+    arxiv: "2408.08921"
+  - ref: "Traag et al., 2019"
+    title: "From louvain to leiden: guaranteeing well-connected communities"
+    as: "GraphRAG 가 커뮤니티를 만들 때 쓰는 Leiden 알고리즘"
+    group: "그래프 알고리즘"
+  - ref: "Guo et al., 2024"
+    title: "Lightrag: Simple and fast retrieval-augmented generation"
+    as: "지역 지식과 전역 지식의 격차를 무시한다고 짚은 그래프 RAG — LightRAG"
+    group: "그래프 RAG"
+    arxiv: "2410.05779"
+    study: lightrag
+  - ref: "Sarrafzadeh and Lank, 2017"
+    title: "Improving exploratory search experience through hierarchical knowledge graphs"
+    as: "계층적 지식이라는 개념의 출처"
+    group: "계층적 지식"

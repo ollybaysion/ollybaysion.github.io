@@ -1,0 +1,270 @@
+name: HippoRAG
+paper: "HippoRAG: Neurobiologically Inspired Long-Term Memory for Large Language Models"
+authors:
+  - Bernal Jiménez Gutiérrez
+  - Yiheng Shu
+  - Yu Gu
+  - Michihiro Yasunaga
+  - Yu Su
+org: "The Ohio State University · Stanford University"
+submitted: 2024-05-23
+venue: NeurIPS 2024
+arxiv: "2405.14831"
+version: 3
+code: https://github.com/OSU-NLP-Group/HippoRAG
+license: arxiv
+family: expand
+why:
+  result: "멀티홉 QA 3종에서 필요한 문단을 찾은 비율(recall@5)이 평균 72.9 로, ColBERTv2 의 65.6 보다 높다. 검색과 생성을 되풀이하는 IRCoT 와 성능이 비슷하면서 검색이 10~30배 싸고 6~13배 빠르다."
+  contribution: "LLM 이 문단에서 트리플을 뽑아 스키마 없는 지식 그래프를 만든다. 질문의 엔티티에서 출발해 Personalized PageRank 로 점수를 퍼뜨리고, 점수가 모인 문단을 한 번의 검색으로 고른다."
+  problem: "RAG 는 문단을 하나씩 따로 임베딩한다. 그래서 여러 문단의 사실을 이어야 풀리는 질문에 약하고, 검색과 생성을 여러 번 되풀이하는 방법은 느리고 비싸다."
+  baseline:
+    name: "ColBERTv2"
+    text: "기준은 ColBERTv2 다. 그래프 없이 임베딩으로 문단을 한 번에 고르는 검색기이고, 논문의 단일 단계 기준 가운데 평균 점수가 가장 높다."
+kpis:
+  - label: "필요한 문단을 찾은 비율(3종 평균)"
+    value: "72.9"
+    note: "recall@5 · ColBERTv2 65.6 · 높을수록 좋다"
+  - label: "2WikiMultiHopQA 에서 찾은 비율"
+    value: "89.1"
+    note: "recall@5 · ColBERTv2 68.2 · 높을수록 좋다"
+  - label: "평균 F1"
+    value: "48.1"
+    note: "ColBERTv2 42.5 · IRCoT 44.7 · 높을수록 좋다"
+  - label: "질문 1,000개의 검색 비용"
+    value: "$0.1"
+    note: "IRCoT $1~3 · 낮을수록 좋다"
+abstract:
+  - "적대적이고 끊임없이 변하는 자연환경에서 번성하려고, 포유류의 뇌는 세계에 관한 방대한 지식을 저장하고 catastrophic forgetting(새것을 배우며 옛것을 잃는 현상)을 피하면서 새 정보를 계속 통합하도록 진화했다. 대형 언어 모델(LLM)은 인상적인 성과를 냈다. **그러나 검색 증강 생성(RAG)을 쓰더라도, 사전 학습 뒤에 겪는 많은 양의 새 경험을 효율적이고 효과적으로 통합하는 데에는 여전히 어려움을 겪는다.** 이 연구에서는 HippoRAG 를 소개한다. HippoRAG 는 사람의 장기 기억을 설명하는 해마 색인 이론(hippocampal indexing theory)에서 착안한 새로운 검색 프레임워크로, 새 경험에서 얻은 지식을 더 깊고 더 효율적으로 통합하게 한다. **HippoRAG 는 LLM, 지식 그래프, Personalized PageRank 알고리즘을 유기적으로 엮어, 사람의 기억에서 신피질과 해마가 맡는 서로 다른 역할을 흉내 낸다.** 멀티홉 질의응답에서 HippoRAG 를 기존 RAG 방법들과 견주었고, 최신 방법들을 최대 20% 까지 크게 앞선다는 것을 보인다. **HippoRAG 의 단일 단계 검색은 IRCoT 같은 반복 검색과 비슷하거나 더 나은 성능을 내면서 10~30배 싸고 6~13배 빠르다.** HippoRAG 를 IRCoT 에 통합하면 성능이 한층 더 크게 오른다. 끝으로, 기존 방법의 손이 닿지 않는 새로운 유형의 시나리오를 HippoRAG 가 다룰 수 있음을 보인다. 코드와 데이터는 https://github.com/OSU-NLP-Group/HippoRAG 에 있다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "LLM 에는 사람의 뇌처럼 옛 지식을 지키면서 새 경험을 계속 통합하는 장기 기억이 없어서, RAG 가 사실상의 해법이 되었다. **그런데 기존 RAG 는 문단을 하나씩 따로 인코딩하므로, 문단의 경계를 넘어 지식을 통합해야 하는 과제를 풀지 못한다.** 과학 문헌 리뷰, 판례 정리, 의료 진단, 그리고 멀티홉 QA 가 그런 과제다. 그래서 기존 RAG 는 검색과 LLM 생성을 여러 번 번갈아 하는 반복 검색으로 문단을 잇는다. 저자들은 **반복 검색을 완벽하게 해내도 풀리지 않는 과제가 많다**고 보고, 그 예로 path-finding 멀티홉 질문을 든다(Figure 1)."
+      - fig: "Figure 1: 수천 개 문단에서 스탠퍼드 교수이면서 알츠하이머를 연구하는 사람을 찾는 예다. 기존 방법은 두 조건이 한 문단에 함께 적혀 있어야 찾는다."
+        id: "S0.F1"
+      - "해마 색인 이론(hippocampal memory indexing theory)에 따르면 신피질은 기억 표상을 처리하고 저장하며, 해마는 그 기억을 가리키는 색인과 색인 사이의 연관을 쥔다. **HippoRAG 는 이 분업을 본뜬다: LLM 이 말뭉치를 스키마 없는 지식 그래프(KG)로 바꿔 해마 색인으로 삼고, 질문의 핵심 개념을 씨앗으로 KG 위에서 Personalized PageRank(PPR)를 돌린다.** 그 결과 MuSiQue 와 2WikiMultiHopQA 에서 **기존 RAG 방법보다 약 3점과 20점 높다.** 온라인 검색은 IRCoT 같은 반복 검색보다 10~30배 싸고 6~13배 빠르며, IRCoT 와 합치면 성능이 더 오른다."
+      - quote: "PPR enables HippoRAG to explore KG paths and identify relevant subgraphs, essentially performing multi-hop reasoning in a single retrieval step."
+      - attach: citations
+  - heading: "2 HippoRAG"
+    body:
+      - h: "2.1 The Hippocampal Memory Indexing Theory"
+      - "해마 색인 이론은 사람의 장기 기억을 신피질, 해마곁 영역(PHR), 해마의 협업으로 설명한다. **이 셋은 두 가지 목표를 이룬다: 서로 다른 경험의 표상을 겹치지 않게 하는 pattern separation 과, 일부 자극만으로 기억 전체를 되찾는 pattern completion 이다.** 저장할 때는 신피질이 가공한 특징이 PHR 을 거쳐 해마에 닿고, 해마가 두드러진 신호를 색인에 넣어 서로 연관 짓는다. 꺼낼 때는 해마가 일부 신호만 받고도 색인에서 관련된 기억 전체를 찾아 신피질로 되돌려 보낸다."
+      - quote: "Thus, this complex process allows for new information to be integrated by changing only the hippocampal index instead of updating neocortical representations."
+      - h: "2.2 Overview"
+      - "HippoRAG 의 구성 요소는 사람 장기 기억의 세 부분에 하나씩 대응한다. **LLM 이 신피질을, LLM 이 만든 open KG 가 해마 색인을, 검색용으로 fine-tuning 한 기성 dense 인코더(retrieval encoder, 아래에서는 검색 인코더)가 해마곁 영역을 맡는다.** 색인(offline indexing)은 기억의 저장을 본뜬다: 문단의 두드러진 신호를 dense 벡터 대신 낱낱의 명사구로 뽑아 pattern separation 을 더 촘촘하게 한다. 검색(online retrieval)은 기억의 인출을 본뜬다: PPR 이 query node(질문의 엔티티와 가장 비슷한 KG 노드)를 단서로 pattern completion 을 한다."
+      - fig: "Figure 2: HippoRAG 의 색인과 검색 흐름이다. 색인 때 LLM 이 문단에서 뽑은 트리플이 KG 에 들어가고, 검색 때 질문의 엔티티에서 출발한 PPR 이 답이 든 문단을 찾는다."
+        id: "S2.F2"
+      - attach: figure
+      - h: "2.3 Detailed Methodology"
+      - "Offline Indexing. LLM 에게 1-shot 프롬프트를 두 번 준다: 먼저 문단에서 엔티티(named entity)를 뽑고, 그 엔티티를 넣은 OpenIE(스키마 없이 트리플을 뽑는 일) 프롬프트로 트리플을 뽑는다. 저자들은 이 두 단계가 일반 개념과 엔티티 쏠림 사이의 균형을 맞춘다고 본다."
+      - "Online Retrieval. **query node 에만 같은 확률을 주고 나머지 노드는 0 으로 둔 분포에서 PPR 을 돌린다.** 확률은 query node 들이 함께 닿는 이웃으로 퍼진다."
+      - "Node Specificity. 뇌가 IDF 같은 전역 신호를 쓰려면, 검색할 때마다 색인의 모든 노드에서 신호를 모아야 해서 부담이 크다. 그래서 노드가 이미 가진 정보만으로 계산하는 node specificity 를 제안한다. PPR 전에 query node 의 확률에 이 값을 곱해, 적은 문단에 나온 노드와 그 이웃에 확률을 더 준다."
+      - eq: |-
+          s_i = |P_i|⁻¹
+          P_i : 노드 i 가 뽑힌 문단의 집합
+  - heading: "3 Experimental Setup"
+    body:
+      - h: "3.1 Datasets"
+      - "주된 평가는 멀티홉 QA 벤치마크 MuSiQue(answerable)와 2WikiMultiHopQA 에서 한다. HotpotQA 도 넣었지만, 저자들은 이 데이터셋이 가짜 단서(spurious signal)가 많아 멀티홉 추론을 재기에 훨씬 약하다고 본다. 검증 세트마다 질문을 1,000개씩 뽑고, IRCoT 를 따라 그 질문의 후보 문단(근거 문단과 방해 문단)을 모두 모아 검색 말뭉치로 삼았다. 말뭉치는 MuSiQue 11,656개, 2Wiki 6,119개, HotpotQA 9,221개 문단이다."
+      - h: "3.2 Baselines"
+      - "단일 단계 검색기로 BM25, Contriever, GTR, ColBERTv2 를 견준다. LLM 을 색인에 쓰는 기준도 둘 넣었다: 문단을 명제(proposition)로 다시 쓰는 Propositionizer 와, 요약 노드를 만들어 긴 문서의 검색을 돕는 RAPTOR 다. 반복 검색의 기준은 IRCoT 다."
+      - h: "3.3 Metrics"
+      - "검색은 recall@2 와 recall@5(R@2 · R@5)로, QA 는 exact match(EM)와 F1 으로 잰다."
+      - h: "3.4 Implementation Details"
+      - "LLM 은 GPT-3.5-turbo-1106(temperature 0)이고, 검색 인코더는 Contriever 나 ColBERTv2 다. 하이퍼파라미터는 둘이고, MuSiQue 학습 데이터 100개로 정했다: 동의어 임계값 τ 는 0.8, PPR 의 damping factor 는 0.5 다. damping factor 는 PPR 이 query node 에서 random walk 를 다시 시작할 확률을 정한다. 저자들은 성능이 두 값에 크게 흔들리지 않는다고 적었다."
+  - heading: "4 Results"
+    body:
+      - "Single-Step Retrieval Results. **HippoRAG 는 주된 데이터셋인 MuSiQue 와 2WikiMultiHopQA 에서 모든 기준을 앞선다.** ColBERTv2 단독과 견주면(HippoRAG 의 검색 인코더도 ColBERTv2), R@5 가 2WikiMultiHopQA 에서 89.1 대 68.2, MuSiQue 에서 51.9 대 49.2 다. 오름폭은 2WikiMultiHopQA 쪽이 훨씬 크다."
+      - quote: "This difference can be partially explained by 2WikiMultiHopQA’s entity-centric design, which is particularly well-suited for HippoRAG."
+      - "HotpotQA 에서는 R@5 가 77.7 로 ColBERTv2 의 79.3 보다 낮다. 저자들은 그 까닭을 둘 든다: HotpotQA 가 지식 통합을 덜 요구한다는 점과, concept-context tradeoff(개념에 치우쳐 문맥 신호를 놓치는 문제)다."
+      - table:
+          caption: "Table 2: 단일 단계 검색 성능(R@2 · R@5). 괄호 안은 검색 인코더다."
+          # prettier-ignore
+          head: ["Method", "MuSiQue · R@2", "MuSiQue · R@5", "2Wiki · R@2", "2Wiki · R@5", "HotpotQA · R@2", "HotpotQA · R@5", "Average · R@2", "Average · R@5"]
+          # prettier-ignore
+          rows:
+            - ["BM25", "32.3", "41.2", "51.8", "61.9", "55.4", "72.2", "46.5", "58.4"]
+            - ["Contriever", "34.8", "46.6", "46.6", "57.5", "57.2", "75.5", "46.2", "59.9"]
+            - ["GTR", "37.4", "49.1", "60.2", "67.9", "59.4", "73.3", "52.3", "63.4"]
+            - ["ColBERTv2", "37.9", "49.2", "59.2", "68.2", "**64.7**", "**79.3**", "53.9", "65.6"]
+            - ["RAPTOR", "35.7", "45.3", "46.3", "53.8", "58.1", "71.2", "46.7", "56.8"]
+            - ["RAPTOR (ColBERTv2)", "36.9", "46.5", "57.3", "64.7", "63.1", "75.6", "52.4", "62.3"]
+            - ["Proposition", "37.6", "49.3", "56.4", "63.1", "58.7", "71.1", "50.9", "61.2"]
+            - ["Proposition (ColBERTv2)", "37.8", "50.1", "55.9", "64.9", "63.9", "78.1", "52.5", "64.4"]
+            - ["HippoRAG (Contriever)", "**41.0**", "**52.1**", "**71.5**", "**89.5**", "59.0", "76.2", "57.2", "72.6"]
+            - ["HippoRAG (ColBERTv2)", "40.9", "51.9", "70.7", "89.1", "60.5", "77.7", "**57.4**", "**72.9**"]
+      - "Multi-Step Retrieval Results. IRCoT 와 HippoRAG 는 서로 보완한다. **IRCoT 의 검색기를 HippoRAG 로 바꾸면 R@5 가 MuSiQue 에서 약 4%, 2WikiMultiHopQA 에서 18%, HotpotQA 에서 1% 더 오른다.** 세 데이터셋의 평균 R@5 는 IRCoT + ColBERTv2 가 70.0, IRCoT + HippoRAG 가 78.2 다."
+      - "Question Answering Results. QA 는 검색 성능이 가장 좋은 ColBERTv2 구성에서, 같은 QA reader 로 쟀다. 검색이 나아진 만큼 F1 도 올라서, MuSiQue 에서 최대 3%, 2WikiMultiHopQA 에서 17%, HotpotQA 에서 1% 높다. **평균 F1 은 HippoRAG 가 48.1 로, ColBERTv2 의 42.5 와 IRCoT 의 44.7 보다 높다.** IRCoT 에 HippoRAG 를 합치면 51.7 이다."
+      - table:
+          caption: "Table 4: QA 성능(EM · F1). 위 세 줄은 단일 단계 검색, 아래 두 줄은 반복 검색의 결과다."
+          # prettier-ignore
+          head: ["Retriever", "MuSiQue · EM", "MuSiQue · F1", "2Wiki · EM", "2Wiki · F1", "HotpotQA · EM", "HotpotQA · F1", "Average · EM", "Average · F1"]
+          # prettier-ignore
+          rows:
+            - ["None", "12.5", "24.1", "31.0", "39.6", "30.4", "42.8", "24.6", "35.5"]
+            - ["ColBERTv2", "15.5", "26.4", "33.4", "43.3", "43.4", "57.7", "30.8", "42.5"]
+            - ["HippoRAG (ColBERTv2)", "19.2", "29.8", "46.6", "59.5", "41.8", "55.0", "35.9", "48.1"]
+            - ["IRCoT (ColBERTv2)", "19.1", "30.5", "35.4", "45.1", "45.5", "58.4", "33.3", "44.7"]
+            - ["IRCoT + HippoRAG (ColBERTv2)", "**21.9**", "**33.3**", "**47.7**", "**62.7**", "**45.7**", "**59.2**", "**38.4**", "**51.7**"]
+  - heading: "5 Discussions"
+    body:
+      - h: "5.1 What Makes HippoRAG Work?"
+      - fig: "Table 5: OpenIE 모듈과 PPR 을 다른 방법으로 바꾸고, node specificity 와 동의어 엣지를 하나씩 뺀 결과(R@2 · R@5)."
+        id: "S5.T5"
+      - "OpenIE Alternatives. GPT-3.5 를 end-to-end OpenIE 모델 REBEL 로 바꾸면 평균 R@5 가 72.9 에서 58.4 로 떨어진다. REBEL 이 뽑는 트리플은 GPT-3.5 의 절반이라, 쓸모 있는 연관이 많이 빠진다. **공개 가중치 모델 Llama-3.1-70B 는 평균 R@5 가 72.5 로 GPT-3.5 와 비슷해서, 큰 말뭉치를 더 싸게 색인하는 대안이 된다.**"
+      - "PPR Alternatives. PPR 대신 query node 의 확률만 쓰면 평균 R@5 가 56.2 로, 직접 이웃에 확률을 조금 나눠 주면 59.2 로 떨어진다(PPR 은 72.9). **연관을 검색에 끌어들이는 방법으로는 PPR 이 두 대안보다 훨씬 효과적이다.**"
+      - "Ablations. node specificity 를 빼면 MuSiQue 와 HotpotQA 에서 눈에 띄게 떨어지고, 2WikiMultiHopQA 에서는 거의 그대로다. 동의어 엣지를 빼면 2WikiMultiHopQA 에서 가장 많이 떨어진다(R@5 89.1 → 85.6). 저자들은 관련 개념이 대부분 엔티티일 때 거친 엔티티 표준화가 통한다고 풀이한다."
+      - h: "5.2 HippoRAG’s Advantage: Single-Step Multi-Hop Retrieval"
+      - "**HippoRAG 의 큰 이점은 멀티홉 검색을 한 단계로 해낸다는 점이다.** 근거 문단을 전부 찾은 질문의 비율(all-recall)로 재면 ColBERTv2 와의 차이가 더 벌어진다: AR@5 가 MuSiQue 에서 22.4 대 16.1, 2WikiMultiHopQA 에서 75.7 대 37.1 이다. Table 7 의 첫 예에서 HippoRAG 는 Alhandra 의 출생지라는 연결을 따라, Alhandra 가 나오지 않는 Vila de Xira 문단을 바로 찾는다. IRCoT 도 이 예를 풀지만 질문 1,000개의 온라인 검색에 $1~3 과 20~40분이 들고, HippoRAG 는 $0.1 과 3분이 든다(Appendix G)."
+      - fig: "Table 7: path-following 질문과 path-finding 질문 하나씩에서 HippoRAG · ColBERTv2 · IRCoT 가 찾은 상위 문단."
+        id: "S5.T7"
+      - h: "5.3 HippoRAG’s Potential: Path-Finding Multi-Hop Retrieval"
+      - "Table 7 의 둘째 예 “Which Stanford professor works on the neuroscience of Alzheimer’s?” 는 답을 아는 사람에게는 쉽지만, 기존 검색기는 추가 학습 없이 풀지 못한다. **스탠퍼드 교수 쪽으로도 알츠하이머 연구자 쪽으로도 따라갈 길이 많아서, 길 하나를 따라가는 반복 검색이 헤맨다.** ColBERTv2 와 IRCoT 는 필요한 문단을 찾지 못한다. **HippoRAG 는 해마 색인에 쌓인 연관과 그래프 탐색으로 Thomas Südhof 교수의 문단을 찾는다.**"
+      - quote: "This type of questions, which we call path-finding multi-hop questions, requires identifying one path between a set of entities when many paths exist to explore instead of following a specific path, as in standard multi-hop questions."
+  - heading: "6 Related Work"
+    body:
+      - h: "6.1 LLM Long-Term Memory"
+      - "Parametric Long-Term Memory. LLM 의 파라미터에는 많은 세계 지식이 담겨 있지만, 이 지식을 갱신하는 능력은 아직 제한적이다. fine-tuning 과 model editing 을 비롯한 여러 기법 가운데 지속 학습의 견고한 해법으로 자리 잡은 것은 아직 없다."
+      - "RAG as Long-Term Memory. RAG 는 지식을 갱신하는 간단한 길이고, 반복 검색은 새 지식 사이의 정보도 통합한다. 그러나 이런 온라인 통합은 path-finding 질문 같은 더 복잡한 과제를 풀지 못한다. RAPTOR, MemWalker, GraphRAG 는 HippoRAG 처럼 색인 단계에서 정보를 통합한다. **이 방법들은 요약으로 정보를 통합하므로, 새 데이터가 들어올 때마다 요약을 다시 해야 한다.**"
+      - quote: "In contrast, HippoRAG can continuously integrate new knowledge by simply adding edges to its KG."
+      - "Long Context as Long-Term Memory. LLM 의 문맥 길이가 지난 한 해 크게 늘어서, 거대한 문맥 창이 장기 기억을 맡는 길도 보인다. 저자들은 공학적 난관과 긴 문맥 LLM 의 한계 때문에 이 길이 통할지 불확실하다고 본다."
+      - h: "6.2 Multi-Hop QA & Graphs"
+      - "그래프 구조로 멀티홉 QA 를 푼 선행 연구는 두 갈래다."
+      - list:
+          - "Graph-Augmented Reading Comprehension — 검색된 문서에서 그래프를 뽑아 모델의 추론을 돕는다. 생성 쪽의 개선이라서 검색을 고치는 HippoRAG 와 함께 쓸 수 있다."
+          - "Graph-Augmented Retrieval — 그래프를 따라가며 관련 문서를 찾는다. 선행 연구는 Wikipedia 하이퍼링크 그래프를 타는 re-ranking 모듈을 학습한다."
+      - "**HippoRAG 는 LLM 으로 KG 를 처음부터 만들고, 지도 학습 없이 멀티홉 검색을 한다.**"
+      - h: "6.3 LLMs & KGs"
+      - "언어 모델과 KG 를 합치는 연구는 여러 해 이어졌다. HippoRAG 는 LLM 의 KG 구축 능력과 구조화된 지식의 검색 이점을 합친다."
+  - heading: "7 Conclusions & Limitations"
+    body:
+      - "HippoRAG 는 path-following 멀티홉 QA 에서 강한 결과를, path-finding 멀티홉 QA 에서 가능성을 보였다. 효율이 크게 좋아졌고 지식을 계속 갱신할 수 있다. 저자들은 HippoRAG 를 기존 RAG 와 parametric memory(파라미터에 담긴 기억) 사이의 절충안으로 내세운다."
+      - "저자들이 적은 한계는 넷이다."
+      - list:
+          - "**구성 요소를 모두 추가 학습 없이 가져다 썼다.** 오류의 대부분이 NER 과 OpenIE 에서 나오므로(MuSiQue 오류 100건 가운데 48% 와 28%), 구성 요소를 fine-tuning 하면 나아질 여지가 크다."
+          - "나머지 24% 는 그래프 탐색의 오류다. 관계가 탐색을 직접 이끌게 하는 식으로 단순한 PPR 을 고칠 수 있다."
+          - "OpenIE 의 품질이 긴 문서에서 짧은 문서보다 떨어진다."
+          - "**확장성은 검증이 더 필요하다.** 해마 색인이 지금의 벤치마크보다 훨씬 커질 때의 효율과 효과는 아직 실험으로 보이지 못했다."
+      - quote: "Finally, and perhaps most importantly, HippoRAG’s scalability still calls for further validation."
+citations:
+  - ref: "Eichenbaum, 2000"
+    title: "A cortical–hippocampal system for declarative memory"
+    as: "사람의 장기 기억이 추론과 의사 결정의 바탕이라는 근거"
+    group: "기억 이론"
+  - ref: "Li et al., 2024"
+    title: "Unveiling the pitfalls of knowledge editing for large language models"
+    as: "model editing 같은 다른 기법에 한계가 있다는 근거"
+    group: "LLM 의 장기 기억"
+  - ref: "Izacard et al., 2022"
+    title: "Few-shot learning with retrieval augmented language models"
+    as: "RAG 가 LLM 장기 기억의 사실상 해법이라는 근거"
+    group: "LLM 의 장기 기억"
+    arxiv: "2208.03299"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive NLP tasks"
+    as: "RAG 를 제안한 연구. 고정된 모델에 새 지식을 주는 방법"
+    group: "LLM 의 장기 기억"
+  - ref: "Ram et al., 2023"
+    title: "In-context retrieval-augmented language models"
+    as: "RAG 가 LLM 장기 기억의 사실상 해법이라는 근거"
+    group: "LLM 의 장기 기억"
+  - ref: "Xie et al., 2024"
+    title: "Adaptive chameleon or stubborn sloth: Revealing the behavior of large language models in knowledge conflicts"
+    as: "RAG 가 LLM 장기 기억의 사실상 해법이라는 근거"
+    group: "LLM 의 장기 기억"
+  - ref: "Press et al., 2023"
+    title: "Measuring and narrowing the compositionality gap in language models"
+    as: "검색과 생성을 번갈아 되풀이해 문단을 잇는 방법"
+    group: "반복 검색"
+  - ref: "Trivedi et al., 2023"
+    title: "Interleaving retrieval with chain-of-thought reasoning for knowledge-intensive multi-step questions"
+    as: "반복 검색 IRCoT. 비용과 속도를 견준 기준이자 결합 대상"
+    group: "반복 검색"
+  - ref: "Teyler and Discenna, 1986"
+    title: "The hippocampal memory indexing theory"
+    as: "HippoRAG 가 본뜬 해마 색인 이론의 출처"
+    group: "기억 이론"
+  - ref: "Teyler and Rudy, 2007"
+    title: "The hippocampal indexing theory and episodic memory: Updating the index"
+    as: "신피질과 해마 색인이 맡는 역할을 설명하는 근거"
+    group: "기억 이론"
+  - ref: "Haveliwala, 2002"
+    title: "Topic-sensitive pagerank"
+    as: "Personalized PageRank 알고리즘의 출처"
+    group: "그래프 알고리즘"
+  - ref: "Chen et al., 2023"
+    title: "Dense x retrieval: What retrieval granularity should we use?"
+    as: "성능을 견준 기존 RAG 방법(Propositionizer)"
+    group: "견준 검색 방법"
+    arxiv: "2312.06648"
+  - ref: "Izacard et al., 2021"
+    title: "Unsupervised dense information retrieval with contrastive learning"
+    as: "성능을 견준 기존 RAG 방법(Contriever)"
+    group: "견준 검색 방법"
+    arxiv: "2112.09118"
+  - ref: "Ni et al., 2022"
+    title: "Large dual encoders are generalizable retrievers"
+    as: "성능을 견준 기존 RAG 방법(GTR)"
+    group: "견준 검색 방법"
+  - ref: "Santhanam et al., 2022"
+    title: "ColBERTv2: Effective and efficient retrieval via lightweight late interaction"
+    as: "성능을 견준 기존 RAG 방법(ColBERTv2)"
+    group: "견준 검색 방법"
+  - ref: "Sarthi et al., 2024"
+    title: "RAPTOR: recursive abstractive processing for tree-organized retrieval"
+    as: "성능을 견준 기존 RAG 방법(RAPTOR)"
+    group: "견준 검색 방법"
+    arxiv: "2401.18059"
+    study: raptor
+  - ref: "Trivedi et al., 2022"
+    title: "MuSiQue: Multihop questions via single-hop question composition"
+    as: "평가에 쓴 멀티홉 QA 벤치마크 MuSiQue"
+    group: "평가 데이터셋"
+  - ref: "Ho et al., 2020"
+    title: "Constructing a multi-hop QA dataset for comprehensive evaluation of reasoning steps"
+    as: "평가에 쓴 멀티홉 QA 벤치마크 2WikiMultiHopQA"
+    group: "평가 데이터셋"
+indexing:
+  - name: "엔티티 뽑기"
+    text: "LLM 이 문단마다 엔티티(named entity)를 뽑는다."
+  - name: "트리플 뽑기"
+    text: "뽑은 엔티티를 프롬프트에 넣고, LLM 이 트리플(주어 – 관계 – 목적어)을 뽑는다. 정해 둔 틀(스키마) 없이 뽑는다. 주어와 목적어의 명사구가 노드, 관계가 엣지가 된다."
+  - name: "동의어 잇기"
+    text: "검색 인코더(Contriever · ColBERTv2)로 잰 코사인 유사도가 τ(0.8)를 넘는 두 명사구를 동의어 엣지로 잇는다."
+  - name: "노드 – 문단 행렬"
+    text: "명사구가 문단마다 몇 번 나왔는지를 행렬 P 에 적어 둔다."
+retrieval:
+  - name: "질문의 엔티티 뽑기"
+    text: "LLM 이 질문에서 엔티티를 뽑는다."
+  - name: "query node 고르기"
+    text: "엔티티마다 검색 인코더로 코사인 유사도가 가장 높은 KG 노드를 고른다. 이 노드가 query node(출발점)다."
+  - name: "출발 확률 주기"
+    text: "query node 에 같은 확률을 주고 나머지 노드는 0 으로 둔다. query node 의 확률에 node specificity(그 노드가 나온 문단 수의 역수)를 곱한다."
+  - name: "PageRank"
+    text: "KG 위에서 Personalized PageRank 를 돌린다. 확률이 엣지를 따라 query node 의 이웃으로 퍼진다."
+  - name: "문단 뽑기"
+    text: "노드 확률에 행렬 P 를 곱해 문단마다 점수를 낸다. 점수가 높은 문단을 QA 에 넘긴다."
+shared:
+  bench:
+    - 52.93
+    - 38.52
+    - 48.70
+    - 38.85
+    - 56.14
+    - 55.87
+    - 59.86
+    - 64.43
+  qa:
+    - 55.3
+    - 55.9
+    - 35.1
+    - 71.8
+    - 63.5
+    - 8.4
+    - 16.3
+    - 53.1
+  cost:
+    indexTokensM: 9.2
+    indexMin: 57.5
+    querySec: 0.9
+    gpuGb: 6.0

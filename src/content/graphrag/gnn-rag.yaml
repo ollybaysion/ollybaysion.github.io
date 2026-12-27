@@ -1,0 +1,601 @@
+name: GNN-RAG
+paper: "GNN-RAG: Graph Neural Retrieval for Large Language Model Reasoning"
+authors:
+  - Costas Mavromatis
+  - George Karypis
+org: "University of Minnesota"
+submitted: 2024-05-30
+venue: "ACL 2025 Findings"
+arxiv: "2405.20139"
+version: 1
+code: https://github.com/cmavro/GNN-RAG
+license: cc-by
+family: learned
+why:
+  result: "7B LLM 으로 지식 그래프 질의응답(KGQA) 벤치마크 WebQSP · CWQ 에서 Hit 90.7 · 68.7 을 냈다. RoG 는 85.7 · 62.6 이고, GPT-4 를 쓰는 ToG 는 82.6 · 69.5 다."
+  contribution: "그래프 신경망(GNN)이 지식 그래프의 부분 그래프에서 답 후보를 고른다. 질문 엔티티와 답 후보를 잇는 최단 경로를 글로 풀어 LLM 에 넘긴다."
+  problem: "LLM 으로 지식 그래프를 검색하는 방법은 사실을 여러 번 건너야 하는 질문에서 필요한 사실을 놓친다. 놓친 정보는 GPT-4 같은 큰 모델의 내부 지식으로 메워야 했다."
+  baseline:
+    name: "RoG"
+    text: "기준은 RoG 다. LLM 이 관계 경로를 생성하고, 그 경로로 지식 그래프에서 사실을 검색한다."
+kpis:
+  - label: "WebQSP Hit (GNN-RAG+RA)"
+    value: "90.7%"
+    note: "RoG 85.7 · ToG+GPT-4 82.6 · 높을수록 좋다"
+  - label: "CWQ Hit (GNN-RAG+RA)"
+    value: "68.7%"
+    note: "RoG 62.6 · ToG+GPT-4 69.5 · 높을수록 좋다"
+  - label: "CWQ multi-hop 질문 F1"
+    value: "68.2%"
+    note: "RoG 59.3 · 높을수록 좋다"
+  - label: "검색에 쓰는 LLM 호출"
+    value: "0회"
+    note: "RoG 3회 · 적을수록 싸다"
+abstract:
+  - "지식 그래프(Knowledge Graph, KG)는 사람이 만든 사실 지식을 트리플(head, relation, tail) 형태로 표현하고, 이 트리플들이 모여 그래프를 이룬다. KG 질의응답(Question Answering over KGs, KGQA)은 KG 가 주는 정보에 추론의 근거를 두고 자연어 질문에 답하는 과제다. 대규모 언어 모델(Large Language Model, LLM)은 자연어를 이해하는 능력이 뛰어나서 QA 과제에서 최고 성능(state-of-the-art)을 내는 모델이다. 한편 그래프 신경망(Graph Neural Network, GNN)은 KG 에 저장된 복잡한 그래프 정보를 다룰 수 있어서 KGQA 에 널리 쓰여 왔다. 이 연구에서는 **LLM 의 언어 이해 능력과 GNN 의 추론 능력을 검색 증강 생성(retrieval-augmented generation, RAG) 방식으로 결합하는 새로운 방법 GNN-RAG 를 제안한다.** 첫째, GNN 이 밀집 KG 부분 그래프(dense KG subgraph) 위에서 추론해서 주어진 질문의 답 후보를 검색한다. 둘째, KG 에서 질문 엔티티와 답 후보를 잇는 최단 경로를 추출해서 KG 추론 경로로 삼는다. 추출한 경로는 자연어로 풀어 쓴(verbalize) 뒤 RAG 방식으로 LLM 추론의 입력으로 준다. GNN-RAG 프레임워크에서 GNN 은 밀집 부분 그래프 위에서 추론하며 쓸모 있는 그래프 정보를 추출하고, LLM 은 자연어 처리 능력을 살려 최종 KGQA 를 맡는다. 나아가 GNN-RAG 의 KGQA 성능을 더 끌어올리는 retrieval augmentation(RA, 검색 보강) 기법을 개발한다. 실험 결과 **GNN-RAG 는 널리 쓰이는 두 KGQA 벤치마크(WebQSP 와 CWQ)에서 최고 성능을 내고, 파인튜닝한 7B LLM 으로 GPT-4 의 성능을 넘거나 그와 맞먹는다.** 또한 GNN-RAG 는 multi-hop 질문(사실을 여러 번 건너야 답에 닿는 질문)과 multi-entity 질문에서 뛰어나서, 답 F1 에서 경쟁 접근을 8.9–15.5%p 앞선다. 코드와 KGQA 결과는 https://github.com/cmavro/GNN-RAG 에 있다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "대규모 언어 모델(LLM) (Brown et al., 2020; Bommasani et al., 2021; Chowdhery et al., 2023)은 자연어를 이해하는 능력이 뛰어나서 많은 NLP 과제에서 최고 성능을 내는 모델이다. LLM 의 힘은 큰 텍스트 말뭉치로 사전 학습해서 일반적인 인간 지식을 얻는 데서 나온다 (Kaplan et al., 2020; Hoffmann et al., 2022). 그러나 사전 학습에는 비용과 시간이 많이 든다 (Gururangan et al., 2020). 그래서 **LLM 은 새로운 지식이나 특정 도메인의 지식에 쉽게 적응하지 못하고, 환각(hallucination)을 일으키기 쉽다** (Zhang et al., 2023)."
+      - "지식 그래프(KG) (Vrandečić and Krötzsch, 2014)는 정보를 구조화된 형태로 저장하는 데이터베이스이며 쉽게 갱신할 수 있다. KG 는 사람이 만든 사실 지식을 트리플(head, relation, tail) 형태로 표현한다. 예를 들면 <Jamaica → language_spoken → English> 이다. 이 트리플들이 모여 그래프를 이룬다. KG 에서는 사실(fact)을 더하거나 지워서 저장된 지식을 갱신한다. KG 는 저장된 엔티티 사이의 복잡한 상호작용, 예컨대 multi-hop 관계를 담는다. 그래서 질의응답(Question Answering, QA) 같은 지식 집약적 과제에 널리 쓰인다 (Pan et al., 2024)."
+      - fig: "Figure 1: multi-hop · multi-entity KGQA 에서 검색이 내는 효과. GNN-RAG 는 기존 KG-RAG 방법을 8.9–15.5%p 앞선다."
+        id: "S1.F1"
+      - "검색 증강 생성(RAG)은 입력 컨텍스트를 최신의 정확한 정보로 보강해서 LLM 의 환각을 줄이는 프레임워크다 (Lewis et al., 2020). 이 정보는 예컨대 KG 에서 얻는다. **KGQA 과제의 목표는 KG 가 주는 정보에 추론의 근거를 두고 자연어 질문에 답하는 것이다.** 예를 들어 RAG 의 입력은 “Knowledge: Jamaica → language_spoken → English \\n Question: Which language do Jamaican people speak?” 가 된다. 이때 LLM 은 KG 정보를 보고 질문에 답할 수 있다."
+      - "RAG 의 성능은 어떤 KG 사실을 검색하느냐에 크게 좌우된다 (Wu et al., 2023). 어려운 점은 KG 가 복잡한 그래프 정보를 저장한다는 것이다(KG 는 보통 사실 수백만 개로 이루어진다). 알맞은 정보를 검색하려면 그래프를 효과적으로 처리해야 하고, 관련 없는 정보를 검색하면 LLM 이 KGQA 추론에서 혼란을 겪을 수 있다 (He et al., 2024). LLM 에 기대어 관련 있는 KG 정보를 검색하는 기존 방법(LLM 기반 검색)은 **복잡한 그래프 정보를 다루지 못해서 multi-hop KGQA 에서 성능이 떨어진다** (Baek et al., 2023; Luo et al., 2024). 아니면 **KG 검색에서 빠진 정보를 메우려고 GPT-4 같은 아주 큰 LM 의 내부 지식에 기대야 한다** (Sun et al., 2024)."
+      - "이 연구에서는 **KGQA 를 위한 RAG 를 개선하는 새로운 방법 GNN-RAG 를 제안한다.** GNN-RAG 는 그래프 신경망(GNN) (Mavromatis and Karypis, 2022)에 기대어 KG 에 저장된 복잡한 그래프 정보를 다룬다. GNN 은 그래프의 표현을 학습하는 강력한 모델이다. Although GNNs cannot understand natural language the same way LLMs do, **GNN-RAG repurposes their graph processing power for retrieval.** 첫째, GNN 이 밀집 KG 부분 그래프 위에서 추론해서 주어진 질문의 답 후보를 검색한다. 둘째, KG 에서 질문 엔티티와 GNN 이 고른 답을 잇는 최단 경로를 추출해서 쓸모 있는 KG 추론 경로로 삼는다. 추출한 경로는 자연어로 풀어 쓴 뒤 RAG 방식으로 LLM 추론의 입력으로 준다. 나아가 GNN-RAG 에 LLM 기반 검색기를 보태면 KGQA 성능이 더 오른다는 것을 보인다. 실험 결과 GNN-RAG 는 KGQA 용 RAG 기반 경쟁 시스템보다 우수하다. 복잡한 KGQA 의 성능에서 경쟁 시스템을 최대 15.5%p 앞선다(Figure 1). 기여를 요약하면 다음과 같다."
+      - list:
+          - "Framework: GNN-RAG 는 GNN 을 KGQA 검색 용도로 돌려 써서 LLM 의 추론 능력을 높인다. GNN-RAG 프레임워크에서 GNN 은 밀집 부분 그래프 위에서 추론하며 쓸모 있는 그래프 정보를 추출하고, LLM 은 자연어 처리 능력을 살려 최종 KGQA 를 맡는다. 또한 검색 분석(4.3절)을 길잡이 삼아, GNN-RAG 의 성능을 높이는 retrieval augmentation(RA) 기법을 설계한다(4.4절)."
+          - "Effectiveness & Faithfulness: GNN-RAG 는 **널리 쓰이는 두 KGQA 벤치마크(WebQSP 와 CWQ)에서 최고 성능을 낸다.** GNN-RAG 는 복잡한 질문에서 LLM 이 충실하게(faithful) 추론하는 데 필요한 multi-hop 정보를 검색한다(8.9–15.5% 향상. Figure 1 을 본다)."
+          - "Efficiency: GNN-RAG 는 vanilla LLM(검색 없이 쓰는 LLM)의 KGQA 성능을 높인다. 기존 KGQA 용 RAG 시스템이 요구하는 추가 LLM 호출이 들지 않는다. 또한 GNN-RAG 는 **파인튜닝한 7B LLM 으로 GPT-4 의 성능을 넘거나 그와 맞먹는다.**"
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "KGQA Methods. KGQA 방법은 두 부류로 나뉜다 (Lan et al., 2022). (A) Semantic Parsing(SP) 방법과 (B) Information Retrieval(IR) 방법이다. SP 방법 (Sun et al., 2020; Lan and Jiang, 2020; Ye et al., 2022)은 주어진 질문을 SPARQL 질의 같은 논리 형식의 질의로 바꾸는 법을 학습한다. 바꾼 질의를 KG 위에서 실행해서 답을 얻는다. 그러나 **SP 방법은 학습에 정답 논리 질의가 필요한데, 실제로 이를 주석하려면 시간이 많이 든다.** 또한 구문이나 의미의 오류 때문에 실행할 수 없는 질의가 나올 수 있다 (Das et al., 2021; Yu et al., 2022). IR 방법 (Sun et al., 2018; Sun et al., 2019)은 약한 지도(weakly-supervised) KGQA 설정에 초점을 둔다. 이 설정에서는 학습에 질문-답 쌍만 주어진다. IR 방법은 KG 부분 그래프 같은 KG 정보를 검색하고 (Zhang et al., 2022a), 이를 KGQA 추론의 입력으로 쓴다. 부록 A 에서는 KGQA 에 주로 쓰이는 모델(GNN 과 LLM)의 추론 능력을 분석한다. **4절에서는 이 두 모델의 강점을 모두 살리는 GNN-RAG 를 제안한다.**"
+      - "Graph-augmented LMs. 정보를 자연어로 저장하는 그래프와 LM 을 결합하는 일은 떠오르는 연구 분야다 (Jin et al., 2023). 주된 방향은 둘이다. (i) 잠재(latent) 그래프 정보로 LM 을 강화하는 방법이 있다 (Zhang et al., 2022b; Tian et al., 2024; Huang et al., 2024). 이 정보는 예컨대 GNN 으로 얻는다. (ii) 자연어로 풀어 쓴 그래프 정보를 입력에 넣는 방법이 있고 (Xie et al., 2022; Jiang et al., 2023a; Jin et al., 2024), RAG 와 비슷하다. **첫째 방향의 방법은 언어와 그래프 사이의 모달리티 불일치(modality mismatch) 때문에 한계가 있다.** 이 불일치는 지식 집약적 과제에서 성능을 떨어뜨릴 수 있다 (Mavromatis et al., 2024). 한편 **둘째 방향의 방법은 바탕 그래프가 클 때 잡음 섞인 정보를 가져올 수 있다.** 그런 정보는 LM 의 추론 능력을 떨어뜨릴 수 있다 (Wu et al., 2023; He et al., 2024). GNN-RAG 는 정보 검색에 GNN 을, KGQA 추론에 RAG 를 써서 기존 접근보다 뛰어난 성능을 낸다."
+      - fig: "Figure 2: 기존 KGQA 방법의 지형. GNN 기반 방법은 복잡한 multi-hop 그래프 정보를 다룰 수 있어서 밀집 부분 그래프 위에서 추론한다. LLM 기반 방법은 LLM 이 자연어를 이해하므로 같은 LLM 을 검색과 추론에 모두 쓴다."
+        id: "S2.F2"
+  - heading: "3 Problem Statement & Background"
+    body:
+      - "KGQA. (v, r, v′) 로 표현한 사실을 담은 KG G 가 주어진다. v 는 head 엔티티, v′ 는 tail 엔티티, r 은 두 엔티티 사이의 관계다. **G 와 자연어 질문 q 가 주어졌을 때, KGQA 과제는 q 에 올바르게 답하는 엔티티 집합 {a} ∈ G 를 추출하는 것이다.** 선행 연구 (Lan et al., 2022)를 따라, 학습에는 질문-답 쌍이 주어지고 답에 이르는 정답 경로는 주어지지 않는다."
+      - "Retrieval & Reasoning. KG 는 보통 사실과 노드를 수백만 개 담고 있다. 그래서 **질문 q 마다 그 질문에 맞춘 더 작은 부분 그래프 G_q 를 검색한다.** 예컨대 엔티티 링킹(entity linking)과 이웃 추출을 쓴다 (Yih et al., 2015). 이상적으로는 그 질문의 모든 정답이 검색한 부분 그래프에 들어 있다. 곧 {a} ∈ G_q 다. 검색한 부분 그래프 G_q 와 질문 q 를 추론 모델의 입력으로 쓰고, 추론 모델은 정답을 출력한다. 여기서 다루는 KGQA 설정에서 주로 쓰이는 추론 모델은 GNN 과 LLM 이다."
+      - "GNNs. **KGQA can be regarded as a node classification problem, where KG entities are classified as answers vs. non-answers for a given question.** GNN (Kipf and Welling, 2016; Veličković et al., 2017; Schlichtkrull et al., 2018)은 그래프의 표현을 학습하는 강력한 모델이며 노드 분류 같은 과제에 알맞다. GNN 은 층 l 에서 노드 v 의 표현 h_v^(l) 을 갱신할 때 이웃 v′ 마다 오는 메시지 m_vv′^(l) 을 모은다. KGQA 에서는 메시지 전달(message passing)이 주어진 질문 q 에 따라서도 달라진다 (He et al., 2021). 읽기 쉽도록 KGQA 용 GNN 갱신을 다음과 같이 적는다."
+      - eq: |-
+          h_v^(l) = ψ( h_v^(l−1), Σ_{v′ ∈ N_v} ω(q, r) · m_vv′^(l) )    (1)
+      - "여기서 **함수 ω(·) 는 사실 (v, r, v′) 의 관계 r 이 질문 q 와 얼마나 관련 있는지를 잰다.** 이웃 메시지 m_vv′^(l) 은 GNN 에서 흔히 쓰는 합 연산자 Σ 로 모은다. 함수 ψ(·) 는 이어지는 GNN 층들의 표현을 결합한다."
+      - "LLMs. KGQA 용 LLM 은 KG 정보로 다음과 같이 검색 증강 생성(RAG)을 한다. 먼저 검색한 부분 그래프를 LLM 이 처리할 수 있도록 자연어로 바꾼다. LLM 에 주는 입력에는 KG 의 사실 정보와 함께 질문과 프롬프트가 들어간다. 예를 들어 입력은 “Knowledge: Jamaica → language_spoken → English \\n Question: Which language do Jamaican people speak?” 가 된다. 이때 LLM 은 KG 정보를 보고 질문에 답할 수 있다."
+      - "Landscape of KGQA methods. Figure 2 는 기존 KGQA 방법의 지형을 KG 검색과 추론의 관점에서 보인다. GraftNet (Sun et al., 2018), NSM (He et al., 2021), ReaRev (Mavromatis and Karypis, 2022) 같은 **GNN 기반 방법은 복잡한 그래프 정보를 다루는 GNN 의 능력을 살려 밀집 KG 부분 그래프 위에서 추론한다.** 최근의 **LLM 기반 방법은 LLM 의 힘을 검색과 추론 모두에 쓴다.** ToG (Sun et al., 2024)는 LLM 으로 관련 사실을 한 hop 씩 검색한다. RoG (Luo et al., 2024)는 LLM 으로 그럴듯한 관계 경로를 생성한 다음, 그 경로를 KG 에 대응시켜 관련 정보를 검색한다."
+      - "LLM-based Retriever. LLM 기반 검색기의 예로 RoG (Luo et al., 2024)를 든다. 학습용 질문-답 쌍이 주어지면, RoG 는 검색기를 파인튜닝하려고 질문 엔티티에서 출발해 답에 이르는 최단 경로를 추출한다. 추출한 경로를 바탕으로 LLM (LLaMA2-Chat-7B (Touvron et al., 2023))을 파인튜닝해서, 질문 q 가 주어지면 추론 경로를 다음과 같이 생성하게 한다."
+      - eq: |-
+          LLM(prompt, q) ⟹ {r_1 → ⋯ → r_t}_k    (2)
+      - "여기서 프롬프트는 “Please generate a valid relation path that can be helpful for answering the following question: {Question}” 이다. 답을 더 넓게 포괄하도록 beam-search 디코딩으로 서로 다른 추론 경로 집합 k 개를 생성한다. 예를 들어 질문 “Which language do Jamaican people speak?” 에는 관계 {<official_language>, <language_spoken>} 을 생성한다. 생성한 경로는 질문 엔티티에서 출발해 KG 에 대응시킨다. 이렇게 해서 RAG 에 쓸 중간 엔티티를 검색한다. 예를 들면 <Jamaica → language_spoken → English> 이다."
+  - heading: "4 GNN-RAG"
+    body:
+      - "LLM 의 언어 이해 능력과 GNN 의 추론 능력을 검색 증강 생성(RAG) 방식으로 결합하는 새로운 방법 GNN-RAG 를 제안한다. 전체 프레임워크는 Figure 3 에 있다. 첫째, **GNN 이 밀집 KG 부분 그래프 위에서 추론해서 주어진 질문의 답 후보를 검색한다.** 둘째, KG 에서 질문 엔티티와 GNN 이 고른 답을 잇는 최단 경로를 추출해서 쓸모 있는 KG 추론 경로로 삼는다. 추출한 경로는 자연어로 풀어 쓴 뒤 RAG 방식으로 LLM 추론의 입력으로 준다. In our GNN-RAG framework, **the GNN acts as a dense subgraph reasoner to extract useful graph information, while the LLM leverages its natural language processing ability for ultimate KGQA.**"
+      - fig: "Figure 3: GNN-RAG. GNN 이 밀집 부분 그래프 위에서 추론해서 답 후보를 검색하고, 그에 대응하는 추론 경로(질문 엔티티에서 답까지의 최단 경로)도 함께 검색한다. 검색한 추론 경로는 자연어로 풀어 써서 RAG 를 하는 LLM 에 준다. 이때 retrieval augmentation(RA)을 선택적으로 결합한다."
+        id: "S4.F3"
+      - attach: figure
+      - h: "4.1 GNN"
+      - "GNN-RAG 로 품질 높은 추론 경로를 검색하려고, KGQA 에서 최고 성능을 내는 GNN 을 쓴다. 임베딩 기반 방법 (Saxena et al., 2020) 같은 다른 KGQA 방법보다 GNN 을 택한 까닭은, GNN 이 복잡한 그래프 상호작용을 다루고 multi-hop 질문에 답할 수 있기 때문이다. GNN 은 구조상 다양한 추론 경로를 탐색한다는 이점이 있고 (Mavromatis and Karypis, 2022; Choi et al., 2024), 그 덕에 답 재현율(recall)이 높다. 그래서 GNN 은 검색을 맡기기에 좋은 후보다."
+      - "GNN 추론이 끝나면(Equation 1 의 GNN 갱신을 L 번 한다), 부분 그래프의 모든 노드에 답인지 아닌지 점수를 매긴다. 점수는 최종 GNN 표현 h_v^(L) 을 바탕으로 하고, 그 뒤에 softmax(·) 연산을 적용한다. GNN 파라미터는 학습용 질문-답 쌍을 써서 노드 분류(답 대 답이 아닌 것)로 최적화한다. inference(학습한 모델로 답을 내는 단계) 때는 **확률 점수가 가장 높은 노드, 예컨대 확률 임계값을 넘는 노드를 답 후보로 돌려준다. 이때 질문 엔티티와 답 후보를 잇는 최단 경로(추론 경로)도 함께 돌려준다.** 검색한 추론 경로는 LLM 기반 RAG 의 입력으로 쓴다."
+      - "GNN 이 다르면 RAG 에 쓸 추론 경로도 다르게 가져올 수 있다. Equation 3 이 보이듯 GNN 추론은 질문-관계 매칭 연산 ω(q, r) 에 달려 있다. ω(q, r) 의 흔한 구현은 φ(q^(k) ⊙ r) 이다 (He et al., 2021). 여기서 함수 φ 는 신경망이고 ⊙ 는 원소별 곱이다. 질문 표현 q^(k) 와 KG 관계 표현 r 은 사전 학습된 LM 하나를 함께 써서 다음과 같이 인코딩한다 (Jiang et al., 2023b)."
+      - eq: |-
+          q^(k) = γ_k( LM(q) ),    r = γ_c( LM(r) )    (3)
+      - "여기서 γ_k 는 attention 기반 풀링 신경망이다. 서로 다른 표현 q^(k) 가 질문의 서로 다른 토큰에 주목하게 한다. γ_c 는 [CLS] 토큰 풀링이다."
+      - "부록 B 에서는 GNN 의 출력이 질문-관계 매칭 연산 ω(q, r) 에 달려 있음을 보이는 정리(Theorem)를 세운다. 따라서 Equation 3 에서 어떤 LM 을 고르느냐가 어떤 답 노드를 검색하느냐에 중요한 구실을 한다. 여러 GNN 구조를 시험하는 대신 **Equation 3 에 서로 다른 LM 을 써서 서로 다른 출력 노드 표현을 얻는다.** 구체적으로 GNN 모델 두 개를 따로 학습한다. 하나는 SBERT (Reimers and Gurevych, 2019) 같은 사전 학습 LM 을 쓴다. 다른 하나는 LM_SR 을 쓴다. LM_SR 은 KG 위의 질문-관계 매칭용으로 사전 학습된 LM 이다 (Zhang et al., 2022a). 실험 결과에 따르면 두 GNN 은 서로 다른 KG 정보를 검색하지만, 둘 다 RAG 기반 KGQA 를 개선한다."
+      - h: "4.2 LLM"
+      - "GNN-RAG 로 추론 경로를 얻은 뒤에는 그 경로를 자연어로 풀어 써서 ChatGPT 나 LLaMA 같은 뒤따르는 LLM 에 입력으로 준다. 그런데 LLM 은 입력 프롬프트 템플릿과, 그래프 정보를 자연어로 풀어 쓰는 방식에 민감하다."
+      - "이 문제를 덜려고, 가중치가 공개되어 있고 학습할 수 있는 LLM 에는 RAG prompt tuning (Lin et al., 2023; Zhang et al., 2024)을 따른다. **LLaMA2-Chat-7B 모델을 학습용 질문-답 쌍으로 파인튜닝해서, 다음 프롬프트가 주어지면 정답 목록을 생성하게 한다.** “Based on the reasoning paths, please answer the given question.\\n Reasoning Paths: {Reasoning Paths} \\n Question: {Question}”. 추론 경로는 “{question entity} → {relation} → {entity} → ⋯ → {relation} → {answer entity} \\n” 꼴로 풀어 쓴다(Figure 3 을 본다). 학습 때 추론 경로는 질문 엔티티에서 답 엔티티까지의 최단 경로다. inference 때 추론 경로는 GNN-RAG 로 얻는다."
+      - h: "4.3 Retrieval Analysis: Why GNNs & Their Limitations"
+      - table:
+          caption: "Table 1: WebQSP 의 검색 결과."
+          head:
+            [
+              "Retriever",
+              "1-hop questions · #Input Tok.",
+              "1-hop questions · %Ans. Cov.",
+              "2-hop questions · #Input Tok.",
+              "2-hop questions · %Ans. Cov.",
+            ]
+          rows:
+            - ["RoG (Luo et al., 2024)", "150", "**87.1**", "435", "82.1"]
+            - ["GNN (L = 1)", "112", "83.6", "2,582", "79.8"]
+            - ["GNN (L = 3)", "105", "82.4", "357", "**88.5**"]
+      - "GNN 은 그래프 구조를 살려 KG 에서 multi-hop 정보를 담은 관련 부분을 검색한다. GNN 이 왜 multi-hop KGQA 에 좋은 검색기인지 실험 근거를 제시한다. 서로 다른 GNN 두 개, 곧 깊은 것(L = 3)과 얕은 것(L = 1)을 학습하고 검색 능력을 잰다. 지표로는 ‘Answer Coverage’ 를 보고한다. 이 지표는 검색기가 RAG 에 쓸 정답을 적어도 하나 가져올 수 있는지를 평가한다. ‘Answer Coverage’ 가 재는 것은 뒤따르는 KGQA 성능이 아니고, 검색기가 관련 있는 KG 정보를 가져오는지 여부라는 점에 유의한다. ‘#Input Tokens’ 는 검색한 KG 경로의 입력 토큰 수의 중앙값이다. Table 1 은 WebQSP 데이터셋의 single-hop 질문과 multi-hop 질문에서 GNN 의 검색 결과를 LLM 기반 검색기(RoG; Equation 2)와 견주어 보인다. 결과를 보면 **깊은 GNN(L = 3)은 복잡한 그래프 구조를 다룰 수 있고, 쓸모 있는 multi-hop 정보를 LLM 이나 얕은 GNN 보다 더 효과적으로(%Ans. Cov.), 더 효율적으로(#Input Tok.) 검색한다.**"
+      - "한편 **GNN 의 한계는 단순한(1-hop) 질문에서 드러난다. 이런 질문에서는 깊은 그래프 탐색보다 정확한 질문-관계 매칭이 더 중요하다**(GNN 의 이 한계를 서술한 부록 A 의 정리를 본다). 이런 경우에는 LLM 검색기가 자연어 이해 능력 덕분에 알맞은 KG 정보를 더 잘 고른다(뒤의 Figure 5 에 예가 있다)."
+      - h: "4.4 Retrieval Augmentation (RA)"
+      - "**Retrieval augmentation(RA)은 서로 다른 접근이 검색한 KG 정보를 합쳐서 다양성과 답 재현율을 높인다.** 4.3절의 결과에서 착안해 RA 기법(GNN-RAG+RA)을 제시한다. 이 기법은 GNN 검색기를 LLM 기반 검색기로 보완해서, multi-hop 질문에서 GNN 이 갖는 강점과 single-hop 질문에서 LLM 이 갖는 강점을 합친다. 구체적으로는 Equation 2 에서 설명한 RoG 검색으로 실험한다. **inference 때는 두 검색기가 검색한 추론 경로의 합집합을 쓴다.**"
+      - "LLM 기반 검색의 단점은 다양한 경로를 검색하려면 여러 번 생성해야 한다는 것이다(beam-search 디코딩). 효과를 얻는 대신 효율을 내주는 셈이다(성능 분석은 부록 A 에 있다). 더 싼 대안은 서로 다른 GNN 의 출력을 합쳐서 RA 를 하는 것이다. 이 GNN 들은 Equation 3 에서 서로 다른 LM 을 쓴다. GNN-RAG+Ensemble 은 서로 다른 두 GNN(GNN+SBERT 와 GNN+LM_SR)이 검색한 경로의 합집합을 RAG 의 입력으로 쓴다."
+  - heading: "5 Experimental Setup"
+    body:
+      - "KGQA Datasets. 널리 쓰이는 두 KGQA 벤치마크로 실험한다. WebQuestionsSP(WebQSP) (Yih et al., 2015)와 Complex WebQuestions 1.1(CWQ) (Talmor and Berant, 2018)이다. WebQSP 에는 Freebase KG (Bollacker et al., 2008)의 부분 집합으로 답할 수 있는 자연어 질문 4,737개가 있다. 질문은 이 KG 안에서 **최대 2-hop 추론**을 요구한다. CWQ 에는 복잡한 질문이 모두 34,699개 있고, KG 위에서 **최대 4-hop 추론**을 요구한다. 자세한 데이터셋 통계는 부록 C 에 있다."
+      - "Implementation & Evaluation. 부분 그래프 검색에는 링크된 엔티티와 pagerank 알고리즘을 써서 밀집 그래프 정보를 추출한다 (He et al., 2021). **GNN-RAG 에는 ReaRev (Mavromatis and Karypis, 2022)를 쓴다.** ReaRev 는 깊은 KG 추론을 겨냥한 GNN 이다(4.3절). 기본 구현은 Equation 3 의 LM 으로 SBERT 를 써서 ReaRev 와 결합한다. 여기에 더해 ReaRev 를 LM_SR 과도 결합한다. LM_SR 은 SR (Zhang et al., 2022a)의 구현을 따라 얻는다. RAG 기반 prompt tuning(4.2절)에는 RoG (Luo et al., 2024)를 쓴다. **평가 지표로는 Hit, Hits@1(H@1), F1 을 쓴다.** Hit 은 생성한 응답에 정답이 하나라도 들어 있는지를 잰다. LLM 을 평가할 때 흔히 쓰는 지표다. H@1 은 맨 위(첫 번째) 예측 답의 정확도다. F1 은 생성한 답의 재현율(찾은 정답의 수)과 정밀도(찾은 오답의 수)를 함께 고려한다. 실험 설정의 나머지 세부는 부록 C 에 있다."
+      - table:
+          caption: "Table 2: 두 KGQA 벤치마크에서 여러 방법의 성능 비교. 가장 좋은 방법과 둘째로 좋은 방법을 표시한다."
+          head:
+            [
+              "Type",
+              "Method",
+              "WebQSP · Hit",
+              "WebQSP · H@1",
+              "WebQSP · F1",
+              "CWQ · Hit",
+              "CWQ · H@1",
+              "CWQ · F1",
+            ]
+          rows:
+            - [
+                "Embedding",
+                "KV-Mem Miller et al. (2016)",
+                "–",
+                "46.7",
+                "38.6",
+                "–",
+                "21.1",
+                "–",
+              ]
+            - [
+                "Embedding",
+                "EmbedKGQA Saxena et al. (2020)",
+                "–",
+                "66.6",
+                "–",
+                "–",
+                "–",
+                "–",
+              ]
+            - [
+                "Embedding",
+                "TransferNet Shi et al. (2021)",
+                "–",
+                "71.4",
+                "–",
+                "–",
+                "48.6",
+                "–",
+              ]
+            - [
+                "Embedding",
+                "Rigel Sen et al. (2021)",
+                "–",
+                "73.3",
+                "–",
+                "–",
+                "48.7",
+                "–",
+              ]
+            - [
+                "GNN",
+                "GraftNet Sun et al. (2018)",
+                "–",
+                "66.7",
+                "62.4",
+                "–",
+                "36.8",
+                "32.7",
+              ]
+            - [
+                "GNN",
+                "PullNet Sun et al. (2019)",
+                "–",
+                "68.1",
+                "–",
+                "–",
+                "45.9",
+                "–",
+              ]
+            - [
+                "GNN",
+                "NSM He et al. (2021)",
+                "–",
+                "68.7",
+                "62.8",
+                "–",
+                "47.6",
+                "42.4",
+              ]
+            - [
+                "GNN",
+                "SR+NSM(+E2E) (Zhang et al., 2022a)",
+                "–",
+                "69.5",
+                "64.1",
+                "–",
+                "50.2",
+                "47.1",
+              ]
+            - [
+                "GNN",
+                "NSM+h He et al. (2021)",
+                "–",
+                "74.3",
+                "67.4",
+                "–",
+                "48.8",
+                "44.0",
+              ]
+            - [
+                "GNN",
+                "SQALER Atzeni et al. (2021)",
+                "–",
+                "76.1",
+                "–",
+                "–",
+                "–",
+                "–",
+              ]
+            - [
+                "GNN",
+                "UniKGQA (Jiang et al., 2023b)",
+                "–",
+                "77.2",
+                "72.2",
+                "–",
+                "51.2",
+                "49.1",
+              ]
+            - [
+                "GNN",
+                "ReaRev (Mavromatis and Karypis, 2022)",
+                "–",
+                "76.4",
+                "70.9",
+                "–",
+                "52.9",
+                "47.8",
+              ]
+            - [
+                "GNN",
+                "ReaRev + LM_SR",
+                "–",
+                "77.5",
+                "72.8",
+                "–",
+                "53.3",
+                "49.7",
+              ]
+            - [
+                "LLM",
+                "Flan-T5-xl (Chung et al., 2024)",
+                "31.0",
+                "–",
+                "–",
+                "14.7",
+                "–",
+                "–",
+              ]
+            - [
+                "LLM",
+                "Alpaca-7B (Taori et al., 2023)",
+                "51.8",
+                "–",
+                "–",
+                "27.4",
+                "–",
+                "–",
+              ]
+            - [
+                "LLM",
+                "LLaMA2-Chat-7B (Touvron et al., 2023)",
+                "64.4",
+                "–",
+                "–",
+                "34.6",
+                "–",
+                "–",
+              ]
+            - ["LLM", "ChatGPT", "66.8", "–", "–", "39.9", "–", "–"]
+            - ["LLM", "ChatGPT+CoT", "75.6", "–", "–", "48.9", "–", "–"]
+            - [
+                "KG+LLM",
+                "KD-CoT (Wang et al., 2023)",
+                "68.6",
+                "–",
+                "52.5",
+                "55.7",
+                "–",
+                "–",
+              ]
+            - [
+                "KG+LLM",
+                "StructGPT (Jiang et al., 2023a)",
+                "72.6",
+                "–",
+                "–",
+                "–",
+                "–",
+                "–",
+              ]
+            - [
+                "KG+LLM",
+                "KB-BINDER (Li et al., 2023)",
+                "74.4",
+                "–",
+                "–",
+                "–",
+                "–",
+                "–",
+              ]
+            - [
+                "KG+LLM",
+                "ToG+LLaMA2-70B (Sun et al., 2024)",
+                "68.9",
+                "–",
+                "–",
+                "57.6",
+                "–",
+                "–",
+              ]
+            - [
+                "KG+LLM",
+                "ToG+ChatGPT (Sun et al., 2024)",
+                "76.2",
+                "–",
+                "–",
+                "58.9",
+                "–",
+                "–",
+              ]
+            - [
+                "KG+LLM",
+                "ToG+GPT-4 (Sun et al., 2024)",
+                "82.6",
+                "–",
+                "–",
+                "**69.5**",
+                "–",
+                "–",
+              ]
+            - [
+                "KG+LLM",
+                "RoG (Luo et al., 2024)",
+                "85.7",
+                "80.0",
+                "70.8",
+                "62.6",
+                "57.8",
+                "56.2",
+              ]
+            - [
+                "GNN+LLM",
+                "G-Retriever (He et al., 2024)",
+                "–",
+                "70.1",
+                "–",
+                "–",
+                "–",
+                "–",
+              ]
+            - [
+                "GNN+LLM",
+                "GNN-RAG (Ours)",
+                "85.7",
+                "80.6",
+                "71.3",
+                "66.8",
+                "61.7",
+                "59.4",
+              ]
+            - [
+                "GNN+LLM",
+                "GNN-RAG+RA (Ours)",
+                "**90.7**",
+                "**82.8**",
+                "**73.5**",
+                "68.7",
+                "**62.8**",
+                "**60.4**",
+              ]
+      - "Competing Methods. KGQA 용 최고 성능의 GNN 방법과 LLM 방법을 비교 대상으로 삼는다 (Mavromatis and Karypis, 2022; Li et al., 2023). 그보다 앞선 임베딩 기반 방법 (Saxena et al., 2020)과 zero-shot/few-shot LLM (Taori et al., 2023)도 포함한다. Semantic parsing 방법 (Yu et al., 2022)과는 비교하지 않는다. 이 방법들은 추가 학습 데이터(SPARQL 주석)를 쓰는데, 실제로는 그런 데이터를 얻기 어렵기 때문이다. 나아가 **GNN-RAG 를 LLM 기반 검색 접근 (Luo et al., 2024; Sun et al., 2024)과 효율과 효과의 면에서 비교한다.**"
+  - heading: "6 Results"
+    body:
+      - "Main Results. Table 2 는 여러 KGQA 방법의 성능을 보인다. 전체적으로 가장 좋은 방법은 GNN-RAG 이며, **두 KGQA 벤치마크의 거의 모든 지표에서 최고 성능을 낸다.** 결과를 보면 LLM 에 GNN 기반 검색을 붙이면 LLM 의 추론 능력이 크게 오른다(GNN+LLM 대 KG+LLM). 구체적으로 **GNN-RAG+RA 는 Hit 에서 RoG 를 5.0–6.1%p 앞선다. 또한 파라미터가 7B 뿐인 LLM 을 쓰고 LLM 호출도 훨씬 적은데 ToG+GPT-4 의 성능을 넘거나 그와 맞먹는다.** ToG+GPT-4 의 전체 비용은 $800 를 넘는다고 추정한다. 반면 GNN-RAG 는 24GB GPU 한 대에 올릴 수 있다. GNN-RAG+RA 는 Hit 에서 ToG+ChatGPT 를 최대 14.5%p 앞선다. 가장 성능이 좋은 GNN 과 견주면 Hits@1 에서 5.3–9.5%p, F1 에서 0.7–10.7%p 앞선다."
+      - table:
+          caption: "Table 3: multi-hop 질문(hop ≥ 2)과 multi-entity 질문(엔티티 ≥ 2)의 성능 분석(F1)."
+          head:
+            [
+              "Method",
+              "WebQSP · multi-hop",
+              "WebQSP · multi-entity",
+              "CWQ · multi-hop",
+              "CWQ · multi-entity",
+            ]
+          rows:
+            - ["LLM (No RAG)", "48.4", "61.5", "33.7", "32.3"]
+            - ["RoG", "63.3", "65.1", "59.3", "58.3"]
+            - ["GNN-RAG", "69.8", "82.3", "68.2", "64.8"]
+            - ["GNN-RAG+RA", "71.1", "88.8", "69.3", "65.6"]
+      - "Multi-Hop & Multi-Entity KGQA. Table 3 은 multi-hop 질문과 multi-entity 질문의 성능을 비교한다. multi-hop 질문은 답이 질문 엔티티에서 한 hop 넘게 떨어져 있는 질문이고, multi-entity 질문은 질문 엔티티가 둘 이상인 질문이다. GNN-RAG 는 GNN 으로 복잡한 그래프 정보를 다룬다. 그래서 **RoG(LLM 기반 검색)를 F1 에서 WebQSP 는 6.5–17.2%p, CWQ 는 8.5–8.9%p 앞선다.** 여기에 GNN-RAG+RA 는 F1 을 최대 6.5%p 더 올린다. 결과는 **KGQA 에 성공하는 데 깊은 그래프 탐색이 중요할 때 GNN-RAG 가 효과적인 검색 방법임**을 보인다."
+      - table:
+          caption: "Table 4: 여러 retrieval augmentation 의 성능 비교(KGQA 의 F1) (4.4절). ‘#LLM Calls’ 는 LLM 기반 검색기의 beam-search 디코딩에서 하이퍼파라미터 k(beam 의 수)로 조절한다. ‘#Input Tokens’ 는 토큰 수의 중앙값이다."
+          head:
+            [
+              "Retriever",
+              "KGQA Model",
+              "Input/Graph Statistics · #LLM Calls",
+              "Input/Graph Statistics · #Input Tokens · WebQSP / CWQ",
+              "KGQA Performance · F1 (%) · WebQSP / CWQ",
+            ]
+          rows:
+            - [
+                "a) Dense Subgraph",
+                "(i) GNN + SBERT (Eq. 3)",
+                "0",
+                "–",
+                "70.9 / 47.8",
+              ]
+            - [
+                "b) Dense Subgraph",
+                "(ii) GNN + LM_SR (Eq. 3)",
+                "0",
+                "–",
+                "72.8 / 49.1",
+              ]
+            - [
+                "c) None",
+                "LLaMA2-Chat-7B (tuned)",
+                "0",
+                "59 / 70",
+                "49.7 / 33.8",
+              ]
+            - [
+                "d) (iii) RoG (LLM-based; Eq. 2)",
+                "LLaMA2-Chat-7B (tuned)",
+                "3",
+                "202 / 325",
+                "70.8 / 56.2",
+              ]
+            - [
+                "e) GNN-RAG (default): (i)",
+                "LLaMA2-Chat-7B (tuned)",
+                "0",
+                "144 / 207",
+                "71.3 / 59.4",
+              ]
+            - [
+                "f) GNN-RAG: (ii)",
+                "LLaMA2-Chat-7B (tuned)",
+                "0",
+                "124 / 206",
+                "71.5 / 58.9",
+              ]
+            - [
+                "g) GNN-RAG+Ensemble: (i) + (ii)",
+                "LLaMA2-Chat-7B (tuned)",
+                "0",
+                "156 / 281",
+                "71.7 / 57.5",
+              ]
+            - [
+                "h) GNN-RAG+RA (default): (i) + (iii)",
+                "LLaMA2-Chat-7B (tuned)",
+                "3",
+                "299 / 540",
+                "**73.5 / 60.4**",
+              ]
+            - [
+                "i) GNN-RAG+RA: (ii) + (iii)",
+                "LLaMA2-Chat-7B (tuned)",
+                "3",
+                "267 / 532",
+                "**73.4 / 61.0**",
+              ]
+            - [
+                "j) GNN-RAG+All: (i) + (ii) + (iii)",
+                "LLaMA2-Chat-7B (tuned)",
+                "3",
+                "330 / 668",
+                "72.3 / 59.1",
+              ]
+      - "Retrieval Augmentation. Table 4 는 GNN-RAG 에 쓸 여러 retrieval augmentation 을 비교한다. 주 지표는 F1 이고, 나머지 지표는 각 방법이 KG 에서 관련 정보를 얼마나 잘 검색하는지를 평가한다. 결과에서 다음 결론을 얻는다."
+      - list:
+          - "1. **GNN 기반 검색은 LLM 기반 검색보다 더 효율적이고(#LLM Calls, #Input Tokens) 더 효과적이다(F1).** 복잡한 질문(CWQ)에서 특히 그렇다. 행 (e-f) 와 행 (d) 를 견주어 본다."
+          - "2. **retrieval augmentation 은 GNN 에서 나온 추론 경로와 LLM 에서 나온 추론 경로를 합칠 때 효과가 가장 크다(F1).** 두 경로가 서로 겹치지 않는 KG 정보를 가져와서(#Input Tokens 증가) KGQA 를 위한 검색이 좋아지기 때문이다. 행 (h) 와 (i) 를 본다."
+          - "3. **모든 검색 접근을 다 보탠다고 해서 성능(F1)이 꼭 오르지는 않는다.** 긴 입력(#Input Tokens)이 LLM 을 혼란스럽게 할 수 있기 때문이다. 행 (g/j) 와 행 (e/h) 를 견주어 본다."
+          - "4. 두 GNN 은 KGQA 성능(F1)이 서로 다르지만, 둘 다 LLM 의 RAG 를 개선한다. 행 (a-b) 와 행 (e-f) 를 견주어 본다. 다만 **약한 GNN 은 효과적인 검색기가 못 된다**는 점을 밝혀 둔다(부록 D.2 를 본다)."
+      - table:
+          caption: "Table 5: 여러 LLM 에서 검색이 성능(% Hit)에 주는 효과."
+          head: ["Method", "WebQSP", "CWQ"]
+          rows:
+            - ["ChatGPT", "51.8", "39.9"]
+            - ["+ ToG", "76.2", "58.9"]
+            - ["+ RoG", "81.5", "52.7"]
+            - ["+ GNN-RAG (+RA)", "**85.3 (87.9)**", "**64.1 (65.4)**"]
+            - ["Alpaca-7B", "51.8", "27.4"]
+            - ["+ RoG", "73.6", "44.0"]
+            - ["+ GNN-RAG (+RA)", "**76.2 (76.5)**", "**54.5 (50.8)**"]
+            - ["LLaMA2-Chat-7B", "64.4", "34.6"]
+            - ["+ RoG", "84.8", "56.4"]
+            - ["+ GNN-RAG (+RA)", "**85.2 (88.5)**", "**62.7 (62.9)**"]
+            - ["LLaMA2-Chat-70B", "57.4", "39.1"]
+            - ["+ ToG", "68.9", "57.6"]
+            - ["Flan-T5-xl", "31.0", "14.7"]
+            - ["+ RoG", "67.9", "37.8"]
+            - ["+ GNN-RAG (+RA)", "**74.5 (72.3)**", "**51.0 (41.5)**"]
+      - "또한 **GNN-RAG 는 추가 LLM 호출 없이 vanilla LLM 의 F1 을 최대 176% 끌어올린다.** 행 (c) 와 행 (e) 를 견주어 본다. 전체적으로 GNN 에서 나온 경로와 LLM 에서 나온 경로를 합치는 retrieval augmentation 은 두 쪽의 강점을 합쳐 가장 좋은 KGQA 성능을 낸다."
+      - "Retrieval Effect on LLMs. Table 5 는 GNN-RAG 나 LLM 기반 검색기(RoG 와 ToG)를 쓴 여러 LLM 의 성능을 보인다. LLM 의 출력에서 답의 개수를 뽑아내기 어려우므로 Hit 지표를 보고한다. RAG 를 가장 크게 개선하는 검색 접근은 GNN-RAG(+RA)다. 예를 들어 GNN-RAG+RA 는 ChatGPT 의 Hit 을 RoG 와 ToG 보다 최대 6.5%p 더 올린다. 또한 GNN-RAG 는 Alpaca-7B 와 Flan-T5-xl 같은 더 약한 LLM 의 KGQA 성능을 크게 높인다. RoG 와 견준 향상 폭은 Hit 에서 최대 13.2%p 다. 그리고 GNN-RAG 는 가벼운 7B LLaMA2 모델로 LLaMA2-Chat-70B+ToG 를 앞선다. 결과는 **GNN-RAG 를 다른 LLM 과 결합하면 재학습 없이 그 LLM 의 KGQA 추론을 개선할 수 있음**을 보인다."
+      - "Case Studies on Faithfulness. Figure 4 는 CWQ 데이터셋의 사례 두 개로 GNN-RAG 가 LLM 의 faithfulness(충실성)를 어떻게 높이는지 보인다. faithfulness 는 LLM 이 질문의 지시를 얼마나 잘 따르고 KG 의 알맞은 정보를 쓰는가를 뜻한다. **두 사례 모두에서 GNN-RAG 는 질문에 올바르게 답하는 데 필요한 multi-hop 정보를 검색한다.** 첫째 사례에서 GNN-RAG 는 질문에 답하는 데 필요한 핵심 사실 <Gilfoyle → characters_that_have_lived_here → Toronto> 와 <Toronto → province.capital → Ontario> 를 모두 검색한다. KG-RAG baseline(RoG)은 첫째 사실만 가져온다. 둘째 사례에서 KG-RAG baseline 은 질문이 가리키는 <Erin Brockovich → film_character> 대신 <Erin Brockovich → person> 의 정보를 잘못 검색한다. GNN-RAG 는 GNN 으로 <Erin Brockovich> 엔티티와 <Michael Renault Mageau> 엔티티가 KG 에서 어떻게 이어지는지 탐색하고, 그 결과 <Erin Brockovich → film_character> 의 사실을 검색한다. 검색한 사실에는 중요한 정보 <films_with_this_crew_job → Consultant> 가 들어 있다."
+      - "Figure 5 는 WebQSP 데이터셋의 사례 하나로 RA(4.4절)가 GNN-RAG 를 어떻게 개선하는지 보인다. **처음에 GNN 은 도움이 되는 정보를 검색하지 못한다. 자연어를 이해하는 데 한계가 있기 때문이다.** 곧 <jurisdiction.bodies> 가 보통 “make the laws” 하는 주체라는 것을 알지 못한다. GNN-RAG+RA 는 알맞은 정보를 검색해서 LLM 이 질문에 올바르게 답하도록 돕는다."
+      - "추가 ablation 연구는 부록 D 에 있다. 한계는 부록 E 에서 논의한다."
+      - fig: "Figure 4: GNN-RAG 가 LLM 의 faithfulness 를 어떻게 높이는지 보이는 사례 두 개. 두 사례 모두에서 GNN-RAG 는 복잡한 질문에 답하는 데 필요한 multi-hop 정보를 검색한다."
+        id: "S6.F4"
+      - fig: "Figure 5: retrieval augmentation(RA)의 이점을 보이는 사례 하나. RA 는 LLM 으로 의미상 관련 있는 KG 정보를 가져온다. GNN 이 놓쳤을 수 있는 정보다."
+        id: "S6.F5"
+  - heading: "7 Conclusion"
+    body:
+      - "RAG 기반 KGQA 를 위해 LLM 과 GNN 의 추론 능력을 결합하는 새로운 방법 GNN-RAG 를 제안했다. 기여는 다음과 같다. (1) Framework: **GNN-RAG 는 GNN 을 KGQA 검색 용도로 돌려 써서 LLM 의 추론 능력을 높인다.** 또한 검색 분석을 길잡이 삼아, GNN-RAG 의 성능을 높이는 retrieval augmentation 기법을 설계했다. (2) Effectiveness & Faithfulness: GNN-RAG 는 널리 쓰이는 두 KGQA 벤치마크(WebQSP 와 CWQ)에서 최고 성능을 낸다. 나아가 GNN-RAG 가 복잡한 질문에서 LLM 의 충실한 추론에 필요한 multi-hop 정보를 검색한다는 것을 보였다. (3) Efficiency: GNN-RAG 는 vanilla LLM 의 KGQA 성능을 높인다. 기존 KGQA 용 RAG 시스템이 요구하는 추가 LLM 호출이 들지 않는다. 또한 **GNN-RAG 는 파인튜닝한 7B LLM 으로 GPT-4 의 성능을 넘거나 그와 맞먹는다.**"
+citations:
+  - ref: "Brown et al., 2020"
+    title: "Language models are few-shot learners"
+    as: "LLM 이 많은 NLP 과제에서 최고 성능을 낸다는 근거"
+    group: "LLM"
+  - ref: "Bommasani et al., 2021"
+    title: "On the opportunities and risks of foundation models"
+    as: "LLM 이 많은 NLP 과제에서 최고 성능을 낸다는 근거"
+    group: "LLM"
+    arxiv: "2108.07258"
+  - ref: "Chowdhery et al., 2023"
+    title: "Palm: Scaling language modeling with pathways"
+    as: "LLM 이 많은 NLP 과제에서 최고 성능을 낸다는 근거"
+    group: "LLM"
+  - ref: "Kaplan et al., 2020"
+    title: "Scaling laws for neural language models"
+    as: "LLM 의 힘이 큰 말뭉치의 사전 학습에서 나온다는 근거"
+    group: "LLM"
+    arxiv: "2001.08361"
+  - ref: "Hoffmann et al., 2022"
+    title: "Training compute-optimal large language models"
+    as: "LLM 의 힘이 큰 말뭉치의 사전 학습에서 나온다는 근거"
+    group: "LLM"
+    arxiv: "2203.15556"
+  - ref: "Gururangan et al., 2020"
+    title: "Don’t stop pretraining: Adapt language models to domains and tasks"
+    as: "사전 학습에 비용과 시간이 많이 든다는 근거"
+    group: "LLM 의 한계"
+    arxiv: "2004.10964"
+  - ref: "Zhang et al., 2023"
+    title: "Siren’s song in the ai ocean: a survey on hallucination in large language models"
+    as: "LLM 이 환각을 일으키기 쉽다는 근거"
+    group: "LLM 의 한계"
+    arxiv: "2309.01219"
+  - ref: "Vrandečić and Krötzsch, 2014"
+    title: "Wikidata: a free collaborative knowledgebase"
+    as: "지식 그래프를 소개하며 든 문헌"
+    group: "지식 그래프"
+  - ref: "Pan et al., 2024"
+    title: "Unifying large language models and knowledge graphs: A roadmap"
+    as: "KG 가 QA 같은 지식 집약적 과제에 널리 쓰인다는 근거"
+    group: "지식 그래프"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive nlp tasks"
+    as: "입력을 최신의 정확한 정보로 보강해 환각을 줄이는 RAG 의 출처"
+    group: "RAG"
+  - ref: "Wu et al., 2023"
+    title: "Retrieve-rewrite-answer: A kg-to-text enhanced llms framework for knowledge graph question answering"
+    as: "RAG 의 성능이 검색한 KG 사실에 크게 좌우된다는 근거"
+    group: "RAG"
+    arxiv: "2309.11206"
+  - ref: "He et al., 2024"
+    title: "G-retriever: Retrieval-augmented generation for textual graph understanding and question answering"
+    as: "관련 없는 정보를 검색하면 LLM 이 추론에서 혼란을 겪는다는 근거"
+    group: "RAG"
+    arxiv: "2402.07630"
+    study: g-retriever
+  - ref: "Baek et al., 2023"
+    title: "Knowledge-augmented language model prompting for zero-shot knowledge graph question answering"
+    as: "복잡한 그래프 정보를 다루지 못해 multi-hop KGQA 에 약한 LLM 기반 검색"
+    group: "LLM 기반 KG 검색"
+    arxiv: "2306.04136"
+  - ref: "Luo et al., 2024"
+    title: "Reasoning on graphs: Faithful and interpretable large language model reasoning"
+    as: "복잡한 그래프 정보를 다루지 못해 multi-hop KGQA 에 약한 LLM 기반 검색"
+    group: "LLM 기반 KG 검색"
+    study: rog
+  - ref: "Sun et al., 2024"
+    title: "Think-on-graph: Deep and responsible reasoning of large language model with knowledge graph"
+    as: "빠진 정보를 메우려고 GPT-4 같은 큰 LM 의 내부 지식에 기대는 LLM 기반 검색"
+    group: "LLM 기반 KG 검색"
+    study: tog
+  - ref: "Mavromatis and Karypis, 2022"
+    title: "ReaRev: Adaptive reasoning for question answering over knowledge graphs"
+    as: "KG 의 복잡한 그래프 정보를 다루는 GNN 의 출처"
+    group: "GNN"

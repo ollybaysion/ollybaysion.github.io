@@ -1,0 +1,269 @@
+name: PathRAG
+paper: "PathRAG: Pruning Graph-based Retrieval Augmented Generation with Relational Paths"
+authors:
+  - Boyu Chen
+  - Zirui Guo
+  - Zidan Yang
+  - Yuluo Chen
+  - Junze Chen
+  - Zhenghao Liu
+  - Chuan Shi
+  - Cheng Yang
+org: "Beijing University of Posts and Telecommunications · The University of Hong Kong 외 1곳"
+submitted: 2025-02-18
+venue: "AAAI 2026"
+arxiv: "2502.14902"
+version: 2
+code: https://github.com/BUPT-GAMMA/PathRAG
+license: arxiv
+family: expand
+why:
+  result: "LLM 이 두 답을 맞대어 판정하면 여섯 데이터셋과 다섯 평가 기준 전부에서 PathRAG 가 절반 넘게 이긴다. 평균 승률이 GraphRAG 상대로 59.93%, LightRAG 상대로 57.09% 다."
+  contribution: "질문과 관련된 노드들 사이의 핵심 관계 경로만 골라 글로 바꿔 LLM 에 준다. 경로는 자원을 흘려 보내는 가지치기로 고르고, 믿을 만한 경로일수록 프롬프트 끝에 둔다."
+  problem: "기존 그래프 기반 RAG 는 커뮤니티 전체나 관련 노드의 이웃 전부를 프롬프트에 넣는다. 겹치는 정보가 잡음이 되어 답의 품질을 떨어뜨리고 토큰을 더 쓴다."
+  baseline:
+    name: "GraphRAG · LightRAG"
+    text: "GraphRAG 는 질문과 가까운 커뮤니티의 정보를 전부 쓰고, LightRAG 는 질문과 관련된 노드의 이웃을 전부 쓴다."
+kpis:
+  - label: "GraphRAG 를 이긴 비율"
+    value: "59.93%"
+    note: "평균 승률 · 50% 가 비김 · 데이터셋 6종"
+  - label: "LightRAG 를 이긴 비율"
+    value: "57.09%"
+    note: "평균 승률 · 50% 가 비김 · 데이터셋 6종"
+  - label: "토큰 비용"
+    value: "14,438"
+    note: "LightRAG 16,728 · 13.69% 적다 · 작을수록 싸다"
+  - label: "SQuALITY 자동 지표"
+    value: "+7.06%"
+    note: "가장 좋은 기준 방법 대비 평균 향상 · BLEU · ROUGE · METEOR"
+abstract:
+  - "검색 증강 생성(RAG)은 외부 데이터베이스에서 지식을 검색해 대형 언어 모델(LLM)의 응답 품질을 높인다. 보통의 RAG 는 텍스트 데이터베이스를 청크로 나누고, 효율적으로 검색하려고 청크를 평평한 구조로 정리한다. 텍스트 데이터베이스 전반에 내재한 의존 관계와 구조적 관계를 더 잘 담으려고, 연구자들은 텍스트 정보를 색인 그래프(indexing graph)로 조직하는 방법을 제안했다. 이것이 그래프 기반 RAG(graph-based RAG)다. 그러나 **지금의 그래프 기반 RAG 방법이 지닌 한계는 검색한 정보의 부족이 아니라 중복에 있다**고 본다. 게다가 이전 방법들은 검색한 정보를 프롬프트 안에 평평한 구조로 늘어놓아서 성능이 최선에 못 미친다. 이 한계를 넘으려고 PathRAG 를 제안한다. **PathRAG 는 색인 그래프에서 핵심 관계 경로(relational path)를 검색하고, 이 경로를 글로 바꿔 LLM 의 프롬프트에 넣는다.** 구체적으로 PathRAG 는 flow-based pruning(흐름 기반 가지치기)으로 중복 정보를 효과적으로 줄이고, path-based prompting(경로 기반 프롬프트)으로 LLM 이 더 논리적이고 일관된 응답을 생성하도록 이끈다. 실험 결과 **PathRAG 는 여섯 데이터셋과 다섯 평가 기준에 걸쳐 최신 기준 방법들을 일관되게 앞선다.** 코드는 https://github.com/BUPT-GAMMA/PathRAG 에 있다."
+sections:
+  - heading: "Introduction"
+    body:
+      - "그래프 기반 RAG 는 텍스트에서 뽑은 엔티티와 관계로 색인 그래프를 만든다. 이 방식은 데이터베이스 전체의 정보로 요약처럼 답해야 하는 global-level 질문을 겨냥한다. GraphRAG 는 질문과 가까운 커뮤니티의 정보를 전부 쓰고, LightRAG 는 질문과 관련된 노드의 바로 이웃을 전부 쓴다. 저자들은 이렇게 검색한 정보에 중복이 많다고 본다. **중복된 정보는 잡음이 되어 성능을 떨어뜨리고 토큰 소비를 늘린다.** **또 두 방법은 검색한 정보를 프롬프트에 평평하게 이어 붙이므로 답의 논리성과 일관성이 떨어진다.**"
+      - fig: "Figure 1: GraphRAG · LightRAG · PathRAG 가 색인 그래프에서 가져오는 범위를 견준 그림이다."
+        id: "Sx1.F1"
+      - "**PathRAG 는 검색한 노드들 사이의 핵심 관계 경로를 찾고, 이 경로를 글로 바꿔 LLM 의 프롬프트에 넣는다.** 먼저 질문의 키워드로 색인 그래프에서 노드를 검색한다. 다음으로 거리를 반영하는 flow-based pruning 알고리즘이 노드 쌍마다 핵심 경로를 고르고 신뢰도 점수를 매긴다. LLM 의 “lost in the middle” 문제를 고려해, 프롬프트에는 경로를 신뢰도 점수의 오름차순으로 놓는다. 평가에는 LightRAG 의 벤치마크에 데이터셋 넷을 더했다. **평균 승률은 GraphRAG 상대로 59.93%, LightRAG 상대로 57.09% 다.**"
+      - quote: "We highlight that the limitation of current graph-based RAG methods lies in the redundancy of the retrieved information, rather than its insufficiency."
+      - attach: citations
+  - heading: "Related Work"
+    body:
+      - "저자들은 앞선 연구를 텍스트 기반 RAG(text-based RAG), KG-RAG, 그래프 기반 RAG 로 나눈다. 텍스트 기반 RAG 는 청크를 sparse 벡터나 dense 벡터로 검색한다. **청크를 평평하게 늘어놓으므로 청크 사이의 관계를 담지 못한다.** KG-RAG 는 이미 있는 지식 그래프(KG)에서 질문 속 엔티티의 바로 이웃 같은 국소 부분 그래프를 뽑는다. 대부분 엔티티 하나나 관계 하나로 답하는 질문에 맞춰져 있다."
+      - "그래프 기반 RAG 는 텍스트에서 뽑은 엔티티와 관계로 글이 딸린 그래프를 만들고, 데이터베이스 여러 곳의 정보가 필요한 global-level 과제를 다룬다. GraphRAG 는 커뮤니티를 찾아 하위 커뮤니티의 정보를 상위로 차례로 모은다. LightRAG 는 질문의 local · global 키워드로 노드와 엣지를 검색하고, 검색한 노드의 ego-network(노드와 바로 이웃) 정보를 결과로 쓴다. **바로 이웃을 전부 가져오므로 잡음이 섞여 답의 품질을 해칠 수 있다.** MiniRAG (Fan et al. 2025) 도 경로 정보를 쓰지만, 특정 노드 하나의 정보로 답하는 질문을 겨냥한다."
+      - quote: "Instead of utilizing pre-constructed KGs, graph-based RAG (Edge et al. 2024; Guo et al. 2024) typically organizes text databases as text-associated graphs, and focuses on global-level tasks that need the information from multiple segments across a database."
+  - heading: "Preliminaries"
+    body:
+      - "그래프 기반 RAG 는 전처리 단계에서 텍스트 데이터베이스를 색인 그래프 𝒢 = (𝒱, ℰ, 𝒦_𝒱, 𝒯) 로 바꾼다. LLM 이 텍스트에서 엔티티와 그 사이의 관계를 찾아 노드 집합 𝒱 와 엣지 집합 ℰ 를 만든다. **노드 v 는 식별자 k_v(엔티티 이름 등)와 텍스트 청크 t_v 를 갖고, 엣지 e 는 관계를 설명하는 텍스트 청크 t_e 를 갖는다.** 𝒦_𝒱 는 노드 식별자의 모음이고 𝒯 는 텍스트 청크의 모음이다."
+      - "질문 q 가 오면 그래프 검색기 ℛ 이 색인 그래프에서 관련 노드와 엣지를 뽑는다. 프롬프트 틀 ℳ 이 그 텍스트 청크를 질문과 합치고, LLM 생성기 ℱ 가 답을 쓴다. **이 논문은 이 가운데 검색기 ℛ 과 프롬프트 틀 ℳ 을 새로 설계한다.**"
+      - eq: |-
+          𝒜(q, 𝒢) = ℱ ∘ ℳ(q; ℛ(q, 𝒢))    (1)
+  - heading: "Methodology"
+    body:
+      - "PathRAG 는 경로 기반 검색기와 그에 맞춘 프롬프트 틀로 이루어진 그래프 기반 RAG 프레임워크다. 색인 그래프 위에서 세 단계를 차례로 거친다."
+      - fig: "Figure 2: PathRAG 의 전체 흐름 — node retrieval, path retrieval, answer generation 의 세 단계다."
+        id: "Sx3.F2"
+      - attach: figure
+      - h: "Node Retrieval"
+      - "LLM 이 질문 q 에서 키워드를 뽑는다. 임베딩 모델이 키워드와 노드 식별자를 임베딩하고, 코사인 유사도로 가까운 노드를 찾는다. **키워드마다 가장 가까운 노드를 차례로 모으고, 노드 수가 미리 정한 N 에 이르면 멈춘다.** 이렇게 모은 노드의 집합이 𝒱_q ⊆ 𝒱 다."
+      - h: "Path Retrieval"
+      - "검색한 두 노드 v_start, v_end ∈ 𝒱_q 사이에는 경로가 많고, 그 가운데 일부만 답에 도움이 된다. **그래서 거리를 반영하는 flow-based pruning 알고리즘으로 핵심 경로만 뽑는다.** 이 알고리즘은 자원 할당(resource allocation) 전략 (Lü and Zhou 2011; Lin et al. 2015) 에서 착안했고, 색인 그래프에서 가까운 노드일수록 관계가 강하다고 가정한다."
+      - list:
+          - "자원 전파 — 시작 노드의 자원 𝒮(v_start) 를 1 로, 나머지를 0 으로 두고 이웃으로 흘려 보낸다. 노드 v_j 의 자원은 v_j 가 가리키는 노드 수 |𝒩(v_j, ·)| 로 나뉘어 흐르고, 엣지를 지날 때 감쇠율 α 가 곱해진다(식 2)."
+          - "조기 종료 — 노드의 자원을 그 노드가 가리키는 노드 수로 나눈 값이 가지치기 문턱값 θ 보다 작으면 전파를 멈춘다(식 3). 노드의 자원은 많아야 한 번 갱신한다."
+          - "신뢰도 점수 — **경로 P 의 노드들에 흐른 자원을 더해 엣지 수 |ℰ_P| 로 나눈 평균이 신뢰도 점수 𝒮(P) 다**(식 4)."
+          - "경로 선택 — 노드 쌍마다 신뢰도가 높은 경로만 후보에 넣는다. 모든 쌍의 후보 가운데 상위 K 개가 질문 q 의 검색 결과 𝒫_q 다."
+      - eq: |-
+          𝒮(v_i) = Σ_{v_j ∈ 𝒩(·, v_i)} α · 𝒮(v_j) / |𝒩(v_j, ·)|    (2)
+          𝒮(v_i) / |𝒩(v_i, ·)| < θ    (3)
+          𝒮(P) = (1 / |ℰ_P|) · Σ_{v_i ∈ 𝒱_P} 𝒮(v_i)    (4)
+          (𝒩(·, v_i): v_i 를 가리키는 노드의 집합 · 𝒩(v_i, ·): v_i 가 가리키는 노드의 집합)
+      - h: "Answer Generation"
+      - "검색한 경로마다 노드와 엣지의 텍스트 청크를 경로 순서대로 이어 붙여 글로 된 관계 경로 t_P 를 만든다(식 5). LLM 이 긴 문맥의 가운데 정보를 놓치는 “lost in the middle” 문제 (Liu et al. 2024; Cao et al. 2025) 때문에, 가장 중요한 정보를 프롬프트의 양 끝에 둔다. **질문을 맨 앞에 두고 경로를 신뢰도의 오름차순으로 놓아서, 신뢰도가 가장 높은 경로 P_1 이 맨 끝에 온다**(식 6)."
+      - eq: |-
+          t_P = concat([⋯; t_{v_i}; t_{e_i}; t_{v_{i+1}}; ⋯])    (5)
+          ℳ(q; ℛ(q, 𝒢)) = concat([q; t_{P_K}; ⋯; t_{P_1}])    (6)
+      - h: "Discussion"
+      - "Path Selection Algorithms in RAG. KG-RAG 의 경로 선택 알고리즘 (Asai et al. 2019; Sun et al. 2023; Chen et al. 2024) 은 노드 하나나 엣지 하나의 정보로 답하는 과제에 맞춰져 있고, 경로를 검색 결과에 이르는 수단으로 쓴다. **PathRAG 는 flow-based pruning 으로 고른 경로 자체를 검색 결과에 넣어 global-level 과제를 다룬다.**"
+      - quote: "Moreover, in prior approaches, paths are typically used as a means to obtain retrieval results rather than being part of the retrieval output itself."
+      - "Complexity Analysis of Path Retrieval. 감쇠와 조기 종료 덕분에 모든 노드 쌍의 후보 경로를 뽑는 복잡도는 𝒪(N² / ((1 − α)θ)) 이고, 검색한 노드 수 N 은 10 ~ 60 으로 색인 그래프의 전체 노드 수(약 10⁴)보다 훨씬 작다."
+      - "Necessity of Path-based Prompting. 경로끼리 겹치는 노드와 엣지를 합쳐 평평하게 펴면 프롬프트는 짧아지지만, 경로의 두 끝점 사이의 의미 관계가 사라진다."
+  - heading: "Experiments"
+    body:
+      - "실험은 연구 질문(RQ) 다섯에 답한다: 최신 기준 방법 대비 성능(RQ1), 구성 요소의 효과(RQ2), 색인 그래프의 희소도(RQ3), LLM 교체(RQ4), 토큰 비용(RQ5)."
+      - h: "Experimental Setup"
+      - list:
+          - "Datasets — LightRAG 의 실험 설정을 따르고, UltraDomain, SQuALITY, SummScreen 에서 데이터셋 넷을 더했다. 크기는 180,000 ~ 5,000,000 토큰이다. Agriculture 와 CS 로 하이퍼파라미터를 조정하고, 나머지 여섯으로 시험한다."
+          - "Baselines — NaiveRAG, HyDE, G-retriever, HippoRAG, GraphRAG, LightRAG 의 여섯 방법이다."
+          - "Implementation Details — 모든 방법이 LLM 으로 GPT-4o-mini 를, 임베딩 모델로 text-embedding-3-small 을 쓴다. 색인 그래프는 GraphRAG 의 방법으로 만들고, LLM 의 입력은 8,000 토큰으로 제한한다. PathRAG 는 N = 40, K = 15, α = 0.7 로 고정한다."
+          - "Evaluation Metrics — 정답이 없어서 GraphRAG 와 LightRAG 처럼 LLM(GPT-4o-mini)이 답을 평가한다. **기준 방법의 답과 PathRAG 의 답을 맞대어 다섯 기준에서 승률을 낸다.** 다섯 기준은 GraphRAG 와 LightRAG 가 쓴 Comprehensiveness, Diversity 에 Logicality, Relevance, Coherence 를 더한 것이다. 답을 보여 주는 순서를 바꿔 가며 평가해 평균을 낸다."
+      - h: "Main Results (RQ1)"
+      - "**PathRAG 는 모든 평가 기준과 모든 데이터셋에서 기준 방법들을 앞선다.** 기준 방법 전체에 걸친 평균 승률은 Comprehensiveness 62.52%, Diversity 65.37%, Logicality 60.68%, Relevance 59.92%, Coherence 59.43% 다. 데이터셋별 평균 승률은 58.94%(History) ~ 64.66%(Legal) 다."
+      - quote: "As shown in Table 1, PathRAG consistently outperforms the baselines across all evaluation dimensions and datasets."
+      - table:
+          caption: "Table 1: 기준 방법의 답과 맞대었을 때 PathRAG 가 이긴 비율(승률)이다. 나머지가 기준 방법의 승률이다."
+          # prettier-ignore
+          head: ["상대", "평가 기준", "Legal", "History", "Biology", "Mix", "SQuALITY", "SummScreen"]
+          # prettier-ignore
+          rows:
+            - ["NaiveRAG", "Comprehensiveness", "68.4%", "66.8%", "70.2%", "73.8%", "64.8%", "70.0%"]
+            - ["NaiveRAG", "Diversity", "75.6%", "61.6%", "64.8%", "66.8%", "70.8%", "75.8%"]
+            - ["NaiveRAG", "Logicality", "64.8%", "59.6%", "65.6%", "63.8%", "65.6%", "69.8%"]
+            - ["NaiveRAG", "Relevance", "72.8%", "62.8%", "58.0%", "61.6%", "68.6%", "67.0%"]
+            - ["NaiveRAG", "Coherence", "66.0%", "57.6%", "61.6%", "58.0%", "62.8%", "69.8%"]
+            - ["HyDE", "Comprehensiveness", "61.6%", "65.2%", "66.8%", "57.2%", "62.8%", "69.8%"]
+            - ["HyDE", "Diversity", "78.4%", "64.8%", "64.0%", "66.2%", "66.8%", "70.0%"]
+            - ["HyDE", "Logicality", "69.8%", "61.6%", "54.8%", "54.4%", "64.4%", "64.8%"]
+            - ["HyDE", "Relevance", "64.4%", "64.4%", "53.6%", "56.6%", "59.6%", "68.6%"]
+            - ["HyDE", "Coherence", "58.0%", "59.6%", "57.6%", "54.4%", "60.0%", "64.4%"]
+            - ["G-retriever", "Comprehensiveness", "66.2%", "58.8%", "56.4%", "72.6%", "64.8%", "55.8%"]
+            - ["G-retriever", "Diversity", "64.8%", "56.4%", "68.0%", "75.6%", "61.6%", "70.0%"]
+            - ["G-retriever", "Logicality", "65.6%", "58.0%", "60.0%", "69.8%", "59.8%", "55.2%"]
+            - ["G-retriever", "Relevance", "64.4%", "56.0%", "61.6%", "63.8%", "60.0%", "58.8%"]
+            - ["G-retriever", "Coherence", "62.0%", "53.4%", "64.8%", "65.6%", "62.8%", "56.4%"]
+            - ["HippoRAG", "Comprehensiveness", "65.6%", "56.4%", "54.0%", "64.2%", "57.0%", "70.0%"]
+            - ["HippoRAG", "Diversity", "62.0%", "61.6%", "75.6%", "62.8%", "72.8%", "73.6%"]
+            - ["HippoRAG", "Logicality", "65.6%", "54.4%", "58.2%", "59.8%", "52.8%", "67.0%"]
+            - ["HippoRAG", "Relevance", "59.8%", "56.8%", "60.0%", "56.0%", "53.4%", "65.6%"]
+            - ["HippoRAG", "Coherence", "58.8%", "55.6%", "56.4%", "54.6%", "57.4%", "68.2%"]
+            - ["GraphRAG", "Comprehensiveness", "66.2%", "59.0%", "60.4%", "58.8%", "58.0%", "63.0%"]
+            - ["GraphRAG", "Diversity", "70.2%", "63.4%", "61.8%", "63.8%", "61.6%", "58.8%"]
+            - ["GraphRAG", "Logicality", "58.4%", "56.4%", "65.6%", "58.0%", "58.0%", "60.0%"]
+            - ["GraphRAG", "Relevance", "59.4%", "56.0%", "57.6%", "59.6%", "57.6%", "55.6%"]
+            - ["GraphRAG", "Coherence", "61.8%", "59.2%", "56.4%", "58.4%", "58.4%", "56.4%"]
+            - ["LightRAG", "Comprehensiveness", "63.4%", "56.0%", "57.4%", "59.6%", "56.0%", "53.6%"]
+            - ["LightRAG", "Diversity", "61.8%", "56.8%", "56.4%", "58.0%", "56.8%", "53.6%"]
+            - ["LightRAG", "Logicality", "62.8%", "58.4%", "54.8%", "56.4%", "55.2%", "55.2%"]
+            - ["LightRAG", "Relevance", "60.0%", "56.0%", "55.2%", "56.0%", "54.4%", "55.6%"]
+            - ["LightRAG", "Coherence", "61.2%", "55.6%", "55.6%", "61.6%", "55.6%", "53.6%"]
+      - "SQuALITY 에는 사람이 쓴 요약이 있어서, 생성한 답을 BLEU, ROUGE, METEOR 로도 쟀다. **PathRAG 가 모든 지표에서 가장 높고, 가장 좋은 기준 방법보다 평균 7.06% 높다.** 사람 평가와 의미 수준의 평가는 앞으로 더할 일로 남겼다."
+      - table:
+          caption: "Table 4: SQuALITY 에서 생성한 답을 사람이 쓴 요약과 견준 자동 지표다."
+          # prettier-ignore
+          head: ["Method", "BLEU-1", "BLEU-2", "ROUGE-1-F1", "ROUGE-2-F1", "METEOR"]
+          # prettier-ignore
+          rows:
+            - ["NaiveRAG", "31.78%", "12.31%", "13.80%", "3.51%", "16.90%"]
+            - ["HyDE", "31.68%", "11.84%", "13.95%", "3.50%", "16.95%"]
+            - ["G-retriever", "32.42%", "12.03%", "14.02%", "3.12%", "17.50%"]
+            - ["HippoRAG", "32.12%", "11.89%", "14.18%", "3.39%", "17.61%"]
+            - ["GraphRAG", "32.98%", "12.27%", "14.23%", "3.59%", "17.52%"]
+            - ["LightRAG", "33.37%", "12.42%", "14.56%", "3.30%", "17.66%"]
+            - ["PathRAG", "35.41%", "13.81%", "15.35%", "3.95%", "18.53%"]
+      - h: "Ablation Study (RQ2)"
+      - "Necessity of Path Ordering. 프롬프트에 넣을 경로의 순위를 flow-based 대신 random(무작위)이나 hop-first(홉 수 우선)로 매긴 변형과 견줬다. **PathRAG 의 평균 승률은 random 상대로 56.44%, hop-first 상대로 55.64% 다.**"
+      - "Necessity of Path-based Prompting. 검색은 경로로 하되 프롬프트에는 검색한 정보를 평평하게 늘어놓는 변형과 견줬다. **path-based prompting 의 평균 승률이 55.19% 다.** 저자들은 경로 안의 노드와 엣지를 떼어 놓으면 정보가 사라진다고 풀이한다."
+      - h: "Graph Sparsity Analysis (RQ3)"
+      - "Agriculture 와 CS 의 색인 그래프에서 엣지를 10% ~ 50% 무작위로 지웠다. 엣지를 많이 지울수록 그래프 기반 방법의 성능은 내려간다. **그래도 PathRAG 는 모든 희소도에서 LightRAG 와 NaiveRAG 를 앞선다.** 평균 승률은 NaiveRAG 상대로 Agriculture 54.84% ~ 57.32%, CS 51.72% ~ 54.92% 이고, LightRAG 상대로 Agriculture 50.92% ~ 53.24%, CS 52.24% ~ 53.28% 다."
+      - fig: "Figure 3: 엣지를 지운 비율에 따른 PathRAG · LightRAG · NaiveRAG 의 성능(Agriculture · CS)."
+        id: "Sx5.F3"
+      - h: "Performance under Different LLMs (RQ4)"
+      - "방법이 쓰는 LLM 과 평가하는 LLM 을 함께 GPT-4o 나 DeepSeek-V3 로 바꿔 LightRAG 와 견줬다. **Agriculture 와 CS 에서 PathRAG 의 평균 승률은 GPT-4o-mini 53.92%, DeepSeek-V3 56.48%, GPT-4o 58.36% 다.** 저자들은 LLM 이 강할수록 성능이 오르고, 모델이 달라져도 PathRAG 가 안정적이라고 본다."
+      - h: "Token Cost Analysis (RQ5)"
+      - "토큰 소비를 공정하게 견주려고 N = 20, K = 5 로 줄인 설정 PathRAG-lt 를 더했다. PathRAG-lt 는 LightRAG 상대 평균 승률이 50.56% 로, 성능이 LightRAG 와 비슷하다. **토큰 비용은 LightRAG 16,728, PathRAG 14,438, PathRAG-lt 9,968 이다. LightRAG 보다 PathRAG 는 13.69%, PathRAG-lt 는 40.41% 적다.**"
+  - heading: "Conclusion"
+    body:
+      - "PathRAG 는 색인 그래프에서 핵심 관계 경로를 검색해 잡음을 줄이는 그래프 기반 RAG 방법이다. flow-based pruning 으로 핵심 경로를 찾고, path-based prompting 으로 답을 생성한다. **앞으로 할 일로 색인 그래프 구성의 최적화, 사람이 주석을 단 데이터셋의 수집, 경로 말고 다른 부분 구조의 탐색을 든다.**"
+      - quote: "It is also possible to explore other substructures besides paths to enhance model performance."
+citations:
+  - ref: "Gao et al., 2023a"
+    title: "Precise zero-shot dense retrieval without relevance labels"
+    as: "RAG 가 추가 학습 없이 응답 품질을 높인다는 근거 — HyDE 를 제안한 연구"
+    group: "RAG 일반"
+  - ref: "Gao et al., 2023b"
+    title: "Retrieval-augmented generation for large language models: a survey"
+    as: "RAG 가 추가 학습 없이 응답 품질을 높인다는 근거 — RAG 서베이"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Fan et al., 2024"
+    title: "A survey on rag meeting llms: towards retrieval-augmented large language models"
+    as: "RAG 가 추가 학습 없이 응답 품질을 높인다는 근거 — RAG 서베이"
+    group: "RAG 일반"
+  - ref: "Procko and Ochoa, 2024"
+    title: "Graph retrieval-augmented generation for large language models: a survey"
+    as: "RAG 가 추가 학습 없이 응답 품질을 높인다는 근거 — 그래프 RAG 서베이"
+    group: "RAG 일반"
+  - ref: "Mavromatis and Karypis, 2024"
+    title: "Gnn-rag: graph neural retrieval for large language model reasoning"
+    as: "RAG 가 추가 학습 없이 응답 품질을 높인다는 근거 — GNN 으로 검색하는 RAG"
+    group: "RAG 일반"
+    arxiv: "2405.20139"
+    study: gnn-rag
+  - ref: "Su et al., 2025"
+    title: "Clue-rag: towards accurate and cost-efficient graph-based rag via multi-partite graph and query-driven iterative retrieval"
+    as: "RAG 가 추가 학습 없이 응답 품질을 높인다는 근거 — 그래프 기반 RAG 방법"
+    group: "RAG 일반"
+    arxiv: "2507.08445"
+  - ref: "Zhang et al., 2025"
+    title: "Graph of records: boosting retrieval augmented generation for long-context summarization with graphs"
+    as: "RAG 가 추가 학습 없이 응답 품질을 높인다는 근거 — 긴 문맥 요약에 그래프를 쓴 RAG"
+    group: "RAG 일반"
+  - ref: "Yepes et al., 2024"
+    title: "Financial report chunking for effective retrieval augmented generation"
+    as: "텍스트를 청크로 나눠 평평한 구조로 두는 방식의 예 — 재무 보고서의 청크 분할"
+    group: "청크 기반 RAG"
+    arxiv: "2402.05131"
+  - ref: "Lyu et al., 2025"
+    title: "Crud-rag: a comprehensive chinese benchmark for retrieval-augmented generation of large language models"
+    as: "텍스트를 청크로 나눠 평평한 구조로 두는 방식의 예 — 중국어 RAG 벤치마크"
+    group: "청크 기반 RAG"
+  - ref: "Edge et al., 2024"
+    title: "From local to global: a graph rag approach to query-focused summarization"
+    as: "그래프 기반 RAG 를 내놓은 연구(GraphRAG). 커뮤니티의 정보를 전부 써서 중복이 많다고 본 대상"
+    group: "그래프 기반 RAG"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Guo et al., 2024"
+    title: "Lightrag: simple and fast retrieval-augmented generation"
+    as: "그래프 기반 RAG 를 내놓은 연구(LightRAG). 바로 이웃을 전부 써서 중복이 많다고 본 대상이자 벤치마크의 출처"
+    group: "그래프 기반 RAG"
+    arxiv: "2410.05779"
+    study: lightrag
+  - ref: "Liu et al., 2021"
+    title: "Kg-bart: knowledge graph-augmented bart for generative commonsense reasoning"
+    as: "엔티티 하나나 관계 하나의 국소 정보로 답하는 질문에 집중한 전통적 RAG"
+    group: "전통적 RAG"
+  - ref: "Yasunaga et al., 2021"
+    title: "QA-gnn: reasoning with language models and knowledge graphs for question answering"
+    as: "엔티티 하나나 관계 하나의 국소 정보로 답하는 질문에 집중한 전통적 RAG"
+    group: "전통적 RAG"
+  - ref: "Gao et al., 2022"
+    title: "Graph-augmented learning to rank for querying large-scale knowledge graph"
+    as: "엔티티 하나나 관계 하나의 국소 정보로 답하는 질문에 집중한 전통적 RAG"
+    group: "전통적 RAG"
+  - ref: "Liu et al., 2024"
+    title: "Lost in the middle: how language models use long contexts"
+    as: "LLM 이 긴 문맥의 가운데 정보를 놓친다는 근거 — 경로를 신뢰도 오름차순으로 놓는 이유"
+    group: "LLM"
+  - ref: "Wang et al., 2022"
+    title: "SQuALITY: building a long-document summarization dataset the hard way"
+    as: "평가에 더한 데이터셋 SQuALITY 의 출처"
+    group: "평가"
+  - ref: "Chen et al., 2022"
+    title: "SummScreen: a dataset for abstractive screenplay summarization"
+    as: "평가에 더한 데이터셋 SummScreen 의 출처"
+    group: "평가"
+  - ref: "Qian et al., 2024"
+    title: "Memorag: moving towards next-gen rag via memory-inspired knowledge discovery"
+    as: "평가에 더한 UltraDomain 데이터셋의 출처"
+    group: "평가"
+    arxiv: "2409.05591"
+indexing:
+  - name: "엔티티와 관계 찾기"
+    text: "LLM 이 텍스트 데이터베이스에서 엔티티와 그 사이의 관계를 찾는다. 실험에서는 GraphRAG 의 방법으로 색인 그래프를 만든다."
+  - name: "노드 만들기"
+    text: "엔티티 하나가 노드 하나다. 노드는 식별자(엔티티 이름 등)와 텍스트 청크를 갖는다."
+  - name: "엣지 만들기"
+    text: "관계 하나가 엣지 하나다. 엣지는 그 관계를 설명하는 텍스트 청크를 갖는다."
+retrieval:
+  - name: "키워드 뽑기"
+    text: "LLM 이 질문에서 키워드를 뽑는다."
+  - name: "노드 검색"
+    text: "키워드와 노드 식별자를 임베딩해 코사인 유사도로 맞춘다. 가까운 노드를 N 개(실험에서 40) 모은다."
+  - name: "경로 가지치기"
+    text: "노드 쌍마다 시작 노드에서 자원을 흘려 보낸다. 자원은 엣지를 지날 때마다 줄고, 문턱값보다 작아진 곳에서 전파가 멈춘다."
+  - name: "경로 고르기"
+    text: "경로에 흐른 자원의 평균이 신뢰도 점수다. 신뢰도 점수가 높은 경로 K 개(실험에서 15)를 남긴다."
+  - name: "프롬프트 만들기"
+    text: "경로마다 노드와 엣지의 글을 순서대로 이어 붙인다. 질문을 맨 앞에, 신뢰도 점수가 가장 높은 경로를 맨 끝에 둔다."

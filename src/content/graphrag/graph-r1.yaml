@@ -1,0 +1,1088 @@
+name: Graph-R1
+paper: "Graph-R1: Towards Agentic GraphRAG Framework via End-to-end Reinforcement Learning"
+authors:
+  - Haoran Luo
+  - Haihong E
+  - Guanting Chen
+  - Qika Lin
+  - Yikai Guo
+  - Fangzhi Xu
+  - Zemin Kuang
+  - Meina Song
+  - Xiaobao Wu
+  - Yifan Zhu
+  - Luu Anh Tuan
+org: "Beijing University of Posts and Telecommunications · Nanyang Technological University 외 2곳"
+submitted: 2025-07-29
+venue: "ICML 2026"
+arxiv: "2507.21892"
+version: 2
+code: https://github.com/LHRLAB/Graph-R1
+license: cc-by-nc-sa
+family: agent
+why:
+  result: "RAG 데이터셋 6종의 평균 F1 에서 Search-R1 을 앞섰다. Qwen2.5-7B 기준 57.82 대 46.19 다. GPT-4o-mini 로 돌린 HyperGraphRAG 는 29.40 이다."
+  contribution: "문서에서 지식 하이퍼그래프를 만들고, 에이전트가 그 위에서 생각 · 질의 · 검색을 여러 턴 되풀이한 뒤 답한다. 이 과정 전체를 강화학습(GRPO)으로 학습한다."
+  problem: "기존 GraphRAG 는 그래프를 만드는 비용이 크고, 검색을 한 번만 한다. 답의 품질도 큰 LLM 의 긴 문맥 추론과 프롬프트 설계에 달려 있다."
+  baseline:
+    name: "Search-R1"
+    text: "기준은 Search-R1 이다. 청크 검색을 여러 턴 되풀이하는 RAG 에이전트를 GRPO 로 학습한 방법이다."
+kpis:
+  - label: "평균 F1 (Qwen2.5-7B)"
+    value: "57.82"
+    note: "Search-R1 46.19 · 높을수록 좋다"
+  - label: "생성 품질 Overall"
+    value: "82.4"
+    note: "Search-R1 70.3 · 높을수록 좋다"
+  - label: "그래프 구축 시간 (1K 토큰당)"
+    value: "5.69 s"
+    note: "2Wiki. 에서 HyperGraphRAG 6.76 s · 짧을수록 좋다"
+  - label: "질의 하나당 응답 시간"
+    value: "7.0 s"
+    note: "2Wiki. 에서 HyperGraphRAG 9.6 s · 짧을수록 좋다"
+abstract:
+  - "검색 증강 생성(Retrieval-Augmented Generation, RAG)은 외부 지식을 끌어와 LLM 의 환각을 줄인다. 그러나 RAG 가 기대는 청크 기반 검색에는 구조적 의미가 없다. GraphRAG 방법들은 지식을 엔티티-관계 그래프로 모델링해 RAG 를 개선한다. 그래도 **구축 비용이 크고, 검색이 한 번으로 고정되어 있고, 긴 문맥 추론과 프롬프트 설계에 기댄다는 과제가 남아 있다.** 이 과제들을 풀려고 **Graph-R1 을 제안한다. Graph-R1 은 end-to-end 강화학습(RL)을 쓰는 첫 agentic GraphRAG 프레임워크다.** Graph-R1 은 가벼운 지식 하이퍼그래프 구축을 도입한다. 그리고 검색을 에이전트와 환경 사이의 멀티턴 상호작용으로 모델링하고, end-to-end 보상 메커니즘으로 에이전트의 과정을 최적화한다. 표준 RAG 데이터셋에서 실험한 결과, **Graph-R1 은 추론 정확도, 검색 효율, 생성 품질에서 기존 GraphRAG 방법과 RL 로 강화한 RAG 방법을 앞선다.** 소프트웨어와 데이터는 https://github.com/LHRLAB/Graph-R1 에 공개되어 있다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "대규모 언어 모델(LLM) (Zhao et al., 2025a)은 NLP 과제에서 폭넓게 성공했다. 그러나 지식 집약적인 응용이나 비공개 지식에 의존하는 응용에 쓰면 여전히 환각 문제 (Zhang et al., 2025)를 겪어서 부정확한 내용을 생성한다. 신뢰성과 사실 일관성을 높이려고, 검색 증강 생성(Retrieval-Augmented Generation, RAG) (Lewis et al., 2020)은 외부 지식 소스를 참고 자료로 들여와 순수한 언어 모델링의 지식 병목을 덜어 준다. 그럼에도 **기존 RAG 방법은 대부분 청크 단위의 텍스트 블록에 기대고 있어서 (Gao et al., 2024), 엔티티 사이의 복잡한 지식 구조를 잡아내기 어렵다.** 이 문제를 풀려고 GraphRAG 방법들 (Edge et al., 2025; Guo et al., 2025b; Luo et al., 2025a)은 지식을 엔티티-관계 그래프로 표현해 검색 효율을 높인다."
+      - fig: "Figure 1: Graph-R1 을 보여 주는 그림. Graph-R1 은 GraphRAG 를 지식 하이퍼그래프 위에서 벌이는 멀티턴 agentic 검색 과정으로 정식화하고, end-to-end 강화학습으로 최적화한다."
+        id: "S1.F1"
+      - "일반적으로 GraphRAG 방법은 세 과정으로 이루어진다. 지식 그래프 구축(knowledge graph construction), 그래프 검색(graph retrieval), 답 생성(answer generation)이다. 첫째, 지식 그래프는 보통 LLM 이 텍스트에서 엔티티와 관계를 추출해 그래프 구조로 엮는 방식으로 구축한다 (Xu et al., 2024). 둘째, 검색 과정은 부분 그래프 검색이나 경로 가지치기(path pruning) 전략으로 관련 있는 부분 그래프나 경로를 찾는다 (Chen et al., 2026; Gutiérrez et al., 2025). 마지막으로 생성 과정은 검색한 그래프 기반 지식을 바탕으로 LLM 에 프롬프트를 주어 답을 생성하게 한다 (Xiao et al., 2025)."
+      - fig: "Figure 2: RAG 벤치마크에 걸친 F1 점수 비교. 그래프를 지식 환경으로 쓰면 RL 이 청크 기반 지식을 쓸 때보다 더 높은 성능 상한에 이른다. 그래프 구조 지식은 표현이 더 풍부해서 정확도를 높인다."
+        id: "S1.F2"
+      - "그러나 지금의 GraphRAG 방법에는 여전히 핵심 과제 셋이 남아 있다. **(i) 지식 구축 과정에서 비용이 크고 의미를 잃는다.** 표준 RAG 와 달리 GraphRAG 방법은 LLM 으로 자연어 지식을 그래프 구조로 바꾼다. 그래서 비용이 크고, 원래 내용에 견주어 의미를 잃는 일이 잦다 (Luo et al., 2024; Luo et al., 2025a). **(ii) 그래프 검색 과정에서 검색 절차가 고정되어 있고 상호작용이 한 번뿐이다.** 기존 GraphRAG 방법은 효율을 높이려고 여러 검색 전략을 설계한다. 그러나 대부분은 고정된 검색 한 번으로 충분한 지식을 모으려 하며 (Chen et al., 2026), 이 때문에 복잡한 질의에서 성능이 제한된다. **(iii) 답 생성 과정에서 긴 문맥 분석을 큰 LLM 에 기대고, 프롬프트 품질에도 기댄다.** 검색한 그래프 구조 지식을 바탕으로 답을 생성하려면 긴 문맥을 추론하는 강한 능력이 필요한 경우가 많다. 그래서 출력 품질이 LLM 의 파라미터 크기와 프롬프트 설계에 크게 좌우된다 (Guo et al., 2025b)."
+      - "이 과제들을 풀려고 Figure 1 에 보인 Graph-R1 을 제안한다. **Graph-R1 은 end-to-end 강화학습(RL)을 더한 첫 agentic GraphRAG 프레임워크이며**, DeepSeek-R1 (Guo et al., 2025a)에서 착안했다. 첫째, 가벼운 지식 하이퍼그래프 구축 방법을 제안한다. 이 방법은 질의 행동 공간에 쓸 표준 에이전트 환경을 마련한다. 다음으로 검색 과정을 멀티턴 agentic 상호작용 과정으로 모델링한다. 그래서 **LLM 이 지식 하이퍼그래프 환경 안에서 “think-retrieve-rethink-generate” 추론 루프를 되풀이할 수 있다.** 나아가 생성 품질, 검색 관련성, 그래프 경로의 구조적 신뢰성을 하나의 최적화 목표로 묶는 end-to-end 보상 메커니즘을 설계한다. RL 로 학습한 에이전트는 일반화되는 그래프 추론 전략을 익히고, 구조화된 지식과 언어를 더 긴밀하게 정렬한다."
+      - "여러 표준 RAG 데이터셋 (Jin et al., 2025b)에서 실험한다. 실험 결과는 **Graph-R1 이 추론 정확도, 검색 효율, 생성 품질에서 기존 GraphRAG 방법과 RL 을 결합한 RAG 방법 (Jin et al., 2025a; Song et al., 2025)을 앞선다**는 것을 보인다. Figure 2 가 보이듯 end-to-end RL 전략은 에이전트가 그래프 안에서 여러 턴에 걸쳐 상호작용하고 목표를 향해 탐색하도록 이끈다. 그래서 지식 표현과 언어 생성 사이의 간극을 효과적으로 메운다. 이 연구는 지식에 바탕을 두고 전략을 최적화한 차세대 에이전트 기반 생성 시스템을 만드는 토대를 놓는다."
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "RAG and GraphRAG. 검색 증강 생성(RAG) (Lewis et al., 2020)은 외부 지식을 검색해 LLM 의 사실성을 높인다. 그러나 데이터 사일로와 제한된 구조적 추론 때문에 어려움을 겪는다. GraphRAG (Edge et al., 2025)는 그래프 구조 지식을 받아들여 이 문제를 덜었다. 그리고 기업용 시스템 (Wu et al., 2025; Liang et al., 2025; Wang et al., 2025a)과 LightRAG (Guo et al., 2025b) 같은 효율적인 변형이 나오는 계기가 되었다. 최근 연구는 다양한 그래프 구조로 표현력을 더 높인다 (Luo et al., 2025a; Feng et al., 2026b; Lin et al., 2025; Wang et al., 2025b; Xu et al., 2025; Zhuang et al., 2025). 한편 검색 최적화 쪽에서는 경로 기반 탐색과 가지치기 기법을 탐구한다 (Chen et al., 2026; Gutiérrez et al., 2025; Liu et al., 2025; Wang and Han, 2025; Zhao et al., 2025b; Luo et al., 2025c; Luo et al., 2026; Lee et al., 2025; Dong et al., 2025; Yang et al., 2025b). 이 연구에서는 **end-to-end RL 로 멀티턴 검색 정책을 학습하는 첫 agentic GraphRAG 프레임워크인 Graph-R1 을 제안한다.**"
+      - "Reinforcement Learning for LLMs. 강화학습(RL)은 LLM 의 추론을 강화하는 데 점점 더 많이 쓰인다 (Wu, 2025; Luo et al., 2025b). OpenAI 의 o1/o3/o4 (OpenAI et al., 2024b)가 이를 보여 주었다. DeepSeek-R1 (Guo et al., 2025a)은 그에 견줄 만한 능력에 이르렀고, 확장 가능한 end-to-end 학습을 위해 Group Relative Policy Optimization(GRPO) (Shao et al., 2024)을 도입했다. GRPO 는 여러 다운스트림 과제로 확장되었다 (Ma et al., 2025; Feng et al., 2026a; Jiang et al., 2026). **RL 로 강화한 에이전트는 서로 다른 환경과 멀티턴으로 상호작용하는 데서도 강한 성능을 보였다** (Luo et al., 2025b; Feng et al., 2025; Jin et al., 2025a; Song et al., 2025; Liu et al., 2026). 이는 agentic GraphRAG 프레임워크를 발전시키는 데 RL 이 지닌 잠재력을 부각한다 (Gao et al., 2025)."
+      - fig: "Figure 3: Graph-R1 프레임워크의 개요. 지식 하이퍼그래프 위에서 RL 로 강화한 추론 궤적이다. 에이전트는 생각하기, 그래프 환경에 질의하기, n-ary 사실을 후보 지식으로 검색하기, 사용자 질문에 답하기를 반복해서 결정한다."
+        id: "S2.F3"
+  - heading: "3 Preliminaries"
+    body:
+      - "GraphRAG 파이프라인을 세 단계로 정식화한다."
+      - "(a) Knowledge Graph Construction. 지식 모음 K = {d_1, d_2, …, d_N} 이 주어지면, 목표는 의미 단위 d ∈ K 마다 사실 f_d 를 추출해 하나의 통합 그래프 𝒢_K 로 모으는 것이다."
+      - eq: |-
+          𝒢_K ∼ Σ_{d∈K} π_ext(f_d | d)    (1)
+      - "여기서 π_ext 는 LLM 기반 추출기다. 이 추출기는 d 마다 관계-엔티티 쌍의 집합 f_d = {(r_i, 𝒱_{r_i})} 를 뽑아낸다. r_i 는 관계이고 𝒱_{r_i} = {v_1, …, v_n} 은 엔티티들이다."
+      - "(b) Graph Retrieval. 그래프 검색은 𝒢_K 위에서 벌이는 두 단계 과정으로 정식화한다. (1) 후보 추론 경로를 검색하고 (2) 관련 없는 경로를 가지치기한다. 질의 q 가 주어지면 모델은 먼저 후보 집합 𝒳_q = {x_1, …, x_m} 을 검색하고, 그다음 관련 있는 부분 집합 𝒵_q ⊆ 𝒳_q 를 고른다. 전체 목표는 결합 가능도(joint likelihood)를 최대화하는 것이다."
+      - eq: |-
+          max_θ 𝔼_{𝒵_q ∼ P(𝒵_q | q, 𝒢_K)}
+              [ ∏_{t=1}^{T_x} P_θ(x_t | x_{<t}, q, 𝒢_K) · ∏_{t=1}^{T_z} P_θ(z_t | z_{<t}, 𝒳_q, q) ]    (2)
+      - "여기서 T_x 와 T_z 는 검색한 경로의 수와 고른 경로의 수다."
+      - "(c) Answer Generation. 질의 q 와 고른 경로 𝒵_q 가 주어지면, 답 생성은 그래프 기반 근거에 바탕을 둔 자연어 답 y 를 만든다. 식으로 쓰면 다음과 같다."
+      - eq: |-
+          P(y | q, 𝒢_K) = Σ_{𝒵_q ⊆ 𝒳_q} P(y | q, 𝒵_q) · P(𝒵_q | q, 𝒢_K)    (3)
+      - "여기서 P(y | q, 𝒵_q) 는 생성 가능도이고, P(𝒵_q | q, 𝒢_K) 는 검색-가지치기 분포다."
+      - fig: "Table 1: Graph-R1 의 템플릿. `question` 은 구체적인 사용자 질의로 바뀐다. 검색한 지식은 `<query>…</query>` 뒤의 `<knowledge>…</knowledge>` 안에 놓인다."
+        id: "S3.T1"
+      - "You are a helpful assistant. Answer the given question. You can query from knowledge base provided to you to answer the question. You can query knowledge as many times as you want. You must first conduct reasoning inside `<think>…</think>`. If you need to query knowledge, you can set a query statement between `<query>…</query>` to query from knowledge base after `<think>…</think>`. When you have the final answer, you can output the answer inside `<answer>…</answer>`. Question: `question`. Assistant:"
+  - heading: "4 Methodology: Graph-R1"
+    body:
+      - "이 절에서는 Figure 3 에 보인 Graph-R1 을 소개한다. **에이전트 초기화, 멀티턴 그래프 상호작용, 결과 지향(outcome-directed) end-to-end RL 최적화**를 차례로 다룬다."
+      - attach: figure
+      - h: "4.1 Agent Initialization"
+      - "Graph-R1 은 LLM 이 구동하는 에이전트를 쓴다. q 가 주어지면 이 에이전트는 지식 하이퍼그래프 환경 𝒢_H, 행동 공간 𝒜, 상태 공간 𝒮, 답 목표 y_q 로 초기화된다."
+      - "Graph Environment 𝒢_H. 주어진 도메인 지식 K = {d_1, d_2, …, d_N} 에서 지식 하이퍼그래프 𝒢_H 를 구축하는 가벼운 방법을 제안한다. **청크 단위 d ∈ K 마다 LLM 기반 추출기 π_ext 가 n-ary 관계 사실 m 개를 찾아낸다.** 사실 하나는 의미 조각(semantic segment) h_i 와 거기에 참여하는 엔티티의 집합 𝒱_{h_i} = {v_1, …, v_n} 으로 이루어진다. 그다음 공유 인코더 φ(·) 로 엔티티와 관계 모두의 의미 임베딩을 생성한다."
+      - eq: |-
+          𝒢_H = (V, E_H, φ),  where  π_ext(d) → {(h_i, 𝒱_{h_i})}_{i=1}^{m},
+          and  φ(v) = Enc(v),  φ(h_i) = Enc(h_i)    (4)
+      - "여기서 **h_i 하나하나가 하이퍼엣지 h_i ∈ E_H 를 정의하며, 이 하이퍼엣지는 자신과 연관된 엔티티 𝒱_{h_i} 를 v ∈ V 로서 잇는다.** 이렇게 얻은 하이퍼그래프 𝒢_H 는 n-ary 관계를 풍부한 의미 근거와 함께 담는다."
+      - "The Agent Action Space 𝒜. Graph-R1 에서 **에이전트의 행동 a_t ∈ 𝒜 하나는 하위 행동 넷으로 이루어진다.** Thinking a_t^think 는 추론을 이어 갈지 끝낼지 정한다. Query Generation a_t^query 는 검색 질의를 만든다. Graph Retrieval a_t^ret 는 하이퍼그래프에서 관련 지식을 꺼낸다. Answering a_t^ans 는 추론이 끝나면 최종 응답을 만든다."
+      - "에이전트의 행동 a_t 는 두 가지 꼴로 구성되며, 결합 행동의 로그 가능도 log π(a_t | s_t) 는 다음과 같이 정의한다."
+      - eq: |-
+          log π(a_t | s_t) =
+            log 𝒢_H(a_t^ret | s_t, a_t^think, a_t^query) + log π(a_t^query | s_t, a_t^think) + log π(a_t^think | s_t),
+                if a_t^think → continue
+            log π(a_t^ans | s_t, a_t^think) + log π(a_t^think | s_t),
+                if a_t^think → terminate    (5)
+      - "여기서 에이전트는 스텝마다 먼저 Thinking 을 한다. 그다음 추론을 이어 가는 쪽(Query Generation 과 Graph Retrieval)과 Answering 으로 끝내는 쪽 가운데 하나를 고른다."
+      - "The Agent State Space 𝒮 and Target y_q. 스텝 t 마다 상태 s_t ∈ 𝒮 는 s_t = (s_1, a_1, …, a_{t−1}) 로 정의하며, s_1 은 입력 질의 q 로 초기화한다. 종료 행동 a_T 가 나오면 에이전트는 최종 상태 s_T 에 이르고, q 에 답하는 y_q ∼ a_T^ans 를 낸다. 여기서 T 는 추론 스텝의 총수다."
+      - "Proposition 1. **그래프 구조 지식은 표현이 더 풍부해서 에이전트의 정확도를 높인다.**"
+      - "정량적인 실험 결과는 5.2절에, 정성적인 증명은 부록 B.1 에 있다. ∎"
+      - fig: "Figure 4: Qwen2.5 (1.5B, 3B, 7B)를 기반으로 한 스텝별 F1 점수. Graph-R1 이 baseline 들과 GPT-4o-mini 변형들을 앞선다."
+        id: "S4.F4"
+      - h: "4.2 Reasoning via Multi-turn Graph Interaction"
+      - "**추론을 에이전트 π_θ 와 하이퍼그래프 𝒢_H 사이의 멀티턴 상호작용으로 모델링한다.** 먼저 Table 1 의 프롬프트로 움직이는 스텝별 정책 π_θ(· | s_t) 를 정의한다. 그다음 a_t^query 를 바탕으로 지식 𝒢_H(a_t^ret | ·, a_t^query) 를 검색하는 방법을 설명한다. 마지막으로 P(y_q | ·) 를 최적화하는 목표를 제시한다."
+      - "Modeling the Step-wise Reasoning Policy. 추론 스텝 t 마다 LLM 은 구조화된 출력을 생성해 에이전트의 행동을 제어한다. 이 출력은 세 부분으로 이루어진다. (i) 성찰(thinking reflection) a_t^think 는 현재 상태를 요약하고, 모자랄 수 있는 지식을 짚는다. (ii) 구성 지시자(composition indicator) α_t ∈ 𝒜_type = {(query, retrieve), (answer)} 는 하위 행동의 구조를 정한다. (iii) 내용 출력 a_t^out ∈ 𝒜_content 는 검색 질의이거나 최종 답이다. 이 의사결정 과정을 에이전트 상태 s_t ∈ 𝒮 에 조건을 둔 계층적 정책으로 모델링한다. 정책은 다음과 같이 인수분해된다."
+      - eq: |-
+          π_θ(a_t^think, α_t, a_t^out | s_t) =
+              π_θ(a_t^out | α_t, a_t^think, s_t) · π_θ(α_t | a_t^think, s_t) · π_θ(a_t^think | s_t)    (6)
+      - "여기서 π_θ 는 LLM 을 파라미터로 삼는 정책이다. 이 정책은 서로 맞물린 세 가지 행동을 북돋운다. 지식이 충분한지 평가하는 성찰 a_t^think 를 생성하고, 탐색과 종료 사이의 균형을 잡도록 α_t 를 고르고, 검색을 진전시키는 a_t^query 나 바로 답이 되는 a_t^ans 를 a_t^out 으로 내는 것이다."
+      - "Knowledge Interaction via Hypergraph Retrieval. 추론하는 LLM 이 질의 a_t^query 를 생성하면, 하이퍼그래프 𝒢_H = (V, E_H) 에서 관련 지식 a_t^ret 를 검색한다. **검색은 두 경로로 이루어진다. 엔티티 기반 검색과 하이퍼엣지 직접 검색이다.** 그렇게 얻은 n-ary 관계 사실들은 순위 기반 융합(rank-based fusion)으로 합쳐서 뒤따르는 추론에 쓴다."
+      - "(i) Entity-based Hyperedge Retrieval. 먼저 질의에서 추출한 엔티티 V_{a_t^query} 와의 유사도를 기준으로 상위 엔티티의 집합을 찾는다. 그리고 검색한 엔티티 가운데 어느 하나에라도 이어진 하이퍼엣지를 모은다."
+      - eq: |-
+          ℛ_V(a_t^query) = argmax^{k_V}_{v∈V} ( sim(φ(V_{a_t^query}), φ(v)) ),
+          and  ℱ_V* = ∪_{v_i ∈ ℛ_V} {(e_H, V_{e_H}) | v_i ∈ V_{e_H}, e_H ∈ E_H}    (7)
+      - "여기서 φ(V_{a_t^query}) 는 a_t^query 에서 추출한 엔티티들의 임베딩을 모은 것이고, φ(v) 는 엔티티 임베딩이다. k_V 는 검색하는 엔티티의 수이고, V_{e_H} 는 하이퍼엣지 e_H 의 엔티티 집합이다."
+      - "(ii) Direct Hyperedge Retrieval. 이와 나란히, 질의와 하이퍼엣지 사이의 유사도를 기준으로 하이퍼엣지를 직접 검색하고, 거기에 딸린 관계 사실을 모은다."
+      - eq: |-
+          ℛ_H(a_t^query) = argmax^{k_H}_{e_H∈E_H} ( sim(φ(a_t^query), φ(e_H)) ),
+          and  ℱ_H* = ∪_{e_i ∈ ℛ_H} {(e_i, V_{e_i}) | V_{e_i} ⊆ V}    (8)
+      - "여기서 φ(a_t^query) 는 질의 임베딩이고, φ(e_H) 는 하이퍼엣지 임베딩이다. k_H 는 검색하는 하이퍼엣지의 수이고, V_{e_i} 는 하이퍼엣지 e_i 의 엔티티 집합이다."
+      - "(iii) Fusion via Reciprocal Rank Aggregation. 최종 지식 집합을 만들려고, **두 검색 경로의 결과를 하이퍼엣지 위의 reciprocal rank aggregation(순위의 역수를 더하는 집계)으로 합친다.**"
+      - eq: |-
+          a_t^ret = ℱ*_{a_t^query} = Top-k( ℱ_V* ∪ ℱ_H*,  Score(f) = 1/r_V + 1/r_H )    (9)
+      - "여기서 r_V 와 r_H 는 n-ary 관계 사실 f 가 각각 ℱ_V* 와 ℱ_H* 에서 차지하는 순위다(없으면 ∞ 로 둔다). k 는 에이전트에 돌려주는 검색 사실 a_t^ret 의 수다."
+      - "Optimization Objective for Agent Trajectories. 에이전트의 목표는 충실하고 문맥에 근거한 답 y_q 를 내는 추론 궤적(trajectory) τ ∈ 𝒯_q 를 학습하는 것이다. 궤적 τ = ((s_1, a_1), (s_2, a_2), …, (s_T, a_T)) 하나는 𝒢_H 위에서 실행한 행동의 열이며, 목표는 다음과 같이 정의한다."
+      - eq: |-
+          max_θ 𝔼_{τ ∼ π_θ(𝒯_q | q; 𝒢_H)} [ log P(y_q | τ) ]    (10)
+      - "여기서 P(y_q | τ) 는 궤적 τ 아래에서 정답 y_q ∼ a_t^ans 가 나올 가능도다. 이 목표는 π_θ 를 답과 일관된 추론 쪽으로 이끈다."
+      - "Proposition 2. **그래프 환경과의 멀티턴 상호작용은 검색 효율을 높인다.**"
+      - "정량적인 실험 결과는 5.5절에, 정성적인 증명은 부록 B.2 에 있다. ∎"
+      - h: "4.3 Outcome-directed End-to-end RL Optimization"
+      - "추론 정책 π_θ 가 충실하고 구조가 잘 잡힌 답을 생성하도록 최적화하려고, **Group Relative Policy Optimization(GRPO) (Shao et al., 2024)에 바탕을 둔 end-to-end 강화학습 목표 𝒥_GRPO(θ) 를 채택하고, 결과 지향 보상 함수 R(τ) 를 설계한다.**"
+      - table:
+          caption: "Table 2: 주요 결과. 최고 값은 굵게 적었다. 방법 이름 앞의 아이콘은 각각 프롬프트 엔지니어링, 학습, 지식과 상호작용하지 않음, 청크 기반 지식, 그래프 기반 지식을 뜻한다."
+          head:
+            [
+              "",
+              "Method",
+              "2Wiki. · F1",
+              "2Wiki. · G-E",
+              "HotpotQA · F1",
+              "HotpotQA · G-E",
+              "Musique · F1",
+              "Musique · G-E",
+              "NQ · F1",
+              "NQ · G-E",
+              "PopQA · F1",
+              "PopQA · G-E",
+              "TriviaQA · F1",
+              "TriviaQA · G-E",
+              "Avg. · EM",
+              "Avg. · F1",
+              "Avg. · R-S",
+              "Avg. · G-E",
+            ]
+          rows:
+            - [
+                "GPT-4o-mini",
+                "NaiveGeneration",
+                "17.03",
+                "74.86",
+                "31.79",
+                "78.48",
+                "11.45",
+                "76.61",
+                "21.59",
+                "84.64",
+                "25.95",
+                "**72.75**",
+                "47.73",
+                "83.33",
+                "11.36",
+                "25.92",
+                "-",
+                "78.45",
+              ]
+            - [
+                "GPT-4o-mini",
+                "StandardRAG",
+                "**22.31**",
+                "73.02",
+                "**46.70**",
+                "**81.88**",
+                "17.31",
+                "74.93",
+                "**26.85**",
+                "84.55",
+                "**30.58**",
+                "69.42",
+                "**48.55**",
+                "84.63",
+                "**18.10**",
+                "**32.05**",
+                "52.68",
+                "78.07",
+              ]
+            - [
+                "GPT-4o-mini",
+                "GraphRAG",
+                "16.02",
+                "72.81",
+                "31.67",
+                "77.37",
+                "15.14",
+                "74.43",
+                "20.31",
+                "82.36",
+                "20.92",
+                "65.88",
+                "45.13",
+                "82.76",
+                "12.50",
+                "24.87",
+                "32.48",
+                "75.94",
+              ]
+            - [
+                "GPT-4o-mini",
+                "LightRAG",
+                "16.59",
+                "71.94",
+                "30.70",
+                "73.42",
+                "14.39",
+                "73.75",
+                "19.09",
+                "80.20",
+                "20.47",
+                "67.76",
+                "40.18",
+                "81.60",
+                "9.77",
+                "23.57",
+                "47.42",
+                "74.78",
+              ]
+            - [
+                "GPT-4o-mini",
+                "PathRAG",
+                "12.42",
+                "67.19",
+                "23.12",
+                "71.81",
+                "11.49",
+                "69.94",
+                "20.01",
+                "81.99",
+                "15.65",
+                "60.58",
+                "37.44",
+                "80.94",
+                "7.03",
+                "20.02",
+                "46.71",
+                "72.08",
+              ]
+            - [
+                "GPT-4o-mini",
+                "HippoRAG2",
+                "16.27",
+                "68.78",
+                "31.78",
+                "76.43",
+                "12.37",
+                "73.05",
+                "24.56",
+                "**84.65**",
+                "21.10",
+                "63.31",
+                "46.86",
+                "83.55",
+                "13.80",
+                "25.49",
+                "36.41",
+                "74.96",
+              ]
+            - [
+                "GPT-4o-mini",
+                "HyperGraphRAG",
+                "21.14",
+                "**76.76**",
+                "37.46",
+                "80.50",
+                "**20.40**",
+                "**79.29**",
+                "22.95",
+                "81.22",
+                "29.48",
+                "70.55",
+                "44.95",
+                "**85.20**",
+                "13.15",
+                "29.40",
+                "**61.82**",
+                "**78.92**",
+              ]
+            - [
+                "Qwen2.5-1.5B-Instruct",
+                "NaiveGeneration",
+                "7.78",
+                "49.13",
+                "4.27",
+                "45.77",
+                "2.35",
+                "46.63",
+                "6.03",
+                "46.74",
+                "10.06",
+                "42.67",
+                "8.10",
+                "52.92",
+                "1.17",
+                "6.43",
+                "-",
+                "47.31",
+              ]
+            - [
+                "Qwen2.5-1.5B-Instruct",
+                "StandardRAG",
+                "11.46",
+                "55.38",
+                "9.93",
+                "52.91",
+                "3.18",
+                "39.46",
+                "11.39",
+                "59.73",
+                "13.08",
+                "50.29",
+                "17.43",
+                "60.52",
+                "5.73",
+                "11.08",
+                "52.84",
+                "53.05",
+              ]
+            - [
+                "Qwen2.5-1.5B-Instruct",
+                "SFT",
+                "13.26",
+                "34.72",
+                "13.61",
+                "38.93",
+                "5.14",
+                "28.50",
+                "11.56",
+                "46.61",
+                "15.61",
+                "31.35",
+                "26.18",
+                "46.66",
+                "9.83",
+                "14.23",
+                "-",
+                "37.80",
+              ]
+            - [
+                "Qwen2.5-1.5B-Instruct",
+                "R1",
+                "26.28",
+                "47.48",
+                "20.07",
+                "44.43",
+                "4.84",
+                "39.12",
+                "16.75",
+                "45.95",
+                "21.36",
+                "44.50",
+                "34.78",
+                "48.59",
+                "14.19",
+                "20.68",
+                "-",
+                "45.01",
+              ]
+            - [
+                "Qwen2.5-1.5B-Instruct",
+                "Search-R1",
+                "28.43",
+                "60.61",
+                "39.99",
+                "64.16",
+                "4.69",
+                "39.32",
+                "20.26",
+                "59.93",
+                "39.63",
+                "58.19",
+                "44.16",
+                "63.01",
+                "23.18",
+                "29.53",
+                "50.45",
+                "57.54",
+              ]
+            - [
+                "Qwen2.5-1.5B-Instruct",
+                "R1-Searcher",
+                "28.01",
+                "58.81",
+                "**41.50**",
+                "61.54",
+                "6.26",
+                "38.31",
+                "**36.86**",
+                "**60.79**",
+                "38.37",
+                "56.02",
+                "42.57",
+                "61.24",
+                "23.70",
+                "32.26",
+                "50.68",
+                "56.12",
+              ]
+            - [
+                "Qwen2.5-1.5B-Instruct",
+                "Graph-R1 (ours)",
+                "**35.13**",
+                "**65.73**",
+                "40.62",
+                "**65.30**",
+                "**28.28**",
+                "**58.82**",
+                "35.62",
+                "59.13",
+                "**43.55**",
+                "**66.46**",
+                "**57.36**",
+                "**70.83**",
+                "**31.90**",
+                "**40.09**",
+                "**59.35**",
+                "**64.38**",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "NaiveGeneration",
+                "7.59",
+                "55.00",
+                "11.16",
+                "53.75",
+                "3.67",
+                "54.00",
+                "8.90",
+                "57.18",
+                "10.89",
+                "49.08",
+                "10.89",
+                "48.16",
+                "3.26",
+                "8.85",
+                "-",
+                "52.86",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "StandardRAG",
+                "12.52",
+                "60.01",
+                "15.41",
+                "62.51",
+                "2.92",
+                "50.40",
+                "10.69",
+                "65.13",
+                "14.70",
+                "57.25",
+                "21.92",
+                "68.43",
+                "3.39",
+                "13.03",
+                "52.69",
+                "60.62",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "SFT",
+                "12.40",
+                "52.31",
+                "16.48",
+                "51.35",
+                "5.04",
+                "51.31",
+                "11.23",
+                "58.20",
+                "16.95",
+                "46.42",
+                "33.02",
+                "59.98",
+                "9.64",
+                "15.85",
+                "-",
+                "53.26",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "R1",
+                "28.45",
+                "56.92",
+                "25.33",
+                "55.38",
+                "8.07",
+                "47.53",
+                "21.51",
+                "55.11",
+                "27.11",
+                "48.65",
+                "47.91",
+                "60.74",
+                "19.66",
+                "26.40",
+                "-",
+                "54.06",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "Search-R1",
+                "38.04",
+                "54.39",
+                "43.84",
+                "69.32",
+                "7.65",
+                "46.43",
+                "37.96",
+                "52.90",
+                "38.67",
+                "63.74",
+                "47.99",
+                "60.37",
+                "28.65",
+                "35.69",
+                "49.99",
+                "57.86",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "R1-Searcher",
+                "23.50",
+                "55.86",
+                "42.44",
+                "64.60",
+                "12.81",
+                "50.07",
+                "36.53",
+                "63.33",
+                "40.18",
+                "66.23",
+                "54.00",
+                "60.52",
+                "27.08",
+                "34.91",
+                "49.98",
+                "60.10",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "Graph-R1 (ours)",
+                "**57.56**",
+                "**76.45**",
+                "**56.75**",
+                "**77.46**",
+                "**40.51**",
+                "**67.84**",
+                "**44.75**",
+                "**69.92**",
+                "**45.65**",
+                "**71.27**",
+                "**62.31**",
+                "**75.01**",
+                "**42.45**",
+                "**51.26**",
+                "**60.19**",
+                "**72.99**",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "NaiveGeneration",
+                "12.25",
+                "66.75",
+                "16.58",
+                "65.31",
+                "4.06",
+                "65.47",
+                "13.00",
+                "69.56",
+                "12.82",
+                "60.50",
+                "24.51",
+                "72.65",
+                "3.12",
+                "13.87",
+                "-",
+                "66.71",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "StandardRAG",
+                "12.75",
+                "60.06",
+                "21.10",
+                "66.13",
+                "4.53",
+                "59.84",
+                "15.97",
+                "70.49",
+                "16.10",
+                "60.86",
+                "24.90",
+                "73.71",
+                "5.34",
+                "15.89",
+                "52.67",
+                "65.18",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "SFT",
+                "20.28",
+                "63.85",
+                "27.59",
+                "65.65",
+                "10.02",
+                "63.50",
+                "19.02",
+                "68.19",
+                "27.93",
+                "56.31",
+                "39.21",
+                "70.25",
+                "15.57",
+                "24.01",
+                "-",
+                "64.63",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "R1",
+                "30.99",
+                "59.19",
+                "37.05",
+                "60.12",
+                "14.53",
+                "49.39",
+                "28.45",
+                "57.63",
+                "30.35",
+                "53.38",
+                "57.33",
+                "66.73",
+                "25.91",
+                "33.12",
+                "-",
+                "57.74",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "Search-R1",
+                "41.29",
+                "70.26",
+                "50.85",
+                "73.85",
+                "22.35",
+                "57.68",
+                "45.88",
+                "67.58",
+                "50.76",
+                "66.08",
+                "65.98",
+                "76.15",
+                "38.54",
+                "46.19",
+                "51.60",
+                "68.60",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "R1-Searcher",
+                "33.96",
+                "69.61",
+                "46.36",
+                "74.56",
+                "16.63",
+                "59.05",
+                "44.93",
+                "68.54",
+                "47.12",
+                "66.74",
+                "64.76",
+                "75.95",
+                "34.51",
+                "42.29",
+                "51.26",
+                "69.08",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "Graph-R1 (ours)",
+                "**65.04**",
+                "**82.42**",
+                "**62.69**",
+                "**80.03**",
+                "**46.17**",
+                "**71.42**",
+                "**49.87**",
+                "**70.97**",
+                "**51.22**",
+                "**73.43**",
+                "**71.93**",
+                "**79.11**",
+                "**48.57**",
+                "**57.82**",
+                "**60.40**",
+                "**76.23**",
+              ]
+      - "End-to-end RL Objective 𝒥_GRPO(θ). 데이터셋의 질문 q ∈ 𝒟_Q 가 주어지면, 에이전트는 지식 하이퍼그래프 𝒢_H 와 상호작용해 멀티턴 추론 궤적의 그룹 {τ_i}_{i=1}^{N} ⊆ 𝒯_q 를 생성한다. 여기서 τ_i = ((s_1^(i), a_1^(i)), …, (s_T^(i), a_T^(i))) 하나하나는 환경에서 샘플링한 상태-행동 쌍의 열이다. 정책 π_θ 는 GRPO 기반 목표로 최적화한다."
+      - eq: |-
+          𝒥_GRPO(θ) = 𝔼_{[ s_1 ∼ {ℙ(q) | q ∈ 𝒟_Q},  {τ_i}_{i=1}^{N} ∼ π_{θ_old}(𝒯_q | s_1; 𝒢_H) ]}
+              [ (1/N) Σ_{i=1}^{N} (1/|τ_i|) Σ_{t=1}^{|τ_i|} min( ρ_θ(a_t^(i)) Â(τ_i),  clip(ρ_θ(a_t^(i)), 1 ± ε) Â(τ_i) )
+                − β 𝔻_KL(π_θ ‖ π_ref) ],    (11)
+          where  ρ_θ(a_t^(i)) = π_θ(a_t^(i) | s_{t−1}^(i); 𝒢_H) / π_{θ_old}(a_t^(i) | s_{t−1}^(i); 𝒢_H),
+          and  Â(τ_i) = ( R(τ_i) − mean({R(τ_j)}_{j=1}^{N}) ) / F_norm({R(τ_j)}_{j=1}^{N})
+      - "여기서 π_θ 는 현재 정책이고, π_{θ_old} 는 샘플링에 쓴 행동 정책(behavior policy)이다. importance ratio ρ_θ(a_t^(i)) 는 분포 이동을 보정한다. advantage Â(τ_i) 는 스케일링 함수 F_norm(·) (예: 표준편차)로 보상을 정규화한다. clip(·) 연산자는 정책이 움직이는 폭을 묶어서 갱신을 안정시킨다. KL 항 𝔻_KL(π_θ ‖ π_ref) 는 정책을 기준 정책 π_ref 쪽으로 규제하고, β 가 그 세기를 조절한다. 이 목표는 𝒢_H 위에서 보상이 높고 안정적인 추론을 북돋운다."
+      - "Outcome-directed Reward Function R(τ). 결과 요건을 맞추려고 **보상 함수 R(τ) 를 두 부분으로 정의한다. 형식 보상(format reward) R_format(τ) 와 답 보상(answer reward) R_answer(a_T^ans) 다.** 둘은 신중한 검색과 정확한 답 생성을 함께 북돋운다."
+      - "(i) Format Reward. 형식 보상 R_format(τ) 는 에이전트가 의도한 추론 구조를 따르도록 북돋운다. 스텝 (s_t, a_t) 마다 출력에 형식을 갖춘 블록 (a_t^think, α_t, a_t^out) 이 들어 있는지 검사한다. 유효한 스텝 하나는 보상 0.5 를 받고, 전체 상한은 1.0 이다."
+      - eq: |-
+          R_format(τ) = min( 1.0,  0.5 · Σ_{t=1}^{T} 𝕀{(a_t^think, α_t, a_t^out)} )    (12)
+      - "여기서 𝕀{·} 는 지시 함수이며, 스텝의 출력이 기대한 형식과 맞으면 1 을 돌려준다."
+      - "(ii) Answer Reward. 답 보상 R_answer(a_T^ans) 는 생성한 답 a_T^ans 가 의미상 맞는지를 잰다. 생성한 답을 정답 y_q* 와 견주어 토큰 수준 F1 점수를 구하고, 그 값이 R_answer(a_T^ans) 다."
+      - "(iii) Overall Outcome Reward. 추론 궤적 τ 의 전체 보상은 다음과 같이 정의한다."
+      - eq: |-
+          R(τ) = −1.0 + R_format(τ) + 𝕀{R_format(τ) = 1.0} · R_answer(a_T^ans)    (13)
+      - "여기서 a_T^ans ∈ τ 다. 이 식은 **형식이 구조적으로 유효할 때만 답의 정확성에 보상을 주도록 보장한다.**"
+      - "Proposition 3. **End-to-end RL 은 그래프 기반 지식과 언어 사이의 간극을 메운다.**"
+      - "정량적인 실험 결과는 5.6절에, 정성적인 증명은 부록 B.3 에 있다. ∎"
+  - heading: "5 Experiments"
+    body:
+      - "이 절은 실험 설정, 주요 결과, 분석을 제시한다. 다음 연구 질문(RQ)에 답한다. RQ1: Graph-R1 은 다른 방법을 앞서는가? RQ2: Graph-R1 의 주요 구성 요소는 제 몫을 하는가, 그리고 비교 분석 결과는 어떤가? RQ3-5: 구축 비용, 검색 효율, 생성 품질은 어떤가?"
+      - h: "5.1 Experimental Setup"
+      - "Datasets. Graph-R1 의 성능을 평가하려고 **표준 RAG 데이터셋 여섯 개** (Jin et al., 2025b)에서 실험한다. 2WikiMultiHopQA (2Wiki.) (Ho et al., 2020), HotpotQA (Yang et al., 2018), Musique (Trivedi et al., 2022), Natural Questions (NQ) (Kwiatkowski et al., 2019), PopQA (Mallen et al., 2023), TriviaQA (Joshi et al., 2017)다. 자세한 내용은 부록 D 에 있다."
+      - "Baselines. Graph-R1 을 주로 NaiveGeneration, StandardRAG (Lewis et al., 2020), SFT (Zheng et al., 2024), R1 (Shao et al., 2024), Search-R1 (Jin et al., 2025a), R1-Searcher (Song et al., 2025)와 비교한다. 비교는 **Qwen2.5 (Qwen et al., 2025)의 세 가지 크기인 1.5B, 3B, 7B 에서** 한다. 참고용으로 GPT-4o-mini (OpenAI et al., 2024a) 기반의 GraphRAG (Edge et al., 2025), LightRAG (Guo et al., 2025b), PathRAG (Chen et al., 2026), HippoRAG2 (Gutiérrez et al., 2025), HyperGraphRAG (Luo et al., 2025a)와도 비교한다. 자세한 내용은 부록 E 에 있다."
+      - "Evaluation Metrics. Graph-R1 과 baseline 을 **지표 넷으로 평가한다. Exact Match (EM), F1, Retrieval Similarity (R-S), Generation Evaluation (G-E)다.** 넷을 합치면 답의 정확성, 검색 관련성, 전반적인 생성 품질을 평가할 수 있다. 이 지표들은 프레임워크의 검색 구성 요소와 생성 구성 요소를 모두 포괄적으로 평가한다. 자세한 내용은 부록 F 에 있다."
+      - "Implementation Details. Graph-R1 과 GraphRAG baseline 들의 지식 구축에는 GPT-4o-mini 를 쓴다. 검색에는 모든 변형에서 bge-large-en-v1.5 (Chen et al., 2023)를 쓴다. 모든 실험은 NVIDIA A100 GPU (80GB) 4장에서 같은 학습 · 추론 설정으로 수행한다. 자세한 내용은 부록 G 에 있다."
+      - fig: "Figure 5: (a) Graph-R1 의 ablation study. (b–f) 지식 표현의 종류, RAG 데이터셋, 모델 파라미터, Qwen 버전, RL 알고리즘에 따른 성능 비교."
+        id: "S5.F5"
+      - table:
+          caption: "Figure 5(a): Ablation Study"
+          head:
+            [
+              "",
+              "Method",
+              "2Wiki. · EM",
+              "2Wiki. · F1",
+              "2Wiki. · R-S",
+              "2Wiki. · G-E",
+              "HotpotQA · EM",
+              "HotpotQA · F1",
+              "HotpotQA · R-S",
+              "HotpotQA · G-E",
+              "Avg. · EM",
+              "Avg. · F1",
+              "Avg. · R-S",
+              "Avg. · G-E",
+            ]
+          rows:
+            - [
+                "Qwen2.5-3B-Instruct",
+                "Graph-R1",
+                "**50.00**",
+                "**57.56**",
+                "**55.78**",
+                "**76.45**",
+                "**50.78**",
+                "**56.75**",
+                "**54.74**",
+                "**77.46**",
+                "**50.39**",
+                "**57.16**",
+                "**55.26**",
+                "**76.96**",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "w/o K.C.",
+                "36.33",
+                "44.94",
+                "53.46",
+                "65.83",
+                "40.63",
+                "47.27",
+                "53.23",
+                "72.69",
+                "38.48",
+                "46.11",
+                "53.35",
+                "69.26",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "w/o M.I.",
+                "21.88",
+                "34.34",
+                "54.70",
+                "66.59",
+                "30.86",
+                "37.64",
+                "53.34",
+                "64.75",
+                "26.37",
+                "35.99",
+                "54.02",
+                "65.67",
+              ]
+            - [
+                "Qwen2.5-3B-Instruct",
+                "w/o R.L.",
+                "0.78",
+                "8.91",
+                "10.16",
+                "47.14",
+                "5.47",
+                "12.56",
+                "14.44",
+                "58.60",
+                "3.13",
+                "10.74",
+                "12.30",
+                "52.87",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "Graph-R1",
+                "**55.47**",
+                "**65.04**",
+                "**55.24**",
+                "**82.42**",
+                "**57.03**",
+                "**62.69**",
+                "**56.27**",
+                "**80.03**",
+                "**56.25**",
+                "**63.87**",
+                "**55.76**",
+                "**81.23**",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "w/o K.C.",
+                "44.14",
+                "51.81",
+                "54.10",
+                "75.90",
+                "49.22",
+                "55.93",
+                "54.14",
+                "76.78",
+                "46.68",
+                "53.87",
+                "54.12",
+                "76.34",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "w/o M.I.",
+                "37.50",
+                "44.78",
+                "54.54",
+                "69.98",
+                "40.63",
+                "47.04",
+                "54.58",
+                "69.63",
+                "39.07",
+                "45.91",
+                "54.56",
+                "69.81",
+              ]
+            - [
+                "Qwen2.5-7B-Instruct",
+                "w/o R.L.",
+                "0.00",
+                "18.25",
+                "54.63",
+                "75.81",
+                "3.12",
+                "17.33",
+                "53.80",
+                "78.92",
+                "1.56",
+                "17.79",
+                "54.22",
+                "77.37",
+              ]
+      - h: "5.2 Main Results (RQ1)"
+      - "Table 2 가 보이듯 서로 다른 기반 모델에서 Graph-R1 을 baseline 들과 비교했고, **Graph-R1 이 모든 baseline 을 일관되게 앞선다**는 것을 관찰했다. 여기에 더해 핵심 관찰이 둘 있다."
+      - "RL Unlocks the Power of Graph Representations. 프롬프트만 쓰는 GraphRAG 방법은 StandardRAG 보다 못한 경우가 많다. **그래프 구조만으로는 충분하지 않다**는 뜻이다. Graph-R1 은 멀티턴 RL 최적화로 구조적 신호를 온전히 활용한다. **Qwen2.5-7B-Instruct 에서 F1 57.28 에 이르러 StandardRAG (32.05), HyperGraphRAG (29.40), Search-R1 (46.19)을 넘어선다.**"
+      - "Larger Base Model Further Enhances Performance. 기반 모델의 크기가 1.5B 에서 3B, 7B 로 커질수록 **Graph-R1 의 F1 점수는 40.09, 51.26, 57.82 로 꾸준히 오른다.** 또한 Search-R1 과 R1-Searcher 같은 다른 RL 강화 baseline 과의 격차도 갈수록 뚜렷해진다. 큰 모델일수록 그래프 구조와 RL 사이의 시너지를 더 잘 활용한다는 것을 보여 준다."
+      - h: "5.3 Ablation Study and Comparative Analysis (RQ2)"
+      - "Figure 6 은 ablation study 와 비교 분석을 보인다."
+      - "Ablation Study. Graph-R1 의 핵심 구성 요소 셋, 곧 지식 구축(K.C.), 멀티턴 상호작용(M.I.), 강화학습(R.L.)을 하나씩 빼서 각각의 기여를 평가한다. Figure 5(a) 가 보이듯 **어느 모듈을 빼도 성능이 떨어진다.**"
+      - "Comparison with Different Knowledge Representations. Figure 4 와 Figure 5(b) 가 보이듯 외부 지식이 없는 모델(초록)이 가장 나쁘다. RL 을 붙인 청크 기반 지식(파랑)은 그보다 낫지만, 이항 관계를 쓰는 그래프 기반 방법(분홍)에는 여전히 못 미친다. **RL 을 붙인 하이퍼그래프 기반 지식(빨강)이 가장 높은 상한에 이른다.** RL 과 결합할 때 지식 표현이 강할수록 성능 잠재력이 높아진다는 것을 보여 준다."
+      - "Comparison across Datasets and Base Models. Figure 5(c) 와 Figure 5(d) 가 보이듯 Graph-R1 은 서로 다른 데이터셋과 파라미터 크기에 걸쳐 baseline 을 일관되게 앞서며, 확장성이 좋다는 것을 보여 준다. 흥미롭게도 Figure 5(e) 는 이미 RL 로 잘 학습된 Qwen3 (4B) (Yang et al., 2025a) 위에서 Graph-R1 을 학습하면 **모델이 자기 내부 추론에 지나치게 기대는 경향이 있음**을 보인다. 출발점은 더 높지만 **전체 성능 상한은 조금 낮아 보인다.**"
+      - "Comparison with Different RL Algorithms. Figure 5(f) 는 서로 다른 RL 전략을 비교한다. **GRPO 는 REINFORCE++ (Hu et al., 2025)와 PPO (Schulman et al., 2017)를 크게 앞서며 가장 높은 F1 을 낸다.** GRPO 가 더 안정적인 학습과 더 강한 멀티턴 그래프 추론을 돕는다는 것을 확인해 준다. 그래서 GRPO 는 agentic GraphRAG 모델을 학습하는 데 알맞은 선택이다."
+      - fig: "Figure 6: (a) 2Wiki. 에서의 시간 · 비용 비교. (b) 생성 평가."
+        id: "S5.F6"
+      - table:
+          caption: "Figure 6(a): 2Wiki. 에서의 시간 · 비용 비교."
+          head:
+            [
+              "Method",
+              "Knowledge Construction · TP1KT",
+              "Knowledge Construction · CP1MT",
+              "Knowledge Construction · #Node",
+              "Knowledge Construction · #Edge",
+              "Retrieval & Generation · TPQ",
+              "Retrieval & Generation · CP1KQ",
+              "Retrieval & Generation · F1",
+            ]
+          rows:
+            - [
+                "NaiveGeneration",
+                "0 s",
+                "0 $",
+                "-",
+                "-",
+                "3.7 s",
+                "0.16 $",
+                "17.0",
+              ]
+            - ["StandardRAG", "0 s", "0 $", "-", "-", "4.1 s", "1.35 $", "22.3"]
+            - [
+                "GraphRAG",
+                "8.04 s",
+                "3.35 $",
+                "7,771",
+                "4,863",
+                "7.4 s",
+                "3.97 $",
+                "16.0",
+              ]
+            - [
+                "LightRAG",
+                "6.84 s",
+                "4.07 $",
+                "59,197",
+                "24,596",
+                "12.2 s",
+                "8.11 $",
+                "16.6",
+              ]
+            - [
+                "PathRAG",
+                "6.84 s",
+                "4.07 $",
+                "59,197",
+                "24,596",
+                "15.8 s",
+                "8.28 $",
+                "12.4",
+              ]
+            - [
+                "HippoRAG2",
+                "3.25 s",
+                "1.26 $",
+                "11,819",
+                "40,654",
+                "8.8 s",
+                "7.68 $",
+                "16.3",
+              ]
+            - [
+                "HyperGraphRAG",
+                "6.76 s",
+                "4.14 $",
+                "173,575",
+                "114,426",
+                "9.6 s",
+                "8.76 $",
+                "21.1",
+              ]
+            - [
+                "Graph-R1 (7B) (ours)",
+                "5.69 s",
+                "2.81 $",
+                "120,499",
+                "98,073",
+                "7.0 s",
+                "0 $",
+                "65.0",
+              ]
+      - fig: "Figure 7: HotpotQA 에서의 스텝별 응답 길이와 상호작용 턴 수, 그리고 효율 비교."
+        id: "S5.F7"
+      - h: "5.4 Analysis of Graph-R1’s Construction Cost (RQ3)"
+      - "Table 6(a) 가 보이듯 다음 지표를 쓴다. 1K 토큰당 시간(TP1KT), 1M 토큰당 비용(CP1MT), 노드와 엣지의 수, 질의 하나당 시간(TPQ), 1K 질의당 비용(CP1KQ), 최종 F1 점수다."
+      - "Construction Cost. **Graph-R1 은 지식 구축에 1K 토큰당 5.69초와 $2.81 만 든다. GraphRAG (8.04s, $3.35)와 HyperGraphRAG (6.76s, $4.14)보다 낮다.** Graph-R1 은 노드 120K 개 이상과 엣지 98K 개 이상을 생성하며, 의미가 풍부한 구조를 유지한다."
+      - "Generation Cost. end-to-end RL 과 국소적인 지식 검색을 활용해, Graph-R1 은 가장 높은 F1 을 낼 뿐 아니라 **질의 하나당 응답 시간 7.0s 와 생성 비용 $0 를 달성한다.** HyperGraphRAG (9.6s, $8.76) 같은 baseline 을 앞서며, 실제 배포에 쓸 잠재력이 뛰어나다는 점을 부각한다."
+      - h: "5.5 Analysis of Graph-R1’s Retrieval Efficiency (RQ4)"
+      - "Figure 7 이 보이듯 Graph-R1 의 검색 효율을 평가하려고 세 측면에서 분석한다. (a) 응답 길이, (b) 상호작용 턴 수, (c) 평균 검색 내용 길이에 따른 성능이다."
+      - "Tendency toward More Concise Thinking and Adequate Interaction. Figure 7(a) 와 Figure 7(b) 가 보이듯 **Graph-R1 은 더 짧은 응답을 생성하고 상호작용 턴을 더 많이 거친다. 평균은 1200-1500 토큰과 2.3-2.5 턴 안팎이다.** 그래서 검색이 더 안정적이고 정확해진다."
+      - "Balancing Performance and Retrieved Content Length. Figure 7(c) 가 보이듯 Graph-R1 은 다른 방법에 견주어 **평균 검색 내용의 양이 중간 정도인데도 가장 높은 F1 점수를 낸다.** 멀티턴 상호작용 전략으로 입력 길이와 성능 사이의 균형을 잡는다."
+      - h: "5.6 Analysis of Graph-R1’s Generation Quality (RQ5)"
+      - "Figure 6(b) 가 보이듯 생성 품질을 일곱 차원에서 평가하고, Table 4 에 사례 연구를 제시한다."
+      - "High-Quality Generation Performance. **Graph-R1 은 모든 RL 기반 baseline 을 앞서고, HyperGraphRAG 같은 GPT-4o-mini 기반 방법에 견줄 만한 생성 품질에 이른다.** Correctness (86.9), Relevance (95.2), Logical Coherence (88.5)에서 결과가 좋다."
+      - "RL Bridges the Gap Between Graph & Language. HyperGraphRAG 는 StandardRAG 와 비슷한 성능을 낸다. 그래프 구조만으로는 이득이 제한적이라는 뜻이다. 반면 **Graph-R1 은 Search-R1 보다 훨씬 높은 Overall 점수를 낸다(82.4 대 70.3).** 그래프 기반 추론은 RL 과 결합할 때 비로소 제대로 효과를 낸다는 것을 보여 준다."
+  - heading: "6 Conclusion"
+    body:
+      - "이 연구에서는 **end-to-end RL 로 움직이는 agentic GraphRAG 프레임워크 Graph-R1 을 소개했다.** Graph-R1 은 가벼운 지식 하이퍼그래프 구축을 도입하고 검색을 멀티턴 상호작용 과정으로 모델링해서, 그래프 구조 지식과 자연어 생성을 잇는다. 통합된 보상 메커니즘이 결과 지향 추론을 가능하게 한다. **벤치마크 여섯 개에 걸친 실험은 Graph-R1 이 정확도, 검색 효율, 생성 품질에서 우수함을 보인다.**"
+citations:
+  - ref: "Zhao et al., 2025a"
+    title: "A survey of large language models"
+    as: "LLM 이 NLP 과제에서 폭넓게 성공했다는 근거"
+    group: "LLM"
+    arxiv: "2303.18223"
+  - ref: "Zhang et al., 2025"
+    title: "Siren’s song in the ai ocean: a survey on hallucination in large language models"
+    as: "LLM 이 환각 문제를 겪는다는 근거"
+    group: "LLM"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive nlp tasks"
+    as: "외부 지식을 참고 자료로 들여오는 RAG 를 제안한 연구"
+    group: "RAG 일반"
+  - ref: "Gao et al., 2024"
+    title: "Retrieval-augmented generation for large language models: a survey"
+    as: "기존 RAG 가 청크 단위 텍스트에 기댄다는 근거"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Edge et al., 2025"
+    title: "From local to global: a graph rag approach to query-focused summarization"
+    as: "지식을 엔티티-관계 그래프로 표현하는 GraphRAG 방법"
+    group: "그래프 RAG"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Guo et al., 2025b"
+    title: "LightRAG: simple and fast retrieval-augmented generation"
+    as: "GraphRAG 방법의 예. 답 품질이 LLM 크기와 프롬프트에 좌우된다는 근거"
+    group: "그래프 RAG"
+    study: lightrag
+  - ref: "Luo et al., 2025a"
+    title: "HyperGraphRAG: retrieval-augmented generation via hypergraph-structured knowledge representation"
+    as: "GraphRAG 방법의 예. 그래프 구축이 비싸고 의미를 잃는다는 근거"
+    group: "그래프 RAG"
+    study: hypergraphrag
+  - ref: "Xu et al., 2024"
+    title: "Large language models for generative information extraction: a survey"
+    as: "LLM 이 텍스트에서 엔티티와 관계를 추출해 그래프를 만든다는 근거"
+    group: "지식 그래프 구축"
+  - ref: "Chen et al., 2026"
+    title: "PathRAG: pruning graph-based retrieval augmented generation with relational paths"
+    as: "경로 가지치기 검색의 예. 고정된 검색 한 번에 기댄다는 근거"
+    group: "그래프 RAG"
+    study: pathrag
+  - ref: "Gutiérrez et al., 2025"
+    title: "From RAG to memory: non-parametric continual learning for large language models"
+    as: "부분 그래프나 경로를 검색하는 방법의 예"
+    group: "그래프 RAG"
+    study: hipporag-2
+  - ref: "Xiao et al., 2025"
+    title: "GraphRAG-bench: challenging domain-specific reasoning for evaluating graph retrieval-augmented generation"
+    as: "검색한 그래프 지식으로 LLM 이 답을 생성한다는 근거"
+    group: "그래프 RAG"
+    arxiv: "2506.02404"
+  - ref: "Luo et al., 2024"
+    title: "Text2NKG: fine-grained n-ary relation extraction for n-ary relational knowledge graph construction"
+    as: "그래프 구축이 비싸고 원문의 의미를 잃는다는 근거"
+    group: "지식 그래프 구축"
+  - ref: "Guo et al., 2025a"
+    title: "DeepSeek-r1 incentivizes reasoning in llms through reinforcement learning"
+    as: "Graph-R1 이 착안한 연구. RL 로 추론 능력을 끌어낸 모델"
+    group: "강화학습"
+  - ref: "Jin et al., 2025b"
+    title: "FlashRAG: a modular toolkit for efficient retrieval-augmented generation research"
+    as: "실험에 쓴 표준 RAG 데이터셋의 출처"
+    group: "평가"
+  - ref: "Jin et al., 2025a"
+    title: "Search-r1: training LLMs to reason and leverage search engines with reinforcement learning"
+    as: "RL 을 결합한 RAG 방법. Graph-R1 이 앞섰다는 비교 대상"
+    group: "강화학습"
+  - ref: "Song et al., 2025"
+    title: "R1-searcher: incentivizing the search capability in llms via reinforcement learning"
+    as: "RL 을 결합한 RAG 방법. Graph-R1 이 앞섰다는 비교 대상"
+    group: "강화학습"
+    arxiv: "2503.05592"

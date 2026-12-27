@@ -1,0 +1,92 @@
+---
+/**
+ * 가로 막대 — 줄마다 이름, 막대, 끝에 값.
+ *
+ * 표(table)로 짠다: 값이 전부 글로 적혀 있어 막대가 안 보여도 읽힌다.
+ * 막대는 0에서 자란다. 범위(range)를 주면 아래 값에서 위 값까지 뜬 막대가 된다.
+ * 값도 범위도 없는 줄은 막대 없이 `text`만 선다 — 잰 값이 없는 자리다.
+ */
+interface Row {
+	label: string;
+	/** 이름 아래 작게 붙는 설명. */
+	detail?: string;
+	value?: number;
+	range?: [number, number];
+	/** 값 대신 적는 글 — 잰 값이 없을 때. */
+	text?: string;
+	/** 막대의 색 — CSS 색값. */
+	color: string;
+}
+
+interface Props {
+	/** 표가 무엇을 재는지 — 화면에는 안 보이고 읽어 주는 도구가 읽는다. */
+	caption: string;
+	rows: Row[];
+	/** 막대가 꽉 차는 값. 비우면 가장 큰 값이다. */
+	max?: number;
+	unit?: string;
+	digits?: number;
+	/** 세로 기준선 — 이름과 값을 맨 아래에 적는다. */
+	reference?: { label: string; value: number };
+}
+
+const { caption, rows, unit = '', digits = 1, reference } = Astro.props;
+
+const top = (row: Row) => (row.range ? row.range[1] : (row.value ?? 0));
+const max = Astro.props.max ?? Math.max(...rows.map(top), reference?.value ?? 0);
+const pct = (n: number) => `${(n / max) * 100}%`;
+const fmt = (n: number) => n.toFixed(digits);
+const text = (row: Row) => {
+	if (row.range) return `${fmt(row.range[0])}~${fmt(row.range[1])}${unit}`;
+	return row.value === undefined ? (row.text ?? '–') : `${fmt(row.value)}${unit}`;
+};
+---
+
+<table class="g-bars">
+	<caption class="g-sr">{caption}</caption>
+	<tbody>
+		{
+			rows.map((row) => {
+				const lo = row.range ? row.range[0] : 0;
+				const hi = top(row);
+				return (
+					<tr data-tip={text(row)} data-tip-label={row.label} data-tip-note={row.detail}>
+						<th scope="row">
+							{row.label}
+							{row.detail && <small>{row.detail}</small>}
+						</th>
+						<td class="plot">
+							<div class="g-plot" style={`--hi:${pct(hi)}`}>
+								{hi > lo && (
+									<span
+										class:list={['g-bar', row.range && 'float']}
+										style={`--lo:${pct(lo)};--w:${pct(hi - lo)};--c:${row.color}`}
+									/>
+								)}
+								<span class="g-val">{text(row)}</span>
+							</div>
+							{reference && <i class="g-refline" style={`--r:${reference.value / max}`} />}
+						</td>
+					</tr>
+				);
+			})
+		}
+	</tbody>
+	{
+		reference && (
+			<tfoot>
+				<tr>
+					<td />
+					<td>
+						<div class="g-plot">
+							<span class="g-reflabel" style={`--at:${pct(reference.value)}`}>
+								{reference.label} {fmt(reference.value)}
+								{unit}
+							</span>
+						</div>
+					</td>
+				</tr>
+			</tfoot>
+		)
+	}
+</table>

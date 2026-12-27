@@ -1,0 +1,148 @@
+---
+/**
+ * 기준과 견주는 표 — 줄은 방법, 열은 과제, 칸은 점수와 기준과의 차이.
+ *
+ * 칸마다 숫자 둘(점수, 차이)과 작은 막대 하나가 선다. 막대는 가운데 눈금(기준)에서
+ * 오른쪽으로 뻗으면 기준보다 높고 왼쪽으로 뻗으면 낮다. 막대의 길이는 표 안에서
+ * 가장 큰 차이에 맞춘다 — 칸끼리 길이를 바로 견줄 수 있다.
+ * 한 줄의 차이가 유난히 커서 나머지 막대가 점이 될 때는 `clip`으로 막대를 끊는다.
+ * 끊긴 막대는 끝이 트여 선다. 숫자는 끊지 않는다.
+ *
+ * 기준이 열마다 다르면(`values`) 기준이 맨 윗줄로 선다. 상수면(`value`) 줄 없이 눈금만 선다.
+ */
+import { signed } from '../../lib/graphrag/benchmarks.ts';
+
+interface Row {
+	label: string;
+	values: number[];
+	/** 줄의 색 — CSS 색값. */
+	color: string;
+	href?: string;
+	/** 강조에서 물러난 줄 — 회색으로 선다. */
+	muted?: boolean;
+}
+
+interface Props {
+	/** 표가 무엇을 재는지 — 화면에는 안 보이고 읽어 주는 도구가 읽는다. */
+	caption: string;
+	groups: { label: string; columns: string[] }[];
+	reference: { label: string; values?: number[]; value?: number };
+	rows: Row[];
+	digits?: number;
+	unit?: string;
+	/** 막대 반쪽이 꽉 차는 차이. 비우면 표 안에서 가장 큰 차이다. */
+	clip?: number;
+}
+
+const { caption, groups, reference, rows, digits = 1, unit = '', clip } = Astro.props;
+
+const columns = groups.flatMap((group) =>
+	group.columns.map((column, i) => ({ group: group.label, column, first: i === 0 })),
+);
+const grouped = groups.length > 1;
+const refAt = (i: number) => reference.values?.[i] ?? reference.value ?? 0;
+const fmt = (n: number) => n.toFixed(digits);
+
+/** 막대 반쪽이 꽉 차는 차이. */
+const reach =
+	clip ??
+	Math.max(
+		...rows.flatMap((row) => row.values.map((value, i) => Math.abs(value - refAt(i)))),
+		Number.EPSILON,
+	);
+const edge = (i: number) => grouped && columns[i]?.first && 'gs';
+---
+
+<div class="g-scroll">
+	<table class="g-matrix">
+		<caption class="g-sr">{caption}</caption>
+		<thead>
+			{
+				grouped && (
+					<tr class="grp">
+						<td />
+						{groups.map((group) => (
+							<th class="gs" colspan={group.columns.length} scope="colgroup">
+								{group.label}
+							</th>
+						))}
+					</tr>
+				)
+			}
+			<tr>
+				<td></td>
+				{
+					columns.map((column, i) => (
+						<th class:list={[edge(i)]} scope="col">
+							{column.column}
+						</th>
+					))
+				}
+			</tr>
+		</thead>
+		<tbody>
+			{
+				reference.values && (
+					<tr class="ref">
+						<th scope="row">
+							<span class="name">
+								<i class="g-dot" style="--c:var(--g-base)" />
+								{reference.label}
+							</span>
+							<small>기준</small>
+						</th>
+						{reference.values.map((value, i) => (
+							<td class:list={[edge(i)]}>
+								<span class="v">
+									{fmt(value)}
+									{unit}
+								</span>
+							</td>
+						))}
+					</tr>
+				)
+			}
+			{
+				rows.map((row) => {
+					const color = row.muted ? 'var(--g-mute)' : row.color;
+					return (
+						<tr class:list={[row.muted && 'muted']}>
+							<th scope="row">
+								<span class="name">
+									<i class="g-dot" style={`--c:${color}`} />
+									{row.href ? <a href={row.href}>{row.label}</a> : row.label}
+								</span>
+							</th>
+							{row.values.map((value, i) => {
+								const delta = value - refAt(i);
+								const dir = delta < 0 ? 'down' : 'up';
+								const size = Math.min(Math.abs(delta), reach);
+								const where = [columns[i]?.group, columns[i]?.column].filter(Boolean).join(' · ');
+								return (
+									<td
+										class:list={[edge(i)]}
+										data-tip={`${fmt(value)}${unit}`}
+										data-tip-label={`${row.label} · ${where}`}
+										data-tip-note={`${reference.label} ${fmt(refAt(i))}${unit} 대비 ${signed(delta, digits)}`}
+									>
+										<span class="v">
+											{fmt(value)}
+											{unit}
+										</span>
+										<span class:list={['d', dir]}>{signed(delta, digits)}</span>
+										<span class="g-dbar">
+											<i
+												class:list={[dir, Math.abs(delta) > reach && 'over']}
+												style={`--w:${(size / reach) * 50}%;--c:${color}`}
+											/>
+										</span>
+									</td>
+								);
+							})}
+						</tr>
+					);
+				})
+			}
+		</tbody>
+	</table>
+</div>

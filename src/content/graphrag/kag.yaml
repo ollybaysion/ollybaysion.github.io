@@ -1,0 +1,368 @@
+name: KAG
+paper: "KAG: Boosting LLMs in Professional Domains via Knowledge Augmented Generation"
+authors:
+  - Lei Liang
+  - Mengshu Sun
+  - Zhengke Gui
+  - Zhongshu Zhu
+  - Zhouyu Jiang
+  - Ling Zhong
+  - Yuan Qu
+  - Peilong Zhao
+  - Zhongpu Bo
+  - Jin Yang
+  - Huaidong Xiong
+  - Lin Yuan
+  - Jun Xu
+  - Zaoyang Wang
+  - Zhiqiang Zhang
+  - Wen Zhang
+  - Huajun Chen
+  - Wenguang Chen
+  - Jun Zhou
+org: "Ant Group"
+submitted: 2024-09-10
+venue: "WWW 2025"
+arxiv: "2409.13731"
+version: 3
+license: arxiv
+family: agent
+
+why:
+  result: "멀티홉 QA 과제 3종 전부에서 같은 LLM 을 쓴 IRCoT + HippoRAG 보다 F1 이 높다. HotpotQA 76.2 대 63.7, 2Wiki 76.2 대 57.1, MuSiQue 48.7 대 36.5 다."
+  contribution: "LLM 이 질문을 logical form(검색 · 정렬 · 계산 · 비교 함수를 이은 단계)으로 나눠 지식 그래프와 원문 청크를 함께 조회한다. 색인 때는 그래프와 청크를 서로 잇고, 뜻이 같은 노드를 합친다."
+  problem: "RAG 는 유사도로 글을 찾는다. 그래서 여러 사실을 이어야 하는 질문에서 검색 결과가 빠지거나 겹치고, 수치 · 시간 · 전문가 규칙 같은 논리에 둔감하다. 법률 · 의료 같은 전문 분야에서 답이 부정확하다."
+  baseline:
+    name: "IRCoT + HippoRAG"
+    text: "기준은 IRCoT + HippoRAG 다. 추론 문장 쓰기와 검색을 번갈아 하는 IRCoT 에 HippoRAG 를 검색기로 끼운 구성이고, LLM 은 KAG 와 같은 DeepSeek-V2 다."
+
+kpis:
+  - label: "HotpotQA F1"
+    value: "76.2"
+    note: "IRCoT + HippoRAG 63.7 · 높을수록 좋다"
+  - label: "2Wiki F1"
+    value: "76.2"
+    note: "IRCoT + HippoRAG 57.1 · 높을수록 좋다"
+  - label: "MuSiQue F1"
+    value: "48.7"
+    note: "IRCoT + HippoRAG 36.5 · 높을수록 좋다"
+  - label: "전자정부 Q&A 정밀도"
+    value: "91.6"
+    note: "기본 RAG 66.5 · 질문 492개 · 높을수록 좋다"
+
+abstract:
+  - "최근 발전한 검색 증강 생성(RAG) 기술 덕분에 도메인 특화 응용을 효율적으로 만들 수 있게 되었다. 그러나 한계도 있다. **벡터 유사도와 지식 추론에 필요한 관련성 사이에 간극이 있고, 수치 · 시간 관계 · 전문가 규칙 같은 지식의 논리에 둔감하다.** 이 한계가 전문 지식 서비스의 효과를 떨어뜨린다. 이 연구에서는 전문 도메인 지식 서비스 프레임워크 Knowledge Augmented Generation(KAG)을 소개한다. KAG 는 지식 그래프(KG)와 벡터 검색의 장점을 모두 살린다는 동기에서 위 문제를 풀도록 설계했다. **대형 언어 모델(LLM)과 KG 를 다섯 측면에서 양방향으로 강화해 생성과 추론의 성능을 높인다:** (1) LLM 에 맞춘 지식 표현, (2) 지식 그래프와 원문 청크 사이의 mutual-indexing(상호 색인), (3) logical form(논리 형식)이 이끄는 hybrid reasoning 엔진, (4) semantic reasoning(의미 추론)으로 하는 knowledge alignment(지식 정렬), (5) KAG 를 위한 모델 능력 강화. 멀티홉 질의응답에서 KAG 를 기존 RAG 방법들과 견주었다. **KAG 는 최신 방법들을 크게 앞섰고, F1 점수의 상대 향상 폭이 hotpotQA 에서 19.6%, 2wiki 에서 33.5% 다.** KAG 를 Ant Group 의 전문 지식 Q&A 과제 둘, E-Government Q&A 와 E-Health Q&A 에 적용했고, RAG 방법보다 전문성이 크게 높아졌다."
+
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "RAG 는 LLM 에 도메인 지식을 넣어 환각을 줄였고, 멀티홉 과제를 겨냥해 지식 그래프(KG)를 들인 GraphRAG · ToG 2.0 · HippoRAG 같은 방법도 나왔다. **그래도 법률 · 의료 · 과학처럼 분석적 추론이 중요한 전문 분야에서는 생성된 글의 일관성과 논리가 모자라다.** **RAG 는 글이나 벡터의 유사도로 참고 자료를 찾으므로 검색 결과가 빠지거나 겹치고**, 언어 모델의 next token prediction 은 시계열의 증감 판단 같은 논리 · 수치 추론에 약하다. KG 는 타입이 명시된 엔티티와 관계의 SPO 트리플로 정보를 담는다. 그래서 질의 문법으로 타입과 관계를 지정해 찾고, 조회 결과를 변수로 받아 수치 계산이나 집합 연산 같은 결정적 추론에 넘길 수 있다."
+      - "**KAG(Knowledge Augmented Generation)는 KG 의 의미 타입 · 관계와 KGQA 에서 쓰던 logical form(질문을 함수 호출로 적은 논리 형식)을 검색과 생성 과정 안으로 들여온다.** 2WikiMultiHopQA · MuSiQue · HotpotQA 에서 HippoRAG 보다 F1 이 크게 높았고, 검색 지표도 높았다. Ant Group 의 E-Government · E-Health Q&A 에서도 유사도 검색만 쓰는 기본 RAG 보다 정확도가 크게 높았다. 코드는 공개했고, 오픈소스 KG 엔진 OpenSPG 가 KAG 를 기본으로 지원할 예정이다. 프레임워크에서 손본 모듈은 넷이다."
+      - fig: "Figure 1: KAG 프레임워크 — 왼쪽이 KAG-Builder, 오른쪽이 KAG-Solver, 아래 회색 영역이 KAG-Model 이다."
+        id: "S2.F1"
+      - list:
+          - "LLMFriSPG — LLM 에 맞춘 지식 표현 틀이다. 한 지식 타입 위에서 스키마 없는 정보 추출과 스키마로 제약한 전문 지식 구축을 함께 받고, 그래프 구조와 원문 청크를 서로 색인한다."
+          - "logical form 이 이끄는 hybrid 풀이 · 추론 엔진 — planning · reasoning · retrieval 연산자로 질문을 언어와 기호가 섞인 풀이 과정으로 바꾼다. 검색, KG 추론, 언어 추론, 수치 계산이 한 과정에 들어간다."
+          - "semantic reasoning(의미 추론) 기반 knowledge alignment(지식 정렬) — 도메인 지식을 synonym · hypernym · inclusion 같은 의미 관계로 정의하고, 오프라인 색인과 온라인 검색 양쪽에서 조각난 지식을 잇는다."
+          - "KAG-Model — 색인 · 검색 · 질문 이해 · 의미 추론 · 요약에 필요한 NLU · NLI · NLG 능력을 일반 LLM 에서 강화한다."
+      - quote: "More than merely integrating graph structures into the knowledge base process, it incorporates the semantic types and relationships of knowledge graph and the commonly used Logical Forms from KGQA (Knowledge Graph Question Answering) into the retrieval and generation process."
+      - attach: citations
+  - heading: "2 Approach"
+    body:
+      - "KAG 는 세 부분으로 이루어진다. **KAG-Builder 는 오프라인 색인을 만들고, KAG-Solver 는 logical form 을 따라 LLM 추론 · 지식 추론 · 수리 논리 추론을 섞어 질문을 푼다.** KAG-Model 은 일반 언어 모델을 바탕으로 각 모듈에 필요한 능력을 높인다. knowledge alignment 는 Builder 와 Solver 양쪽에 걸쳐 지식 표현과 검색의 정확도를 높인다."
+      - attach: figure
+      - h: "2.1 LLM Friendly Knowledge Representation"
+      - "LLMFriSPG 는 지식 표현 틀 SPG 를 LLM 에 맞게 넓힌 것이다. 인스턴스(엔티티 · 이벤트)와 개념을 나누고, 인스턴스를 `belongTo` 관계로 개념에 잇는다. 타입의 속성은 셋으로 나뉜다: 도메인 전문가가 미리 정의한 정적 속성, 추출하면서 더해지는 동적 속성, 시스템 내장 속성(`supporting_chunks` · `description` · `summary` · `belongTo`)."
+      - fig: "Figure 2: LLMFriSPG 의 구조 — 인스턴스와 개념, 지식(정적) 영역과 정보(동적) 영역의 속성, 원문 문맥을 대는 청크."
+        id: "S2.F2"
+      - "**지식은 세 층에 담긴다: 도메인 스키마를 지키는 검증된 지식 KG_cs(knowledge layer), 정보 추출로 얻은 그래프 KG_fr(graph information layer), 원문 청크 RC(raw chunks layer).** KG_fr 은 KG_cs 와 같은 타입 · 개념 체계를 쓰고, RC 와 `supporting_chunks` · `summary` · `description` 엣지로 이어져 그래프 구조의 역색인을 이룬다. 정확도와 엄밀함이 중요한 응용은 전문가 손이 드는 KG_cs 의 범위를, 검색 효율이 중요한 응용은 자동으로 만드는 KG_fr 의 범위를 넓힌다."
+      - fig: "Figure 3: 지식과 정보의 계층 표현 — KG_cs · KG_fr · RC 세 층과, 도메인 문제를 푸는 데서 각 층이 덮는 범위."
+        id: "S2.F3"
+      - h: "2.2 Mutual Indexing"
+      - "KAG-Builder 는 구조화 정보 획득, 지식 의미 정렬, 그래프 저장소 쓰기의 세 과정으로 이루어진다. **그래프 구조와 원문 청크를 서로 색인해(mutual-indexing) 그래프에 설명 문맥을 더한다.** 또 concept graph 로 지식의 입도(granularity)를 맞춰 잡음을 줄이고 그래프의 연결성을 높인다."
+      - fig: "Figure 4: KAG-Builder 의 파이프라인 — 정보 추출 → 의미 정렬(중의성 해소 · 병합) → 저장소 쓰기."
+        id: "S2.F4"
+      - h: "2.2.1 Semantic Chunking"
+      - "문서의 구조 계층과 문단 사이의 논리 연결을 보고, 시스템 내장 프롬프트로 문서를 자른다. 청크는 LLM 의 컨텍스트 길이 제한을 지키면서 주제가 하나로 모인다. 청크마다 RC 에 `Chunk` 인스턴스(`id` · `summary` · `mainText`)를 쓴다. `id` 는 articleID · paraCode · idInPara 를 `#` 로 이은 값이어서, 내용이 이웃한 청크는 id 도 이웃한다."
+      - h: "2.2.2 Information Extraction with More Descriptive Context"
+      - "LLM(GPT-3.5 · DeepSeek · QWen 등)이나 파인튜닝한 모델 Hum 이 세 걸음으로 KG_fr 을 만든다: 청크별 엔티티 추출, 이벤트와 관계 추출, 인스턴스와 `spgClass` 사이의 상위어 관계 채우기. KG_fr 을 RC 와 mutual-indexing 구조로 이으면 엔티티와 관계가 문서 사이를 잇는다. **엔티티를 뽑을 때 LLM 이 인스턴스마다 `description` · `summary` · `semanticType` · `spgClass` · `descriptionOfSemanticType` 을 한 번에 만든다.** Wikidata 나 ConceptNet 의 지식 구는 변별력이 낮은데, 이 속성이 그 약점을 메우고 뒤의 knowledge alignment 를 돕는다."
+      - h: "2.2.3 Domain Knowledge Injection And Constraints"
+      - "openIE 를 전문 도메인에 쓰면 관련 없는 잡음이 섞이고, 잡음은 LLM 의 성능을 크게 떨어뜨린다 [3, 5, 24]. 추출한 정보와 도메인 지식의 입도를 맞추려고 KAG 는 세 가지를 한다."
+      - list:
+          - "Domain term and concept injection — 도메인 개념과 용어를 설명과 함께 KG 에 넣어 둔다. openIE 로 뽑은 인스턴스로 벡터 검색을 해 후보 개념 · 용어를 모으고, 이를 추출 프롬프트에 넣어 한 번 더 뽑는다."
+          - "Schema-constraint Extraction — 약 설명서 · 검진 보고서 · 행정 문서처럼 구조가 일정한 자료는 스키마로 제약해 뽑는다. 한 엔티티 타입에 미리 정의한 속성 · 관계와 openIE 로 뽑은 트리플이 함께 놓인다."
+          - "Pre-defined Knowledge Structures By Document Type — 문서 종류를 엔티티 타입으로, 문단을 그 속성으로 정의한다. 질문이 속성 하나(예: 필요한 서류)를 물으면 그 속성의 청크를 그대로 꺼내 답해서, LLM 이 다시 생성하다 생기는 환각을 피한다."
+      - h: "2.2.4 Mutual indexing between text chunk vectors and knowledge structures"
+      - "mutual-indexing 은 LLMFriSPG 를 따르는 지식 관리 · 저장 방식이다. 자료 구조는 넷이다: 프로젝트 수준의 굵은 타입인 Shared Schema, KG_cs 와 KG_fr 의 인스턴스를 모은 Instance Graph, `Chunk` 타입의 노드인 Text Chunks, 인스턴스의 세밀한 타입이 되는 Concept Graph. 저장소는 둘이다: KG Store 는 TuGraph · Neo4J 같은 LPG 데이터베이스에, Vector Store 는 ElasticSearch · Milvus 같은 벡터 저장 엔진에 둔다."
+      - h: "2.3 Logical Form Solver"
+      - "기본 RAG 는 모듈 사이를 자연어의 벡터 표현으로 이어서 부정확해지기 쉽다. **KAG 는 KGQA 의 logical form 을 본떠 추론과 검색 기능을 갖춘 실행 가능한 언어를 설계했고, 이 언어는 질문을 검색 · 논리 연산 함수가 든 여러 논리식으로 나눈다.**"
+      - quote: "Inspired by the logical forms commonly used in KGQA, we designed an executable language with reasoning and retrieval capabilities."
+      - "풀이는 ReSP [26] 를 본떠 여러 차례 돈다: 질문을 logical form 의 하위 질문 목록으로 나누고 hybrid reasoning 으로 푼다. **구조화 지식 위의 멀티홉 추론으로 정확한 답이 나오면 바로 돌려주고, 아니면 답과 검색 결과를 global memory 에 쌓고 보충 질문을 만들어 다음 차례로 간다.** 부록의 예에서는 첫 차례에 작곡가의 출생지 Venice 까지 찾고, 질문을 다시 쓴 둘째 차례에 답 “22 times” 를 얻는다."
+      - fig: "Algorithm 1: Logical Form Solver 의 의사코드."
+        id: "alg1"
+      - fig: "Figure 6: logical form 실행의 예 — 질문 분해, logical form 을 따른 검색과 추론, 질문이 풀렸는지 판단하는 Generation 을 되풀이한다."
+        id: "S2.F6"
+      - h: "2.3.1 Logical Form Planning"
+      - "함수 하나가 실행 동작 하나이고, 복잡한 문제는 이 함수들의 조합을 계획해서 푼다."
+      - list:
+          - "`Retrieval(s, p, o)` — SPO 조건으로 지식이나 정보를 찾는다. s · p · o 에 타입 · 이름 · 속성 값의 제약을 걸고, 멀티홉 질문은 Retrieval 을 여러 번 쓴다. 앞에서 나온 변수는 같은 이름으로 가리킨다."
+          - "`Sort(A, direction=min|max, limit=n)` — 찾은 결과를 오름차순(min)이나 내림차순(max)으로 정렬해 상위 n 개를 낸다."
+          - "`Math(expr)` — 찾은 결과(집합)나 상수로 계산한다. expr 은 LaTeX 문법으로 적고, 결과는 변수가 되어 뒤의 동작이 가리킨다."
+          - "`Deduce(left=A, right=B, op=entailment|greater|less|equal)` — 검색이나 계산의 결과에서 답을 추론한다. op 는 A 가 B 를 함의하는지, 큰지, 작은지, 같은지를 가린다."
+          - "`Output(A, B, ...)` — 앞에서 찾거나 계산한 변수를 답으로 낸다."
+      - h: "2.3.2 Logical Form for Reasoning"
+      - "“find a picture containing vegetables or fruits” 와 “find a picture containing vegetables and fruits” 는 글이나 벡터로 보면 매우 비슷한데 답은 크게 다르다. **그래서 질문을 logical form 으로 적어 and · or · not 같은 논리와 의미 관계를 드러낸다.** IRCoT 처럼 원래 문제를 하위 질문으로 나누고, 하위 질문 사이의 의존은 변수 참조로 잇는다. 예를 들어 Cristiano Ronaldo 가 2011년에 뛴 팀 가운데 가장 늦게 창단한 팀을 묻는 질문은 아래 세 단계가 된다."
+      - eq: |-
+          Step1: Retrieval(s=s1:Player[Cristiano Ronaldo], p=p1:playedFor, o=o1:SportsTeam, p.PlayedForInYear=2011)
+          Step2: Retrieval(s=o1, p=p2:foundationYear, o=o2:Year)
+          Step3: Sort(set=o1, orderby=o2, direction=max, limit=1)
+      - "하위 질문마다 `GraphRetrieval` 이 logical form 절로 KG 구조를 조회하고, `HybridRetrieval` 이 자연어 하위 질문과 논리 함수를 함께 써서 문서와 부분 그래프를 찾는다."
+      - fig: "Algorithm 2: Logical Form Reasoner 의 의사코드 — 하위 질문 하나를 GraphRetrieval 과 HybridRetrieval 로 푼다."
+        id: "alg2"
+      - h: "2.3.3 Logical Form for Retrieval"
+      - "기본 RAG 는 질문과 청크의 임베딩 유사도로 찾고, sparse 검색(BM25)과 dense 검색의 점수를 앙상블로 합치는 것이 보통이다. 그런데 고유명사 · 사람 · 장소 · 시간 · 숫자가 든 질문에는 정확한 텍스트 색인이 필요하고, 질문마다 맞는 검색 방식이 다르다. **logical form 에서는 `Retrieval` 함수 안에 선택 조건(예: `s.location=West Lake, Hangzhou`)을 적어, 키워드로 걸러야 할 곳을 구조화 검색으로 정확히 거른다.** SPO 형태의 지식이 나오지 않으면 논리 함수로 청크를 찾는 semi-structured 검색, 자연어 하위 질문으로 청크를 찾는 unstructured 검색으로 넘어간다."
+      - h: "2.4 Knowledge Alignment"
+      - "정보 추출로 KG 색인을 만들고 벡터 유사도로 찾는 방식에는 지식이 어긋나는 곳이 셋 있다."
+      - list:
+          - "Misaligned semantic relations between knowledge — 정답과 질문 사이에는 `contains` · `causes` · `isA` 같은 의미 관계가 필요한데, 유사도는 속성도 방향도 없는 약한 척도다."
+          - "Misaligned knowledge granularity — openIE 가 낸 지식은 입도가 제각각이고, 뜻이 같거나 비슷한 노드가 많아 연결성이 낮다."
+          - "Misaligned with the domain knowledge structure — 이어져야 할 도메인 지식이 체계 없이 조각나 있다."
+      - "**KAG 는 concept graph 위의 semantic reasoning 으로 오프라인 색인과 온라인 검색을 모두 강화한다.** 검색과 추론에 자주 쓰는 의미 관계로 `synonym` · `isA` · `isPartOf` · `contains` · `belongTo` · `causes` 여섯을 정리했다."
+      - h: "2.4.1 Enhance Indexing"
+      - "LLM 이 색인 항목 사이의 의미 관계를 예측해 색인을 강화한다."
+      - list:
+          - "Disambiguation and fusion of knowledge instances — 엔티티의 1홉 관계와 `description` 으로 동의 인스턴스를 찾는다. 하나를 대표로 정해 나머지의 속성과 관계를 옮기고, 나머지는 지운다."
+          - "Predict relations between instances and concepts — 인스턴스마다 맞는 개념을 예측해 `<Chamber, belongTo, Legislative Body>` 같은 트리플을 색인에 더한다."
+          - "Complete concepts and relations between concepts — `semanticType` 과 `spgClass` 사이의 isA 관계를 채운다. 예: `<Legislative Body, isA, Government Agency>`, `<Government Agency, isA, Organization>`."
+      - "**이렇게 채우면 KG_fr 의 트리플이 더 온전해지고 노드의 연결성이 강해진다.**"
+      - fig: "Figure 5: KAG-Builder 파이프라인의 예 — 인스턴스 `Chamber` 가 개념 `Legislative Body` 에 이어진다."
+        id: "S2.F5"
+      - h: "2.4.2 Enhance Retrieval"
+      - "검색 때는 logical form 에 든 타입 · 멘션 · 관계를 KG 색인에서 찾는데, 유사도 검색에 의미 관계 추론을 합쳐 쓴다. **먼저 정확한 타입 매칭과 엔티티 링킹을 하고, 타입 매칭이 실패하면 semantic reasoning 을 한다.** 예를 들어 `Political Party` 타입이 맞지 않으면 `Political Party` 가 `Political Faction` 을 contains 한다고 예측하고, `Political Faction` 에서 추론을 시작한다. 백내장 환자가 갈 여가 장소를 묻는 질문은 시각 장애인용 시설을 적은 박물관 문서와 벡터로는 멀지만, `<cataract patient, isA, visually impaired>` 관계로 닿는다."
+      - h: "2.5 KAG-Model"
+      - "KAG 의 계산은 오프라인 색인 만들기와 온라인 질의 · 답 생성의 둘이다. 작은 언어 모델 시대에는 과제별 NLP 모델을 이은 파이프라인이 이 일을 맡아서, 시스템이 복잡하고 모듈 사이로 오류가 번졌다. **두 과정의 단계는 NLU(분류 · 멘션 검출 · 멘션 관계 검출), NLI(semantic alignment · 임베딩), NLG(청크 · 인스턴스 · 질의 중심 요약)의 세 능력으로 묶인다.** 저자들은 세 능력을 각각 높이는 방법과, 여러 추론을 한 번의 추론으로 합치는 방법을 살폈다."
+      - fig: "Figure 7: KAG 가 필요로 하는 모델 능력 — 색인과 QA 의 단계를 NLU · NLI · NLG 로 나눠 보인다."
+        id: "S2.F7"
+      - h: "2.5.1 Natural Language Understanding"
+      - "공개 데이터셋 30여 개를 지시문 형식으로 바꿔 학습했더니, 학습한 과제에서는 전용 모델만큼 나왔지만 못 본 도메인의 NLU 는 늘지 않았다. 그래서 지시문을 대규모로 다시 짜서 20,000개가 넘는 NLU 지시문 데이터셋을 만들었다. 전략은 셋이다: 함께 나오는 라벨을 나눠 담는 label bucketing, 입출력 형식의 다양화, 과제 설명(task guideline)을 지시문에 넣기. **기반 모델 여섯(qwen2 · llama2 · baichuan2 · llama3 · mistral · phi3)을 파인튜닝했고, OpenCompass 이해 벤치마크 여섯의 평균이 여섯 모델 모두에서 올랐다(Qwen2 56.86 → 61.21).**"
+      - h: "2.5.2 Natural Language Inference"
+      - "NLI 는 구 사이의 의미 관계를 추론하는 과제다. 기존에는 KG completion 모델을 따로 학습했는데, 이 모델은 그래프 구조에 치우쳐 글의 의미 정보를 덜 쓴다. 저자들은 개념 8,000개와 그 의미 관계를 모아 여섯 종류의 concept reasoning 지시문으로 학습 데이터를 만들었다. **SemEval2018-Task9 의 Hypernym Discovery 에서 KAG-Llama3 의 MRR 은 38.26 · 55.14 · 30.16 이고 Llama3-8B 는 23.47 · 24.26 · 18.73 이다(English · Medical · Music 순).** CMNLI · OCNLI · SIQA 의 정확도도 Llama3 보다 높다."
+      - h: "2.5.3 Natural Language Generation"
+      - "도메인 적응 없이는 생성된 글의 논리와 문체가 도메인과 어긋나서, 파인튜닝 방법 둘을 둔다. K-LoRA 는 추출을 뒤집은 ‘triples-to-text’ 생성 과제로 미리 학습시켜, KG 가 넣어 주는 정보의 형식과 도메인의 문체를 익히게 한다. AKGF(Alignment with KG Feedback)는 RLHF 에서 착안해 KG 를 자동 평가자로 쓴다. 질문마다 답을 여러 개 만들고, KG 와 맞는 지식 트리플의 수로 보상을 매겨 순위를 정한다."
+      - eq: |-
+          reward = log(rspo + α × re)
+      - "rspo 는 맞은 SPO 의 수, re 는 맞은 엔티티의 수, α 는 하이퍼파라미터다. CMedQA 와 BioASQ 에서 1,000개씩 뽑아 쟀고, KAG Llama2 가 Llama2 보다 Rouge-L 과 BLEU 모두 높다(CMedQA 의 Rouge-L 15.44 대 14.02)."
+      - h: "2.5.4 Onepass Inference"
+      - "대부분의 검색 강화 시스템은 표현 모델 · 검색기 · 생성 모델을 차례로 이어서, 복잡하고 모듈 사이로 오류가 번진다. **OneGen 은 LLM 하나가 한 번의 forward pass 로 생성과 검색을 함께 하게 한다.** 어휘에 retrieval token 을 더하고, 이 토큰은 contrastive learning 으로, 나머지 출력 토큰은 언어 모델 목적으로 학습한다. Self-RAG 와 견주면 Pub 에서 3.1pt, ARC 에서 2.8pt 높고, 잡음 섞인 샘플 60K 개만으로도 비슷한 성능이 나왔다."
+  - heading: "3 Experiments"
+    body:
+      - h: "3.1 Experimental Settings"
+      - "데이터셋은 멀티홉 QA 셋, HotpotQA · 2WikiMultiHopQA · MuSiQue 다. IRCoT [33] 와 HippoRAG [12] 를 따라 검증 세트마다 질문 1,000개와 그 질문에 딸린 검색 말뭉치를 쓴다. QA 는 Exact Match(EM)와 F1 으로, 검색은 Recall@2 와 Recall@5 로 잰다. 비교 대상은 셋이다."
+      - list:
+          - "NativeRAG — ColBERTv2 로 찾은 문서를 전부 LLM 에 주고 바로 답을 쓰는 기본 RAG 다."
+          - "HippoRAG — 사람의 장기 기억을 본뜬 RAG 프레임워크다. 여기서도 검색기로 ColBERTv2 를 쓴다."
+          - "IRCoT — chain-of-thought(CoT) 생성과 검색을 번갈아 해서 서로를 이끈다. 기존 RAG 에서 multi-step 검색을 구현하는 핵심 기술이다."
+      - h: "3.2 Experimental Results"
+      - h: "3.2.1 Overall Results"
+      - "**KAG 는 같은 DeepSeek-V2 를 쓴 IRCoT + HippoRAG 보다 EM 이 11.5 · 19.8 · 10.5, F1 이 12.5 · 19.1 · 12.2 높다(HotpotQA · 2WikiMultiHopQA · MuSiQue 순).** 저자들은 이 차이가 더 나은 색인, knowledge alignment, hybrid 풀이에서 왔다고 본다. LLM 은 비용 때문에 ChatGPT-3.5 대신 DeepSeek-V2 API 를 썼다."
+      - table:
+          caption: "Table 8: 멀티홉 QA 세 데이터셋의 end-to-end 성능(EM · F1). LFS 와 LFSH 는 KAG 의 풀이 방식 둘이고(3.3.2), ref3 은 reflection 최대 3회다."
+          # prettier-ignore
+          head: ["Framework", "Model", "HotpotQA · EM", "HotpotQA · F1", "2WikiMultiHopQA · EM", "2WikiMultiHopQA · F1", "MuSiQue · EM", "MuSiQue · F1"]
+          # prettier-ignore
+          rows:
+            - ["NativeRAG", "ChatGPT-3.5", "43.4", "57.7", "33.4", "43.3", "15.5", "26.4"]
+            - ["HippoRAG", "ChatGPT-3.5", "41.8", "55.0", "46.6", "59.2", "19.2", "29.8"]
+            - ["IRCoT+NativeRAG", "ChatGPT-3.5", "45.5", "58.4", "35.4", "45.1", "19.1", "30.5"]
+            - ["IRCoT+HippoRAG", "ChatGPT-3.5", "45.7", "59.2", "47.7", "62.7", "21.9", "33.3"]
+            - ["IRCoT+HippoRAG", "DeepSeek-V2", "51.0", "63.7", "48.0", "57.1", "26.2", "36.5"]
+            - ["KAG w/ LFS_ref3", "DeepSeek-V2", "59.8", "74.0", "66.3", "76.1", "35.4", "48.2"]
+            - ["KAG w/ LFSH_ref3", "DeepSeek-V2", "**62.5**", "**76.2**", "**67.8**", "**76.2**", "**36.7**", "**48.7**"]
+      - "검색에서는 multi-step 검색기가 single-step 검색기보다 대체로 높다. single-step 이 찾아온 내용은 서로 매우 비슷해서, 추론이 필요한 질문의 답을 끌어내지 못한다. **KAG 의 Recall@5 는 HotpotQA 88.8, MuSiQue 65.7 로 가장 높고, IRCoT + HippoRAG 는 83.0, 57.6 이다.** 2Wiki 에서는 IRCoT + HippoRAG 가 93.9 로 KAG 의 91.9 보다 높다."
+      - fig: "Table 9: 세 데이터셋의 검색 성능(Recall@2 · Recall@5) — single-step 검색기 일곱, multi-step 검색기 넷, KAG."
+        id: "S3.T9"
+      - h: "3.3 Ablation Studies"
+      - "knowledge alignment 와 Logical Form Solver 가 결과에 주는 영향을 본다. 모듈마다 방법을 바꿔 끼우고 결과의 변화를 살핀다."
+      - h: "3.3.1 Knowledge Graph Indexing Ablation"
+      - "색인 방법은 둘이다."
+      - list:
+          - "M_Indexing — KAG 의 기준 색인이다. OpenIE 같은 정보 추출로 청크에서 구와 트리플을 뽑고, LLMFriSPG 의 계층 표현대로 그래프 구조와 청크 사이에 mutual-indexing 을 만든다."
+          - "K_Alignment — M_Indexing 에 knowledge alignment 를 더한다. 인스턴스와 개념의 분류, 개념의 상위어 · 하위어 예측, 개념 사이의 의미 관계 채우기, 엔티티의 중의성 해소와 병합을 한다."
+      - h: "3.3.2 Reasoning and Retrieval Ablation"
+      - "ReSP [26] 의 multi-round reflection 으로 Logical Form Solver 가 질문에 다 답했는지 판단하고, 덜 답했으면 보충 질문을 만들어 다시 푼다. 최대 반복 횟수 n 을 ref_n 으로 적으며, n = 1 은 reflection 을 끈 것이다. 풀이 방법은 셋이다."
+      - list:
+          - "CR_ref_n(ChunkRetri) — KAG 의 기준 검색이다. HippoRAG 를 본떠 벡터 유사도와 personalized PageRank 점수를 가중해 top_k 청크를 가져온다."
+          - "LFS_ref_n — Graph Retrieval 을 켠 Logical Form Solver 다. 먼저 KG_cs 와 KG_fr 의 구조에서 추론하고, 결과가 없으면 RC 의 `supporting_chunks` 로 보충한다."
+          - "LFSH_ref_n — Graph Retrieval 로 바로 추론하는 기능을 끄고, 모든 답을 Hybrid Retrieval 로 만든다."
+      - h: "3.3.3 Experimental Results and Discussion"
+      - table:
+          caption: "Table 10: 색인과 풀이 방법을 바꿔 가며 잰 end-to-end 성능(EM · F1). LLM 은 DeepSeek-V2 다. ref3 은 reflection 최대 3회, ref1 은 reflection 없음이다."
+          # prettier-ignore
+          head: ["Graph Index", "Reasoning", "HotpotQA · EM", "HotpotQA · F1", "2Wiki · EM", "2Wiki · F1", "MuSiQue · EM", "MuSiQue · F1"]
+          # prettier-ignore
+          rows:
+            - ["M_Indexing", "CR_ref3", "52.4", "65.4", "48.2", "56.0", "24.6", "36.6"]
+            - ["K_Alignment", "CR_ref3", "54.7", "69.5", "62.7", "72.5", "29.6", "41.1"]
+            - ["K_Alignment", "LFS_ref1", "59.1", "73.4", "65.2", "74.4", "31.3", "43.4"]
+            - ["K_Alignment", "LFS_ref3", "59.8", "74.0", "66.3", "76.1", "35.4", "48.2"]
+            - ["K_Alignment", "LFSH_ref1", "61.5", "76.0", "66.0", "75.0", "33.5", "44.3"]
+            - ["K_Alignment", "LFSH_ref3", "**62.5**", "**76.2**", "**67.8**", "**76.2**", "**36.7**", "**48.7**"]
+      - "Knowledge Graph Indexing. **knowledge alignment 를 더하면 CR_ref3 의 Recall@5 가 9.2 · 28.4 · 9.5 오른다(HotpotQA · 2Wiki · MuSiQue 순, 평균 15.7).** Figure 9 에서는 1-hop · 2-hop · 3-hop 이웃 수의 분포가 모두 오른쪽으로 옮겨 간다. 저자들은 새로 더한 의미 관계가 그래프의 연결성을 높여 문서 recall 을 올렸다고 본다."
+      - fig: "Table 11: 같은 구성들의 검색 성능(R@2 · R@5). LFS 는 일부 하위 질문을 KG 추론만으로 답해서 recall 값이 없다."
+        id: "S3.T11"
+      - fig: "Figure 9: K_Alignment 앞뒤의 그래프 연결성 — 1-hop · 2-hop · 3-hop 이웃 수의 분포."
+        id: "S3.F9"
+      - "Graph Inference Analysis. K_Alignment 색인 위에서 LFSH_ref3 의 Recall@5 는 88.8 · 91.9 · 65.6 으로 CR_ref3 의 83.0 · 88.1 · 62.3 보다 높다. 저자들은 하위 질문마다 청크를 찾고 실행에서 얻은 SPO 트리플을 청크 계산에 넣은 덕으로 본다. 그 대신 계산 시간이 는다(Figure 8). **LFS_ref3 는 질문의 33% · 34% · 18% 를 검색한 부분 그래프로 답하고, LFSH_ref3 보다 F1 이 2.2 · 0.1 · 0.5 낮은 대신 계산 시간이 12% · 22% · 18% 줄어든다.**"
+      - fig: "Figure 8: 방법별 실행 시간 — CR_ref3 가 가장 빠르고 LFSH_ref3 가 가장 느리다."
+        id: "S3.F8"
+      - "**F1 이 내려간 사례에서는 구축 단계의 SPO 가 틀리거나 빠져서 하위 질문의 답이 틀렸다.** 저자들은 산업 응용에서 계산 시간이 중요하다고 보고, 지표를 조금 내주고 시간을 줄이는 이 맞바꿈을 쓸 만한 방향으로 든다. reflection 을 끄면(ref1) F1 이 LFS 에서 0.6 · 1.6 · 4.8, LFSH 에서 0.2 · 1.2 · 4.4 내려간다."
+      - quote: "The analysis of the cases with decreased performance reveals that errors or incomplete SPOs during the construction phase lead to incorrect sub-query answers, resulting in wrong final answers."
+  - heading: "4 Applications"
+    body:
+      - h: "4.1 KAG for E-Goverment"
+      - "Alipay 의 전자정부 서비스에서 행정 서비스의 처리 방법 · 필요 서류 · 조건 · 장소를 답하는 Q&A 를 만들었고, 행정 서비스 문서 11,000건을 색인했다. 색인 때는 semantic chunking 으로 사안과 그 속성(행정 구역 · 절차 · 필요 서류 · 장소 · 대상)별 청크를 얻고, 사안 사이에 synonymy 와 hypernymy 관계를 더한다. 풀이 때는 logical form 을 따라 사용자의 행정 구역을 먼저 정확히 찾고, 사안 이름과 대상으로 검색해 물어본 속성의 청크를 꺼낸다. **질문 492개에서 KAG 는 정밀도 91.6, 재현율 71.8 이고 기본 RAG(논문 표기 NaiveRAG)는 66.5, 52.6 이다.**"
+      - h: "4.2 KAG for E-Health"
+      - "Alipay Health Manager 에서 질병 · 증상 · 검사 지식, 지표 해석, 의료 보험 정책, 병원 · 의사 정보를 답하는 의료 Q&A 를 만들었다. 의료 전문가 팀이 권위 있는 자료를 정리해 엔티티 180만 개 이상, 용어 집합 40만 개 이상, 관계 500만 개 이상의 KG 를 만들었다. 엔티티의 구조는 강하게 제약한 스키마로 정의했고, 지표 계산용 DSL 규칙을 700개 넘게 썼다."
+      - "풀이 때는 질문에서 만든 logical form 을 DSL 로 바꿔 KG 를 조회하고, 결과 트리플을 답으로 돌려준다. 이때 전문가가 쓴 DSL 규칙도 발동해서, “blood pressure 160” 을 물으면 고혈압일 수 있다는 결론이 나온다."
+      - fig: "혈압 160 을 묻는 질문에 발동하는 DSL 규칙의 예."
+        id: "S4.SS2.fig1"
+      - quote: "The logical form not only indicates how to query the KG, but also contains the key structural information in the user’s query (such as city, gender, age, indicator value, etc.)."
+      - "**온라인 Q&A 질의에서 표본을 뽑은 평가 세트에서 재현율 60.67%, 정밀도 81.32% 다.** end-to-end 로는 의료 보험 정책 문의(Beijing · Shanghai · Hangzhou)의 정확도가 77.2% 이고, 건강 상식(popular science) 유형은 94% 를, 지표 해석 유형은 93% 를 넘는다."
+  - heading: "5 Related Works"
+    body:
+      - h: "5.1 DIKW Pyramid"
+      - "DIKW 피라미드 이론에서 데이터는 처리되고 맥락을 얻어 정보가 되고, 정보는 경험 · 이해 · 전문성과 합쳐져 지식이 된다. 이 셋을 함께 적는 통일된 언어는 아직 없다. RDF/OWL 은 트리플 꼴의 이항 표현만 주고, LPG 는 지식의 의미와 분류를, SPG 는 LLM 에 맞는 원문 문맥을 담지 못한다. **LLMFriSPG 는 데이터에서 정보, 지식으로 가는 계층 표현과, 거꾸로 문맥을 보태는 mutual-indexing 을 함께 준다.**"
+      - h: "5.2 Vector Similarity-based RAG"
+      - "기본 RAG 는 질문과 문서의 글 · 벡터 유사도로 근거 문서를 찾고, LLM 의 in-context learning 으로 답한다. 이 방식은 문서 사이의 먼 지식 연관을 이해하기 어렵고, 여러 단계의 추론이나 정보 조각 사이의 논리적 연결을 따라가기에 맞지 않는다. 세밀한 문서 분할, CoT [33], interactive retrieval [26, 2] 같은 보완이 나왔다. **그래도 질문과 청크의 유사도에 기대는 방법은 복잡한 질문 속 핵심 지식 사이의 관계에 초점을 맞추기 어렵다.**"
+      - h: "5.3 Information Retrieval-based GraphRAG"
+      - "정보 추출로 문서 사이에 엔티티와 관계의 연결을 만들어, 전체 문서의 전역 정보를 더 잘 잡는 방법들이다. GraphRAG · ToG 2.0 · HippoRAG 는 OpenIE 로 엔티티와 관계를 뽑고, DALK 는 PubTator Central 주석으로 openIE 의 잡음을 줄인다. GraphRAG 는 색인 때 element 수준과 community 수준의 요약을 만들어 두는데, 저자들은 이 계층 요약 탓에 멀티홉 Q&A 와 문서의 증분 갱신이 어렵다고 본다. **openIE 로 만든 KG 에는 잡음과 무관한 정보가 많고, 이 방법들은 정보를 지식으로 바꾸는 데서 엔티티 중의성 해소 정도만 시도한다.** KAG 는 도메인 개념 의미 그래프에 맞춘 정렬로 정보를 지식으로 바꾸고, 의미의 방향성과 논리 민감성까지 다룬다."
+      - h: "5.4 KG-based Question and Answering"
+      - "전통적인 KG 추론은 설명 가능하고 투명하지만 도메인 KG 의 규모와 포괄성, 갱신 속도에 묶인다. KAG 의 HybridReasoning 은 RAG 위에 KG 검색과 추론을 보태 생성을 돕는다."
+      - quote: "The approach leverages KG retrieval and reasoning to enhance generation, rather than completely replacing RAG."
+      - "KG 로 찾고 추론하는 길은 둘이다: 관련 엔티티 · 관계 · 트리플을 찾아 범위를 좁히는 information retrieval(IR), 질문을 SQL · SPARQL 같은 질의 언어나 S-expression 같은 logical form 으로 바꾸는 semantic parsing(SP). 질의 언어를 바로 생성하는 방법은 특정 질의 언어나 데이터셋에 묶이고, S-expression 은 구조가 복잡해서 LLM 이 이해하기 어렵다. **그래서 KAG 는 여러 단계로 나눈 logical form 으로 멀티홉 검색과 추론을 적고, SPO 와 청크를 함께 찾는다.**"
+      - h: "5.5 Bidirectional-enhancement of LLMs and KGs"
+      - "LLM 과 KG 는 신경망 방식과 기호 방식의 지식 활용을 대표한다. LLM 이 KG 를 돕는 연구로는 트리플 생성으로 KG 를 싸게 만드는 것 [73], KG completion [74] · 규칙 학습 [75] · 복잡한 논리 질의 [76] 에서 엔티티와 관계의 글 의미를 읽는 것이 있다. KG 가 LLM 을 돕는 연구로는 정확한 사실을 대어 환각을 줄이는 것 [9], 계획용 파인튜닝 데이터를 만드는 것 [77], 지식 편집에서 함께 바뀐 연관 지식을 찾는 것 [78] 이 있다."
+  - heading: "6 Limitations"
+    body:
+      - "OpenSPG-KAG 0.5 버전에 남은 한계다. **구축과 풀이 단계에서 LLM 을 여러 번 부른다. 계획 단계는 하위 질문과 함께 논리 함수도 출력해서, 하위 질문만 나눌 때보다 생성 토큰이 약 두 배다.** 엔티티 인식 · 관계 추출 · 관계 recall · 표준화가 모두 큰 모델에 기대어 실행 시간이 길고, 저자들은 이 일부를 도메인별 작은 모델로 바꾸는 길을 든다."
+      - quote: "Implementing our framework requires multiple LLM calls during the construction and solving phases."
+      - "**복잡한 문제를 나누고 계획하는 일은 LLM 에 맡겨져 있고, 현재 버전은 이 부분을 최적화하지 않았다.** 예를 들어 두 감독 가운데 누가 더 나이가 많은지 묻는 질문은 누가 먼저 태어났는지로 나눠야 한다. 나이를 물으면 사망 당시 나이가 나와서, 먼저 태어난 Michael Curtiz 대신 Edith Carlmar 를 답한다. OpenIE 는 KG 를 만드는 문턱을 낮추지만 knowledge alignment 를 어렵게 한다. 여러 종류의 지식(이벤트 · 규칙 · 파이프라인) 추출의 정확도와 여러 차례 추출의 일관성이 과제로 남아 있다."
+  - heading: "7 Conclusion and Future Work"
+    body:
+      - "저자들은 전문 지식 서비스가 갖춰야 할 특성으로 지식의 정확성, 정보의 완전성, 논리의 엄밀함을 든다. **KAG 는 HotpotQA · 2wiki · musique 에서 가장 강한 기존 방법을 크게 앞섰고**, Alipay 의 E-Government · E-Health Q&A 에서 전문 도메인에 맞는다는 것을 확인했다."
+      - "앞으로 할 일은 KG 구축 비용을 줄이고 추론의 해석 가능성과 투명성을 높이는 것이다. 여러 지식의 추출, OneGraph 기반 knowledge alignment, 도메인 지식 주입, 대규모 지시문 합성, 지식 논리 제약으로 환각 누르기를 든다. **복잡한 문제를 나누고 계획하는 모델의 강화는 이 연구의 범위 밖에 남았다.** 저자들은 KAG 를 reward model 로 써서 계획 결과를 실행해 보고 계획 모델을 강화하는 방향을 든다."
+      - quote: "This study does not encompass the enhancement of models for decomposing and planning complex problems, which remains a significant area for future research."
+
+citations:
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "LLM 에 도메인 지식을 넣어 주는 RAG 기술의 예(서베이)"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Shao et al., 2023"
+    title: "Enhancing retrieval-augmented large language models with iterative retrieval-generation synergy"
+    as: "LLM 에 도메인 지식을 넣어 주는 RAG 기술의 예(검색과 생성의 반복)"
+    group: "RAG 일반"
+  - ref: "Chen et al., 2024"
+    title: "Benchmarking large language models in retrieval-augmented generation"
+    as: "LLM 에 도메인 지식을 넣어 주는 RAG 기술의 예(벤치마크)"
+    group: "RAG 일반"
+  - ref: "Fan et al., 2024"
+    title: "A survey on rag meeting llms: Towards retrieval-augmented large language models"
+    as: "LLM 에 도메인 지식을 넣어 주는 RAG 기술의 예(서베이)"
+    group: "RAG 일반"
+  - ref: "Yu et al., 2023"
+    title: "Chain-of-note: Enhancing robustness in retrieval-augmented language models"
+    as: "LLM 에 도메인 지식을 넣어 주는 RAG 기술의 예(Chain-of-Note)"
+    group: "RAG 일반"
+    arxiv: "2311.09210"
+  - ref: "Edge et al., 2024"
+    title: "From local to global: A graph rag approach to query-focused summarization"
+    as: "KG 를 RAG 에 들인 방법의 예 — GraphRAG"
+    group: "그래프 RAG"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Li et al., 2024"
+    title: "Dalk: Dynamic co-augmentation of llms and kg to answer alzheimer’s disease questions with scientific literature"
+    as: "KG 를 RAG 에 들인 방법의 예 — DALK"
+    group: "그래프 RAG"
+    arxiv: "2405.04819"
+  - ref: "Kang et al., 2023"
+    title: "Knowledge graph-augmented language models for knowledge-grounded dialogue generation"
+    as: "KG 를 RAG 에 들인 방법의 예 — SUGRE"
+    group: "그래프 RAG"
+  - ref: "Ma et al., 2024"
+    title: "Think-on-graph 2.0: Deep and interpretable large language model reasoning with knowledge graph-guided retrieval"
+    as: "KG 를 RAG 에 들인 방법의 예 — ToG 2.0"
+    group: "그래프 RAG"
+    arxiv: "2407.10805"
+  - ref: "Hu et al., 2024"
+    title: "Grag: Graph retrieval-augmented generation"
+    as: "KG 를 RAG 에 들인 방법의 예 — GRAG"
+    group: "그래프 RAG"
+  - ref: "Mavromatis and Karypis, 2024"
+    title: "Gnn-rag: Graph neural retrieval for large language model reasoning"
+    as: "KG 를 RAG 에 들인 방법의 예 — GNN-RAG"
+    group: "그래프 RAG"
+    study: gnn-rag
+  - ref: "Gutiérrez et al., 2024"
+    title: "Hipporag: Neurobiologically inspired long-term memory for large language models"
+    as: "KG 를 RAG 에 들인 방법의 예이자, 평가에서 견준 기준 — HippoRAG"
+    group: "그래프 RAG"
+    arxiv: "2405.14831"
+    study: hipporag
+  - ref: "Paulheim, 2016"
+    title: "Knowledge graph refinement: A survey of approaches and evaluation methods"
+    as: "KG 의 기본 단위가 엔티티와 관계로 된 SPO 트리플이라는 근거"
+    group: "지식 그래프"
+  - ref: "Wu et al., 2023"
+    title: "Commonsense knowledge graph completion via contrastive pretraining and node clustering"
+    as: "엔티티 정규화가 중복을 줄이고 지식을 잇는다는 근거"
+    group: "지식 그래프"
+  - ref: "Chen et al., 2024"
+    title: "Integrating multi-head convolutional encoders with cross-attention for improved sparql query translation"
+    as: "엔티티 타입과 관계를 지정해 찾는 질의 문법의 예 — SPARQL"
+    group: "지식 그래프"
+  - ref: "Gu et al., 2022"
+    title: "Knowledge base question answering: A semantic parsing perspective"
+    as: "엔티티 타입과 관계를 지정해 찾는 질의 문법의 예 — SQL"
+    group: "지식 그래프"
+  - ref: "Yao et al., 2023"
+    title: "React: Synergizing reasoning and acting in language models"
+    as: "LLM 의 계획 · 함수 호출 능력의 근거"
+    group: "LLM"
+  - ref: "Ho et al., 2020"
+    title: "Constructing A multi-hop QA dataset for comprehensive evaluation of reasoning steps"
+    as: "평가에 쓴 멀티홉 QA 데이터셋 — 2WikiMultiHopQA"
+    group: "평가"
+  - ref: "Trivedi et al., 2022"
+    title: "Musique: Multihop questions via single-hop question composition"
+    as: "평가에 쓴 멀티홉 QA 데이터셋 — MuSiQue"
+    group: "평가"
+  - ref: "Groeneveld et al., 2020"
+    title: "A simple yet strong pipeline for hotpotqa"
+    as: "평가에 쓴 멀티홉 QA 데이터셋 — HotpotQA"
+    group: "평가"
+
+indexing:
+  - name: "의미 단위로 자르기"
+    text: "문서의 구조와 문단 사이의 논리 연결을 보고 문서를 청크로 자른다. 청크는 그래프의 Chunk 노드가 된다."
+  - name: "정보 추출"
+    text: "LLM 이 청크마다 엔티티 · 이벤트 · 관계를 뽑는다. 인스턴스마다 설명(description) · 요약(summary) · 의미 타입(semanticType)도 함께 만든다."
+  - name: "도메인 지식 넣기"
+    text: "도메인 용어와 개념을 추출 프롬프트에 넣어 한 번 더 뽑는다. 구조가 일정한 문서는 미리 정한 스키마에 맞춰 뽑는다."
+  - name: "서로 색인하기"
+    text: "엔티티 · 관계와 그것이 나온 청크를 supporting_chunks 엣지로 잇는다. 그래프에서 원문으로, 원문에서 그래프로 오간다."
+  - name: "지식 정렬"
+    text: "LLM 이 뜻이 같은 인스턴스를 하나로 합치고, 인스턴스를 개념에 잇는다. 개념 사이의 isA 같은 의미 관계도 채운다."
+retrieval:
+  - name: "질문 나누기"
+    text: "LLM 이 질문을 하위 질문으로 나누고, 하위 질문마다 logical form 을 적는다. 함수는 Retrieval · Sort · Math · Deduce · Output 다섯이다."
+  - name: "그래프 조회"
+    text: "Retrieval 함수의 주어 · 관계 · 목적어 조건으로 지식 그래프를 조회한다. 타입이 맞지 않으면 isA · contains 같은 의미 관계를 추론해 가까운 타입에서 찾는다."
+  - name: "청크로 보충"
+    text: "그래프에서 답이 나오지 않으면 supporting_chunks 로 이어진 청크와 벡터 검색으로 찾은 청크에서 답을 찾는다."
+  - name: "계산과 추론"
+    text: "앞 단계의 결과를 변수로 받아 Sort · Math · Deduce 함수가 정렬 · 계산 · 비교를 한다."
+  - name: "되돌아보기"
+    text: "답과 검색 결과를 global memory 에 쌓고 질문이 풀렸는지 판단한다. 덜 풀렸으면 보충 질문을 만들어 다시 돈다(실험에서는 최대 3회)."

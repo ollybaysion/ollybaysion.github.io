@@ -1,0 +1,211 @@
+name: HyperMem
+paper: "HyperMem: Hypergraph Memory for Long-Term Conversations"
+authors:
+  - Juwei Yue
+  - Chuanrui Hu
+  - Jiawei Sheng
+  - Zuyi Zhou
+  - Wenyuan Zhang
+  - Tingwen Liu
+  - Li Guo
+  - Yafeng Deng
+org: "Institute of Information Engineering, Chinese Academy of Sciences · University of Chinese Academy of Sciences 외 1곳"
+submitted: 2026-04-09
+venue: ACL 2026
+arxiv: "2604.08256"
+version: 2
+license: arxiv
+family: summary
+why:
+  result: "긴 대화의 내용을 묻는 LoCoMo 벤치마크에서 정답률 92.73% 를 냈다. 가장 높은 RAG 방법(HyperGraphRAG)은 86.49%, 가장 높은 기억 시스템(MIRIX)은 85.38% 다."
+  contribution: "대화를 토픽 · 에피소드 · 팩트의 세 층으로 정리하고, 같은 토픽의 에피소드와 같은 에피소드의 팩트를 하이퍼엣지로 묶는다. 질문이 오면 토픽부터 팩트까지 좁혀 가며 찾는다."
+  problem: "문서 QA 가 아니라 대화 에이전트의 장기 기억을 다룬다. 한 주제의 이야기는 몇 달에 걸쳐 흩어진다. 기억을 둘씩만 잇는 기존 방법은 그 조각을 한데 모으기 어렵다."
+  baseline:
+    name: "HyperGraphRAG · MIRIX"
+    text: "HyperGraphRAG 는 엔티티 여럿을 하이퍼엣지로 잇는 문서용 RAG 다. MIRIX 는 여러 에이전트가 기억 공간을 함께 쓰는 기억 시스템이다."
+kpis:
+  - label: "전체 정답률 (LoCoMo)"
+    value: "92.73%"
+    note: "HyperGraphRAG 86.49% · MIRIX 85.38% · 높을수록 좋다 · LLM 이 채점한다"
+  - label: "여러 대화를 잇는 질문의 정답률"
+    value: "93.62%"
+    note: "LightRAG 84.04% · 높을수록 좋다 · Multi-hop 질문"
+  - label: "토큰 사용량"
+    value: "7.5배"
+    note: "Mem0 를 1 로 둔 값 · HyperGraphRAG 26.3배 · 적을수록 좋다"
+abstract:
+  - "대화 에이전트가 긴 대화에서 일관성을 지키고, 이어지는 과제를 추적하고, 사용자에게 맞춘 상호작용을 하려면 장기 기억이 꼭 필요하다. 그러나 검색 증강 생성(RAG)과 그래프 기반 기억 같은 **기존 접근은 대부분 둘씩 짝지은 관계에 기댄다. 그래서 high-order association, 곧 여러 요소가 함께 얽힌 의존 관계를 거의 담지 못하고, 검색 결과가 조각난다.** 이 문제를 풀고자 HyperMem 을 제안한다. HyperMem 은 하이퍼그래프에 바탕을 둔 계층형 기억 구조이고, 이런 연관을 하이퍼엣지(hyperedge)로 명시해 모델링한다. 구체적으로 **HyperMem 은 기억을 토픽(topic), 에피소드(episode), 팩트(fact)의 세 층으로 구성한다. 서로 관련된 에피소드와 거기 딸린 팩트를 하이퍼엣지로 묶어, 흩어진 내용을 일관된 단위로 통합한다.** 이 구조를 활용해 어휘와 의미를 함께 쓰는 혼합 색인과 coarse-to-fine 검색 전략을 설계했다. 둘은 high-order association 을 정확하고 효율적으로 검색하도록 돕는다. LoCoMo 벤치마크 실험에서 **HyperMem 은 LLM-as-a-judge 정확도 92.73% 로 최고 성능을 달성했다.** 이 결과는 긴 대화에서 HyperMem 이 효과적임을 보여 준다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "대화 에이전트의 문맥 창은 크기가 정해져 있어서, 대화가 길어지면 지난 일을 볼 수 없다. RAG 와 그래프 기반 기억은 밖에 저장한 정보를 찾아와 이 빈틈을 메운다. 문제는 대화 속 주제가 여러 시점에 흩어진다는 점이다. Figure 1 의 예에서 운동 이야기는 에피소드 1 · 3 · 4 에 나뉘어 있다. **기억을 둘씩만 잇는 구조는 셋 이상이 함께 얽힌 연관(high-order association)을 놓치고, 찾아온 기억도 조각난다.**"
+      - fig: "Figure 1: 같은 대화를 청크 기반 RAG, 그래프 기반 RAG, HyperMem 이 각각 어떤 구조로 기억하는지 견준 그림이다."
+        id: "S1.F1"
+      - quote: "However, both paradigms fundamentally rely on pairwise relationships, which inherently fail to capture high-order associations, i.e., joint dependencies among three or more related content elements."
+      - "HyperMem 은 장기 기억을 하이퍼그래프로 만든다. 하이퍼엣지는 노드를 몇 개든 한꺼번에 묶을 수 있다. **토픽 하나에 속한 에피소드 전부가 하이퍼엣지 하나로 묶이고, 에피소드 하나에서 나온 팩트 전부도 그렇게 묶인다.** 저자들이 꼽은 기여는 이 세 층 구조, 그 위의 색인과 단계별 검색, LoCoMo 에서 얻은 정확도 92.73% 다."
+      - attach: citations
+  - heading: "2 Related works"
+    body:
+      - h: "2.1 Retrieval-Augmented Generation"
+      - "GraphRAG 와 그 후속 연구는 그래프 구조로 멀티홉 검색을 하고, RAPTOR · SiReRAG · HiRAG 는 트리 색인으로 굵고 가는 근거를 함께 모은다. 저자들은 이 방법들도 엣지가 둘씩만 이어서 흩어진 기억 여럿을 한 묶음으로 만들지 못한다고 본다. HyperGraphRAG 같은 최근 연구는 하이퍼그래프를 쓴다. **다만 대상이 고정된 지식 베이스이고, 긴 대화의 흐름을 지키는 계층형 검색도 없다.**"
+      - quote: "However, these approaches are designed for static knowledge bases with determinate corpora, where agentic memory continuously evolves with ongoing dialogues."
+      - h: "2.2 Memory System of Agents"
+      - "에이전트의 기억 시스템은 크게 두 흐름이다. MemoryBank · A-Mem · Mem0 · Zep 은 구조나 그래프로 기억을 저장해 세션이 바뀌어도 사실의 변화를 따라간다. 다른 흐름은 명시적 검색에서 벗어난다. MemGPT 와 MemOS 는 운영체제의 계층형 메모리를 본떴고, Mem1 과 Memory-R1 은 저장과 검색 방식을 강화 학습으로 익힌다. HyperMem 은 같은 토픽의 기억을 하이퍼엣지로 묶고 토픽에서 검색을 시작한다는 점으로 이들과 자신을 구별한다."
+  - heading: "3 Approach"
+    body:
+      - "방법은 기억의 구조(§3.1), 대화에서 기억을 만드는 과정(§3.2), 질문에 맞는 기억을 찾는 과정(§3.3)으로 나뉜다. **기억은 에피소드 → 토픽 → 팩트 차례로 만들고, 검색은 토픽 → 에피소드 → 팩트 차례로 내려간다.**"
+      - fig: "Figure 2: HyperMem 의 전체 흐름 — 대화에서 세 층의 기억을 만드는 색인과, 토픽에서 팩트로 내려가는 검색을 함께 보인다."
+        id: "S2.F2"
+      - attach: figure
+      - h: "3.1 Hypergraph Memory Structure"
+      - "기억은 세 종류의 노드와 두 종류의 하이퍼엣지로 이루어진다."
+      - list:
+          - "**토픽** — 오랜 기간의 대화를 꿰는 공통 주제."
+          - "**에피소드** — 시간상 이어진 대화 구간. 사건이나 작은 대화 하나를 담는다."
+          - "**팩트** — 에피소드에서 뽑은 가장 작은 사실. 질문의 답을 찾을 때 최종 목표가 된다."
+      - "에피소드 하이퍼엣지는 한 토픽의 에피소드들을 묶고, 팩트 하이퍼엣지는 한 에피소드의 팩트들을 묶는다. 묶인 노드마다 0 과 1 사이의 가중치가 붙는다."
+      - h: "3.2 Hypergraph Memory Construction"
+      - "구축은 에피소드를 나누고, 토픽으로 모으고, 팩트를 뽑는 세 단계다. 판단과 글쓰기는 단계마다 LLM 이 맡는다."
+      - h: "3.2.1 Episode Detection"
+      - "대화를 통째로 저장하면 사건의 경계가 흐려지고 관련 없는 내용이 섞인다. 그래서 새 발화를 버퍼에 쌓으면서 **LLM 이 사건이 끝났는지를 매번 판정한다.** 판정 기준은 내용이 완결됐는지, 앞 발화와 시간 간격이 얼마인지, 화제가 바뀌는 표현이 있는지다. 사건이 끝나면 원문 대화 · 제목 · 짧은 요약을 담은 에피소드 노드를 만들고 버퍼를 비운다."
+      - h: "3.2.2 Topic Aggregation"
+      - "한 주제의 이야기는 몇 주나 몇 달에 걸쳐 띄엄띄엄 나온다. 새 에피소드가 생기면 비슷한 과거 에피소드를 찾아 견주고, 그 결과에 따라 셋 중 하나를 한다."
+      - list:
+          - "Topic Initialization — 비슷한 에피소드가 하나도 없으면 새 토픽을 만든다."
+          - "Topic Creation — 비슷한 에피소드는 있지만 주제가 다르면 새 토픽을 만든다."
+          - "Topic Update — 주제가 맞는 토픽이 있으면 거기에 에피소드를 넣고, 토픽의 제목과 요약을 다시 쓴다."
+      - "**토픽마다 하이퍼엣지 하나가 소속 에피소드를 모두 묶는다.** LLM 은 각 에피소드가 토픽에 기여하는 정도를 가중치로 매긴다. 그래서 시간이 떨어진 이야기도 토픽 하나로 한꺼번에 찾을 수 있다."
+      - h: "3.2.3 Fact Extraction"
+      - "에피소드는 맥락이 풍부하지만 바로 답을 찾기에는 길다. 그래서 LLM 이 토픽 전체의 맥락을 보면서 중복되거나 사소한 것을 거르고 팩트를 뽑는다. **팩트 노드에는 사실 문장과 함께, 그 사실이 답할 만한 질문의 유형과 핵심어를 미리 적어 둔다.** 팩트마다 출처 에피소드가 연결되고, 중요도 가중치도 붙는다."
+      - h: "3.3 Hypergraph Memory Retrieval"
+      - "검색은 미리 색인을 만드는 오프라인 단계와 질문에 답하는 온라인 단계로 나뉜다."
+      - h: "3.3.1 Offline Index Construction"
+      - "질문에는 정확한 낱말과 의미가 모두 단서로 들어 있다. 그래서 세 층의 노드 전부에 BM25 키워드 색인과 Qwen3-Embedding-4B 벡터 색인을 함께 만든다."
+      - quote: "The nodes linked by the same hyperedge share a common topical context, and are expected to acquire similar representations."
+      - "이 가정에 따라 임베딩을 하이퍼엣지로 퍼뜨린다(Hypergraph Embedding Propagation). **먼저 묶인 노드의 임베딩을 가중 평균해 하이퍼엣지의 임베딩을 만들고, 그 값을 다시 각 노드의 임베딩에 더한다.** 이렇게 하면 시점이 멀어도 같은 묶음에 든 기억끼리 벡터가 가까워진다. 하이퍼그래프 신경망에서 착안했지만 대규모 미세 조정은 필요 없다."
+      - eq: |-
+          h_e = Σ_{v ∈ V(e)} α_{e,v} · h_v
+          α_{e,v} = exp(w_{e,v}) / Σ_{u ∈ V(e)} exp(w_{e,u})
+          h′_v = h_v + λ · Agg_{e ∈ N(v)}(h_e)
+      - "h_v 는 노드의 처음 임베딩, h_e 는 하이퍼엣지의 임베딩, w 는 LLM 이 매긴 가중치다. λ 는 퍼뜨리는 세기를 정하고, Agg 는 합 같은 집계 함수다."
+      - h: "3.3.2 Online Retrieval Strategy"
+      - "세 층에서 같은 방식으로 순위를 매긴다. BM25 순위와 벡터 순위를 Reciprocal Rank Fusion(RRF, 순위의 역수를 더해 합치는 방법)으로 합치고, reranker 로 다시 정렬해 상위만 남긴다. **위층에서 고른 노드의 하이퍼엣지를 따라간 것만 다음 층의 후보가 되므로, 관련 없는 토픽은 처음에 걸러진다.** 답을 쓸 때는 긴 원문 대화 대신 팩트의 문장을 넣고, 필요하면 에피소드 요약을 더해 토큰을 아낀다."
+  - heading: "4 Experiments"
+    body:
+      - h: "4.1 Experimental Setup"
+      - "LoCoMo 는 몇 달에 걸친 여러 세션의 대화를 두고 질문하는 벤치마크다. 질문은 네 종류다: 사실 하나를 찾는 single-hop, 여러 발화를 잇는 multi-hop, 시간을 따지는 temporal, 넓은 맥락이 필요한 open domain. 비교 대상은 GraphRAG · HyperGraphRAG 같은 RAG 방법과 Mem0 · MIRIX 같은 기억 시스템이다."
+      - "답은 GPT-4.1-mini 가 쓰고, 채점은 GPT-4o-mini 가 한다. 점수는 세 번 돌린 평균이다. 처음 후보 100개에서 시작해 토픽 10개, 에피소드 10개, 팩트 30개를 남기며, λ 는 0.5 다."
+      - h: "4.2 Main Results"
+      - "**HyperMem 의 전체 정확도는 92.73% 다. RAG 방법 중 가장 높은 HyperGraphRAG 는 86.49%, 기억 시스템 중 가장 높은 MIRIX 는 85.38% 다.** Multi-hop 에서는 93.62% 로, 다음으로 높은 LightRAG 보다 9.58점 높다. 저자들은 하이퍼엣지가 시간상 흩어진 에피소드를 묶어 준 덕분이라고 설명한다. Open Domain 은 70.83% 로 Zep 의 76.60% 보다 낮다. 저자들은 대화 밖의 지식이 필요해 모든 방법이 어려워하는 종류라고 적었다."
+      - table:
+          caption: "Table 1: LoCoMo 의 질문 종류별 정확도(%). RAG 방법은 저자들이 공식 구현으로 다시 돌렸고, 기억 시스템의 값은 주로 앞선 논문에서 가져왔다. MIRIX 는 GPT-4.1-mini 로 얻은 값이다."
+          # prettier-ignore
+          head: ["Methods", "Single-hop", "Multi-hop", "Temporal", "Open Domain", "Overall"]
+          # prettier-ignore
+          rows:
+            - ["GraphRAG", "79.55", "54.96", "50.16", "58.33", "67.60"]
+            - ["LightRAG", "86.68", "84.04", "60.75", "71.88", "79.87"]
+            - ["HippoRAG 2", "86.44", "75.89", "78.50", "66.67", "81.62"]
+            - ["HyperGraphRAG", "90.61", "80.85", "85.36", "70.83", "86.49"]
+            - ["OpenAI", "63.79", "42.92", "21.71", "62.29", "52.90"]
+            - ["LangMem", "62.23", "47.92", "23.43", "71.12", "58.10"]
+            - ["Zep", "61.70", "41.35", "49.31", "**76.60**", "65.99"]
+            - ["A-Mem", "39.79", "18.85", "49.91", "54.05", "48.38"]
+            - ["Mem0", "67.13", "51.15", "55.51", "72.93", "66.88"]
+            - ["Mem0g", "65.71", "47.19", "58.13", "75.71", "68.44"]
+            - ["MIRIX", "85.11", "83.70", "88.39", "65.62", "85.38"]
+            - ["Memobase", "73.12", "64.65", "81.20", "53.12", "72.01"]
+            - ["MemU", "66.34", "63.12", "27.10", "50.01", "56.55"]
+            - ["MemOS", "81.09", "67.49", "75.18", "55.90", "75.80"]
+            - ["HyperMem (Ours)", "**96.08**", "**93.62**", "**89.72**", "70.83", "**92.73**"]
+      - quote: "Hyperedges explicitly group topically related episodes, ensuring complete evidence retrieval for multi-hop reasoning."
+      - h: "4.3 Ablation Study"
+      - "구성 요소를 하나씩 빼 보면 **답을 쓸 때 넣는 에피소드 요약의 몫이 가장 크다. 이것을 빼면 전체 정확도가 3.76점 떨어지고, Temporal 은 5.61점 떨어진다.** 토픽 검색만 건너뛰면 0.72점이 떨어진다. 토픽과 에피소드 검색을 모두 건너뛰고 팩트만 바로 찾으면 Multi-hop 이 5.68점 떨어진다. 저자들은 이 차이를 계층형 검색이 필요하다는 근거로 든다."
+      - table:
+          caption: "Table 2: 구성 요소를 뺐을 때의 전체 정확도. FC 는 팩트 문맥, EC 는 에피소드 문맥, TR 은 토픽 검색, ER 은 에피소드 검색이다."
+          # prettier-ignore
+          head: ["Configuration", "Overall (%)", "Δ"]
+          # prettier-ignore
+          rows:
+            - ["**HyperMem**", "**92.66**", "–"]
+            - ["w/o FC", "91.75", "0.91 ↓"]
+            - ["w/o EC", "88.90", "3.76 ↓"]
+            - ["w/o TR", "91.94", "0.72 ↓"]
+            - ["w/o TR & FC", "91.75", "0.91 ↓"]
+            - ["w/o TR & EC", "88.83", "3.83 ↓"]
+            - ["w/o TR & ER", "90.19", "2.47 ↓"]
+      - fig: "Figure 3: 같은 실험을 질문 종류 넷으로 나누어 본 결과다. 음영이 모든 요소를 갖춘 HyperMem 이다."
+        id: "S4.F3"
+      - h: "4.4 Hyperparameter Analysis"
+      - "가장 민감한 값은 남기는 토픽의 수다. **토픽을 1개에서 10개로 늘리면 정확도가 76.88% 에서 92.66% 로 오른다.** 에피소드 수는 영향이 작아서 10개일 때 92.73%, 20개일 때 92.47% 다. 팩트는 30개에서 가장 높고 그보다 많으면 조금 떨어진다. 임베딩을 섞는 비율 α 는 0.5 가 가장 좋다."
+      - fig: "Figure 4: 임베딩을 섞는 비율 α 와, 토픽 · 에피소드 · 팩트를 몇 개 남기는지에 따라 정확도가 어떻게 바뀌는지 본 그림이다."
+        id: "S4.F4"
+      - h: "4.5 Efficient Analysis"
+      - "토큰 사용량은 Mem0 를 1 로 두고 잰다. **팩트와 에피소드 요약을 함께 넣으면 7.5배 토큰으로 92.73%, 팩트만 넣으면 2.5배로 89.48% 다.** GraphRAG 는 35.3배를 쓰고 67.60%, HyperGraphRAG 는 26.3배를 쓰고 86.49% 다. 팩트를 더 많이 찾아도 에피소드 요약이 주는 3~4점의 이득은 메워지지 않는다."
+      - fig: "Figure 5: 가로축은 Mem0 를 1 로 둔 토큰 사용량, 세로축은 정확도다. 왼쪽 위에 있을수록 적은 토큰으로 잘 맞힌다."
+        id: "S4.F5"
+  - heading: "5 Conclusion"
+    body:
+      - "HyperMem 은 토픽 · 에피소드 · 팩트 사이의 얽힌 연관을 하이퍼엣지로 직접 표현해, 흩어진 대화를 한 덩어리로 찾게 한다. 임베딩 퍼뜨리기와 단계별 검색이 이 구조 위에서 돌아가고, LoCoMo 정확도는 92.73% 다."
+  - heading: "Limitations"
+    body:
+      - "저자들은 한계를 둘 든다. **지금 설계는 사용자가 한 명인 상황을 가정한다.** 여러 사용자나 여러 에이전트로 넓히려면 접근 권한과 기억의 분리를 풀어야 한다. **대화 밖의 지식이 필요한 Open Domain 질문도 여전히 어렵다.** 저자들은 외부 지식 베이스를 붙이는 방향을 제시한다."
+citations:
+  - ref: "Zhang et al., 2025e"
+    title: "A survey on the memory mechanism of large language model-based agents"
+    as: "대화 에이전트를 소개하며 든 LLM 에이전트 기억 서베이"
+    group: "대화 에이전트"
+  - ref: "Li et al., 2025b"
+    title: "MemOS: A memory OS for AI system"
+    as: "대화가 길어지면 장기 기억 관리가 필요하다는 근거"
+    group: "장기 기억 관리"
+    arxiv: "2507.03724"
+  - ref: "Hu et al., 2026"
+    title: "EverMemOS: A self-organizing memory operating system for structured long-horizon reasoning"
+    as: "대화가 길어지면 장기 기억 관리가 필요하다는 근거"
+    group: "장기 기억 관리"
+    arxiv: "2601.02163"
+  - ref: "Zhang et al., 2026"
+    title: "ExpSeek: self-triggered experience seeking for web agents"
+    as: "대화가 길어지면 장기 기억 관리가 필요하다는 근거"
+    group: "장기 기억 관리"
+    arxiv: "2601.08605"
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "저장한 정보를 찾아 문맥을 보태는 기존 접근, RAG"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Fan et al., 2024"
+    title: "A survey on RAG meeting llms: towards retrieval-augmented large language models"
+    as: "저장한 정보를 찾아 문맥을 보태는 기존 접근, RAG"
+    group: "RAG 일반"
+  - ref: "Zhang et al., 2025a"
+    title: "G-memory: tracing hierarchical memory for multi-agent systems"
+    as: "둘씩 짝지은 관계에 기대는 그래프 기반 기억"
+    group: "그래프 기반 기억"
+    arxiv: "2506.07398"
+  - ref: "Rasmussen et al., 2025"
+    title: "Zep: A temporal knowledge graph architecture for agent memory"
+    as: "둘씩 짝지은 관계에 기대는 그래프 기반 기억"
+    group: "그래프 기반 기억"
+    arxiv: "2501.13956"
+indexing:
+  - name: "에피소드 나누기"
+    text: "LLM 이 들어오는 대화를 읽다가 사건이 끝나는 곳에서 자른다. 자른 구간마다 제목과 요약을 쓴다."
+  - name: "토픽으로 묶기"
+    text: "새 에피소드를 비슷한 과거 에피소드와 견준다. 주제가 맞는 토픽에 넣거나 새 토픽을 만들고, 토픽의 제목과 요약을 쓴다."
+  - name: "팩트 뽑기"
+    text: "LLM 이 에피소드에서 사실 문장을 뽑는다. 그 사실이 답할 만한 질문과 핵심어도 함께 적는다."
+  - name: "색인 두 벌 만들기"
+    text: "토픽 · 에피소드 · 팩트 전부에 BM25 키워드 색인과 벡터 색인을 만든다."
+  - name: "임베딩 퍼뜨리기"
+    text: "같은 하이퍼엣지에 묶인 노드의 임베딩을 모아 각 노드에 더한다. 함께 묶인 기억끼리 벡터가 가까워진다."
+retrieval:
+  - name: "토픽 찾기"
+    text: "키워드 순위와 벡터 순위를 합치고 reranker 로 다시 정렬한다. 상위 토픽 10개를 남긴다."
+  - name: "에피소드로 내려가기"
+    text: "고른 토픽의 하이퍼엣지를 따라 에피소드를 펼친다. 같은 방식으로 순위를 매겨 10개를 남긴다."
+  - name: "팩트 고르기"
+    text: "남은 에피소드의 하이퍼엣지를 따라 팩트를 펼치고, 상위 30개를 고른다."
+  - name: "답 쓰기"
+    text: "팩트의 문장과 출처 에피소드의 요약을 LLM 에 넣어 답을 쓴다."

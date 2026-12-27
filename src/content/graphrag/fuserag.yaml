@@ -1,0 +1,227 @@
+name: FuseRAG
+paper: "FuseRAG: Fusing Structure and Evidence into Inference for Cost-Efficient Graph-based RAG"
+authors:
+  - Tingqi Wang
+  - Yingshu Li
+  - Zhipeng Cai
+org: "Georgia State University"
+submitted: 2026-10-16
+arxiv: "2610.22818"
+version: 1
+license: arxiv
+family: learned
+why:
+  result: "가장 빠른 그래프 RAG 인 RAPTOR 보다 첫 토큰이 최대 2.7배 빨리 나온다. Llama-3-8B 로는 멀티홉 QA 데이터셋 셋 모두에서 F1 과 정확도가 가장 높다."
+  contribution: "찾은 근거를 대부분 벡터로 바꿔 LLM 의 어텐션에 바로 넣는다. 프롬프트에는 짧은 사실 몇 개만 글로 적는다."
+  problem: "찾은 그래프를 글로 펼치면 그래프의 구조가 흐려진다. 같은 근거도 적는 순서가 달라지면 앞서 계산한 KV-cache 를 다시 쓰지 못한다."
+  baseline:
+    name: "RAPTOR"
+    text: "청크를 묶고 요약해 트리로 만든 뒤 여러 층에서 검색하는 방법이다. 논문이 견준 그래프 RAG 가운데 첫 토큰이 가장 빨리 나온다."
+kpis:
+  - label: "첫 토큰까지의 속도 (Llama-3-8B)"
+    value: "최대 2.7배"
+    note: "가장 빠른 그래프 RAG 대비 · 높을수록 좋다"
+  - label: "첫 토큰까지의 속도 (Qwen3.5-9B)"
+    value: "최대 2.2배"
+    note: "가장 빠른 그래프 RAG 대비 · 높을수록 좋다"
+  - label: "근거를 다시 쓸 때 첫 토큰까지의 시간"
+    value: "61.48 ms"
+    note: "근거를 매번 새로 인코딩하면 81.49 ms · 낮을수록 좋다"
+abstract:
+  - "그래프 기반 검색 증강 생성(RAG)은 근거 사이의 관계를 활용해 멀티홉 질의응답을 돕는다. 그러나 **검색한 그래프를 한 가지로 정해지지 않는 선형 텍스트 문맥에 담아 대형 언어 모델(LLM)에 전달하면, 그래프 구조가 훼손되고 KV-cache 재사용의 효율이 떨어진다.** 한편 그래프 구조에 맞춘 순서 최적화는 그것만으로도 NP-hard 다. 여기에 KV-cache 재사용이라는 목표가 더해지면 서로 충돌할 수 있는 순서가 생겨 탐색이 더 복잡해진다. 이 문제들을 풀기 위해 FuseRAG 를 제안한다. **FuseRAG 는 비용 효율적인 그래프 기반 RAG 프레임워크로, 검색한 근거의 대부분을 명시적인 텍스트 문맥에서 잠재 표현(latent representation)으로 옮긴다.** 핵심 생각은 재사용할 수 있는 근거의 내용과 질의를 반영한 구조적 상호작용을 잠재 공간에서 분리하고, 명시적인 사실은 의미의 닻(semantic anchor)으로 몇 개만 남기는 것이다. 이렇게 얻은 잠재 표현은 디코더의 self-attention 에 주입된다. 거기서 근거에 쏠리는 어텐션을 바꾸고, 그 결과 hidden state 와 다음 토큰의 확률에 영향을 준다. 이 설계는 잠재 공간의 상호작용으로 그래프 구조를 보존하고, 토큰 접두부가 정확히 일치하는 범위를 넘어 근거를 재사용하게 한다. 멀티홉 질의응답 데이터셋 세 개에서 Llama-3-8B 와 Qwen3.5-9B 로 실험했다. **FuseRAG 는 답변 품질을 높이면서, 가장 빠른 그래프 기반 기준 방법보다 TTFT 를 각각 최대 2.7배와 2.2배 앞당겼다.**"
+sections:
+  - heading: "I Introduction"
+    body:
+      - "그래프 기반 RAG 는 문서로 지식 그래프를 만들고, 질문과 관련된 엔티티와 관계를 근거로 찾는다. 찾은 근거는 LLM 에 넣기 전에 한 줄의 글로 펼쳐야 한다(직렬화). **같은 그래프도 펼치는 순서가 여럿이고, 이어진 근거가 글에서 멀리 떨어지면 LLM 이 추론 경로를 따라가기 어렵다.** 순서가 들쭉날쭉하면 비용도 는다. KV-cache 재사용은 이미 처리한 토큰의 key-value 상태를 저장해 두고 다시 쓰는 기법인데, 입력의 앞부분이 토큰까지 똑같아야 통한다."
+      - fig: "Fig. 1: 같은 그래프를 두 가지 순서로 펼친 예다. 그래프 구조를 따른 순서는 LLM 이 근거를 잘 쓰게 하지만 느리다. 캐시 재사용에 맞춘 순서는 그 반대다."
+        id: "S1.F1"
+      - "두 목표를 함께 만족하는 순서를 찾는 일은 그래프가 커질수록 감당하기 어렵다. 그래서 저자들은 글로 펼치는 방식 자체를 바꾼다. **FuseRAG 는 근거와 그래프 구조를 잠재 표현으로 만들어 LLM 의 어텐션에 직접 넣는다.** 글로는 32 · 64 · 128 토큰 예산 안에서 고른 사실만 전한다."
+      - quote: "In LLMs, queries and retrieved evidence ultimately interact through attention over their internal representations."
+      - attach: citations
+  - heading: "II Preliminaries and Motivation"
+    body:
+      - h: "II-A Graph-based RAG"
+      - "지식 그래프의 노드에는 저마다 근거가 되는 글이 달려 있다. 기존 그래프 기반 RAG 는 질문에 맞는 부분 그래프를 찾고, 정한 순서대로 글로 펼쳐 LLM 에 준다. LLM 은 긴 문맥의 처음과 끝에 있는 정보를 더 잘 쓴다 [14]. **그래서 담긴 근거가 같아도 순서에 따라 답이 크게 달라진다.**"
+      - h: "II-B KV-Cache Reuse in LLM Inference"
+      - "LLM 추론은 입력 전체를 한꺼번에 처리하는 prefill 과 토큰을 하나씩 만드는 decoding 으로 나뉜다. RAG 에서는 검색한 근거가 입력의 대부분이라 prefill 비용이 크다. 앞선 요청과 토큰 접두부가 같으면 저장해 둔 상태를 다시 써서 이 비용을 줄인다. **그래프 기반 RAG 는 같은 근거를 여러 순서로 펼치므로 접두부가 어긋나고, 재사용할 기회가 줄어든다.**"
+      - h: "II-C Challenges in Serialization-Order Optimization"
+      - "저자들은 순서의 좋고 나쁨을 두 값으로 잰다. 구조 비용은 이어진 두 노드가 글에서 떨어진 거리를 관계의 중요도로 가중해 더한 값이다. 재사용 이득은 캐시에 있는 입력과 겹치는 가장 긴 접두부의 길이다."
+      - eq: |-
+          C_str(π) = Σ_(u,v)∈E_q  w_uv · |pos_π(u) − pos_π(v)|
+          R_cache(π) = max_(X_c ∈ C)  LCP(X_π, X_c)
+          π* = argmin_π [ λ · C_str(π) − (1 − λ) · R_cache(π) ]
+      - "가중치를 모두 1로 두면 구조 비용의 최소화는 NP-hard 로 알려진 Minimum Linear Arrangement 문제와 같아진다. **구조 하나만 맞춰도 NP-hard 이고, 재사용 이득은 구조와 충돌할 수 있어 함께 맞추기는 더 어렵다.**"
+      - quote: "Therefore, we move beyond the limitations of textual serialization and encode graph evidence into reusable latent representations."
+  - heading: "III Methodology"
+    body:
+      - h: "III-A Overview"
+      - "FuseRAG 는 근거 검색, 두 갈래 근거 표현, LLM 통합의 세 단계로 움직인다. **근거는 두 갈래로 LLM 에 닿는다. 잠재 경로는 근거의 세부 내용과 그래프 구조를 벡터로 나르고, 명시 경로는 핵심 사실 몇 개를 글로 나른다.** 글로 적는 양이 적어서 긴 문맥에서 생기는 위치 편향도 줄어든다."
+      - fig: "Fig. 2: FuseRAG 의 세 단계. 재사용하는 근거 표현과 그래프 상호작용은 디코더의 self-attention 에 key-value 로 더해지고, 짧은 사실은 프롬프트에 들어간다."
+        id: "S2.F2"
+      - attach: figure
+      - h: "III-B Evidence Retrieval"
+      - "검색 단계에는 일반적인 그래프 검색 방법을 끼워 쓸 수 있다. 저자들은 가벼운 탐욕 탐색을 구현했다. 시작 노드에서 출발해 이웃을 하나씩 더하며, 질문과 이웃의 유사도, 질문과 관계의 유사도, 이미 고른 근거와 겹치지 않는 정도를 합쳐 점수를 매긴다. 남은 후보의 점수가 기준에 못 미치거나 검색 예산을 다 쓰면 멈춘다."
+      - eq: |-
+          s_t(a) = α · R_q(v) + β · R_q(r) + γ · N_t(v)    (a = (u, r, v))
+          N_t(v) = 1 − max_(v′ ∈ V_t) cos(e_v, e_v′)
+      - h: "III-C Dual-Path Evidence Representation"
+      - h: "III-C 1 Latent Evidence Encoding"
+      - "먼저 근거 하나하나를 따로 인코딩해 토큰 단위의 표현 H 를 얻는다. **H 는 질문이나 다른 근거와 무관하게 계산하므로, 저장해 두고 여러 질문에 다시 쓴다.** 그다음 질문과의 cross-attention 으로 근거마다 질문에 맞춘 요약 벡터를 만든다. 그래프 인코더(GAT)가 이 벡터를 이웃끼리 주고받게 해, 그래프 구조를 담은 보조 표현 f 를 낸다."
+      - eq: |-
+          M_q = [H_1; f_1; … ; H_K; f_K]
+      - h: "III-C 2 Explicit Fact Anchoring"
+      - "잠재 표현만으로는 LLM 이 직접 읽을 글이 없다. 그래서 찾은 문단을 절 단위로 쪼개고, 질문과 겹치는 낱말 수와 다른 문단의 제목에 이어지는 수로 점수를 매긴다. **토큰 예산 안에서 점수의 합이 가장 큰 절들을 0-1 knapsack 으로 골라 의미의 닻으로 삼는다.** 여기서 빠진 근거도 잠재 경로에는 남아 있다."
+      - h: "III-D LLM Integration"
+      - h: "III-D 1 Memory Projection"
+      - "근거 인코더의 벡터는 디코더의 어텐션과 공간이 다르다. 고른 디코더 층마다 저랭크 어댑터를 두어 잠재 메모리를 그 층의 key 와 value 로 바꾼다. 이 값은 질문마다 한 번만 계산하고, 답을 만드는 동안 계속 쓴다."
+      - h: "III-D 2 Joint Attention"
+      - "**메모리의 key-value 를 프롬프트의 key-value 뒤에 이어 붙이고, 하나의 softmax 로 함께 어텐션을 계산한다.** 그래서 메모리가 어텐션 가중치를 바꾸고, 그 영향이 hidden state 를 거쳐 다음 토큰의 확률까지 간다."
+      - eq: |-
+          K̃_l = [K_l^text; K_l^mem],  Ṽ_l = [V_l^text; V_l^mem]
+          O_l = softmax( Q_l · K̃_lᵀ / √d_head,l + A_l + B_l ) · Ṽ_l
+      - quote: "As decoding proceeds, the decoder queries evolve while the latent memory remains fixed, allowing different generation steps to dynamically attend to different evidence positions and structural information."
+      - h: "III-E Training and Inference"
+      - "검색과 사실 고르기는 정해진 규칙으로 돌아가서 학습이 필요 없다. 학습하는 것은 근거 인코더, 그래프 결합, 메모리 어댑터, 디코더 쪽 적응 파라미터이고, 손실은 정답 토큰의 언어 모델 손실 하나다. **추론에서는 재사용이 두 층위로 일어난다. 근거 표현은 질문이 바뀌어도 다시 쓰고, 메모리의 key-value 는 답 하나를 만드는 동안 다시 쓴다.**"
+  - heading: "IV Complexity Analysis"
+    body:
+      - "저자들은 같은 근거를 전부 글로 넣는 RAG 와 계산량을 견준다. 글로 된 프롬프트의 길이가 p 에서 n 으로 짧아지면 prefill 의 어텐션 비용은 O(L·p²·d) 에서 O(L·n²·d) 로 준다. 대신 메모리를 읽는 어텐션 비용이 더해지는데, 메모리는 디코더의 층 L 개 가운데 J 개에만 들어간다. **decoding 의 어텐션 계산은 L(p − n) > J·L_M 일 때 줄고, J 가 L 보다 훨씬 작아서 이 조건은 대체로 성립한다.** 여기서 L_M 은 메모리의 길이다."
+      - quote: "Unlike serialized evidence, memory positions do not traverse the decoder’s token-wise projections and feed-forward networks at every layer."
+      - "저장 공간은 사정이 다르다. 글의 KV-cache 는 줄지만 근거 표현과 메모리 상태를 따로 저장해야 한다. **저자들은 전체 저장량이 줄어든다는 보장은 없다고 밝힌다.** 캐시를 찾고 데이터를 옮기는 시간도 이 분석에서 빠져 있다."
+  - heading: "V Experiments"
+    body:
+      - h: "V-A Experimental Setup"
+      - "멀티홉 QA 데이터셋인 MuSiQue, HotpotQA, 2WikiMultiHopQA 에서 질문을 1,000개씩 뽑아 쓴다. LLM 은 Llama-3-8B 와 Qwen3.5-9B 다. 품질은 정확도(답에 정답이 들어 있는 비율)와 F1 로 재고, 효율은 토큰 사용량, 전체 응답 시간, TTFT(질문을 넣고 첫 토큰이 나올 때까지의 시간)로 잰다."
+      - "비교 대상은 검색 없이 답하는 Zero-shot, 청크를 유사도로 찾는 VanillaRAG, 그리고 그래프 기반 RAG 들이다. RAPTOR, LightRAG, G-Retriever, GFM-RAG, KET-RAG, Clue-RAG 등이 들어간다. FuseRAG 는 명시 사실의 예산을 32 · 64 · 128 토큰으로 바꿔 세 가지로 잰다."
+      - h: "V-B Main Results"
+      - fig: "TABLE II: 데이터셋 세 개에서 잰 방법별 F1, 정확도, TTFT."
+        id: "S5.T2"
+      - "**Llama-3-8B 에서는 128토큰 설정이 세 데이터셋 모두에서 F1 과 정확도가 가장 높다.** 다른 방법의 최고 F1 과 견주면 MuSiQue 에서 11.41%p, HotpotQA 에서 1.13%p 높다. Qwen3.5-9B 로 바꾼 MuSiQue 에서도 F1 이 4.02%p, 정확도가 1.70%p 높다."
+      - "**첫 토큰은 두 LLM 모두에서 그래프 기반 RAG 가운데 가장 빨리 나온다.** Llama-3-8B 에 명시 사실을 32토큰만 주어도 HotpotQA 의 F1 은 KET-RAG 와 비슷하다. 예산을 늘리면 F1 은 대체로 오르지만 TTFT 도 늘고, 정확도는 꾸준히 오르지 않을 때가 있다. 저자들은 64토큰을 품질과 속도의 균형점으로 본다."
+      - h: "V-C Efficiency"
+      - "품질과 비용을 한 그림에 놓으면 FuseRAG 의 설정들은 대체로 왼쪽 위, 곧 F1 이 높고 비용이 낮은 자리에 모인다. 토큰 사용량과 전체 응답 시간도 대표적인 그래프 기반 RAG 보다 적다. **저자들은 이유를 둘로 든다. 프롬프트가 짧아 디코더의 계산이 줄고, 저장해 둔 근거 표현이 되풀이되는 인코딩을 없앤다.**"
+      - fig: "Fig. 3: Llama-3-8B 에서 본 F1 과 비용의 관계. 가로축은 TTFT 나 토큰 수(로그 눈금), 세로축은 F1 이다. 왼쪽 위일수록 좋고, 별표가 FuseRAG 다."
+        id: "S5.F3"
+      - fig: "Fig. 4: 방법별 토큰 사용량과 응답 시간."
+        id: "S5.F4"
+      - h: "V-D Parameters"
+      - "명시 사실의 예산을 0에서 256토큰까지 바꾸면 정확도와 F1 이 대체로 오른다. 128토큰을 넘으면 오르는 폭이 줄어든다. 명시 사실이 하나도 없을 때는 MuSiQue 의 Qwen3.5-9B 가 특히 크게 흔들린다."
+      - fig: "Fig. 5: 명시 사실의 토큰 예산 τ 에 따른 답변 품질."
+        id: "S5.F5"
+      - "그래프 인코더의 메시지 전달은 0회에서 3회까지 바꿔 보았다. **두 모델과 세 데이터셋 모두에서 2회일 때 가장 좋고, 3회에서는 조금 떨어진다.** 저자들은 노드 정보가 지나치게 섞인 탓일 수 있다고 보면서도, 이 결과만으로 원인을 단정하지는 않는다."
+      - fig: "Fig. 6: 그래프 인코더의 층 수 L_g 에 따른 답변 품질."
+        id: "S5.F6"
+      - h: "V-E Ablation Study"
+      - "근거 재사용 말고는 어느 부품을 빼도 품질이 떨어진다. **명시 사실을 빼면 F1 이 30.40 에서 23.14 로, 잠재 메모리를 빼면 22.63 으로 내려간다.** 잠재 메모리를 뺀 쪽은 2.21배 빠르지만, 짧은 사실만으로는 전체 모델의 품질에 못 미친다."
+      - table:
+          caption: "TABLE III: 부품을 하나씩 뺐을 때의 품질과 속도. ✓ 는 켠 부품, × 는 끈 부품이다."
+          # prettier-ignore
+          head: ["Variant", "Explicit Anchors", "Token-level Memory", "Query Conditioning", "Graph Fusion", "Reuse Enabled", "F1", "Acc", "TTFT", "Speedup"]
+          # prettier-ignore
+          rows:
+            - ["FuseRAG", "✓", "✓", "✓", "✓", "✓", "30.40", "28.72", "61.48", "1.00×"]
+            - ["w/o Explicit Anchors", "×", "✓", "✓", "✓", "✓", "23.14", "23.88", "58.13", "1.06×"]
+            - ["w/o Latent Memory", "✓", "×", "×", "×", "×", "22.63", "18.50", "27.81", "2.21×"]
+            - ["w/o Query Conditioning", "✓", "✓", "×", "✓", "✓", "23.46", "20.33", "60.81", "1.01×"]
+            - ["w/o Graph Fusion", "✓", "✓", "✓", "×", "✓", "26.48", "22.20", "59.42", "1.03×"]
+            - ["Passage-level Memory", "✓", "×", "✓", "✓", "✓", "23.91", "20.45", "46.37", "1.33×"]
+            - ["w/o Evidence Reuse", "✓", "✓", "✓", "✓", "×", "30.40", "28.72", "81.49", "0.75×"]
+      - quote: "The substantial quality decrease suggests that latent evidence benefits from a small amount of explicit textual context."
+      - "잠재 경로 안에서는 질문에 맞추는 단계의 몫이 그래프 결합보다 크다. 앞의 것을 빼면 F1 이 23.46, 뒤의 것을 빼면 26.48 이다. 메모리를 토큰 단위에서 문단 단위로 뭉치면 1.33배 빨라지지만 F1 은 23.91 로 떨어진다. **근거 재사용은 답변 품질을 그대로 두고 TTFT 를 24.6% 줄인다.**"
+  - heading: "VI Related Work"
+    body:
+      - h: "VI-A Graph-based RAG"
+      - "많은 연구가 그래프의 계층이나 관계를 살려 색인과 검색을 개선했다. RAPTOR, GraphRAG, LightRAG, HippoRAG 가 그렇다. KGP 와 ToG 처럼 질문을 받은 뒤 그래프 위를 걸으며 추론하는 갈래도 있다. **이 방법들은 대부분 찾은 그래프를 여전히 글로 펼친다.** G-Retriever 는 그래프를 soft prompt 로 넣어 문제를 덜지만, 다시 쓸 수 있는 토큰 단위의 근거를 따로 보존하지는 않는다."
+      - quote: "In contrast, FuseRAG separates reusable evidence content from query-dependent graph interactions and integrates both into decoder attention alongside compact textual anchors."
+      - h: "VI-B Latent Evidence Integration"
+      - "긴 글을 벡터로 줄여 LLM 에 넣는 연구로는 Prefix-Tuning, AutoCompressors, ICAE 가 있고, RAG 에서는 xRAG 가 문서 임베딩을 LLM 의 표현 공간으로 옮긴다. 기존 방법은 근거를 벡터 몇 개로 압축해 세부 의미를 잃기 쉽고, 근거 사이의 그래프 관계를 놓친다."
+      - h: "VI-C Efficient RAG Inference"
+      - "RAG 의 prefill 을 줄이는 연구는 여러 질문이 KV-cache 를 나눠 쓰는 데 모여 있다. RAGCache 는 공통 접두부를 트리로 관리하고, CacheBlend 와 Cache-Craft 는 청크의 캐시를 일부만 다시 계산해 접두부의 제약을 푼다. **이들은 글에서 나온 디코더의 KV 상태를 다시 쓰고, FuseRAG 는 질문과 무관한 근거 표현을 다시 쓴다.**"
+  - heading: "VII Conclusion"
+    body:
+      - "FuseRAG 는 짧은 사실과 잠재 근거의 두 경로로, 찾은 그래프 전체를 글로 옮기지 않고도 디코더에 전한다. 근거 표현은 질문 사이에서, 메모리의 key-value 는 decoding 단계 사이에서 다시 쓴다. 멀티홉 QA 데이터셋 셋과 LLM 둘에서 답변 품질과 추론 효율의 균형이 좋았다는 것이 논문의 결론이다."
+      - quote: "These results support latent evidence integration as a practical direction for efficient graph-based RAG."
+citations:
+  - ref: "Chang et al., 2024"
+    title: "A survey on evaluation of large language models"
+    as: "LLM 의 언어 이해 능력이 뛰어나다는 근거"
+    group: "LLM 일반"
+  - ref: "Wu et al., 2024"
+    title: "Evolutionary computation in the era of large language model: survey and roadmap"
+    as: "LLM 의 언어 이해 능력이 뛰어나다는 근거"
+    group: "LLM 일반"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive nlp tasks"
+    as: "도메인 지식이 모자란 LLM 이 틀린 답을 낸다는 근거"
+    group: "LLM 의 환각"
+  - ref: "Li et al., 2024"
+    title: "The dawn after the dark: an empirical study on factuality hallucination in large language models"
+    as: "도메인 지식이 모자란 LLM 이 환각을 일으킨다는 근거"
+    group: "LLM 의 환각"
+  - ref: "Asai et al., 2024"
+    title: "Self-rag: learning to retrieve, generate, and critique through self-reflection"
+    as: "도메인 지식이 모자란 LLM 이 틀린 답을 낸다는 근거"
+    group: "LLM 의 환각"
+  - ref: "Li et al., 2025"
+    title: "NeutronRAG: towards understanding the effectiveness of rag from a data retrieval perspective"
+    as: "도메인 지식이 모자란 LLM 이 틀린 답을 낸다는 근거"
+    group: "LLM 의 환각"
+  - ref: "Fan et al., 2024"
+    title: "A survey on rag meeting llms: towards retrieval-augmented large language models"
+    as: "LLM 의 지식 부족을 덜려고 널리 쓰는 RAG 를 가리키는 문헌"
+    group: "RAG 일반"
+  - ref: "Luo et al., 2026"
+    title: "GFM-rag: graph foundation model for retrieval augmented generation"
+    as: "바깥 지식을 LLM 에 더하는 방법의 예"
+    group: "RAG 일반"
+    study: gfm-rag
+  - ref: "Zhu et al., 2026"
+    title: "Graph-based approaches and functionalities in retrieval-augmented generation: a comprehensive survey"
+    as: "주목받는 그래프 기반 RAG 의 예"
+    group: "그래프 RAG"
+  - ref: "Luo et al., 2024"
+    title: "Reasoning on graphs: faithful and interpretable large language model reasoning"
+    as: "주목받는 그래프 기반 RAG 의 예"
+    group: "그래프 RAG"
+    study: rog
+  - ref: "Zhou et al., 2025"
+    title: "In-depth analysis of graph-based rag in a unified framework"
+    as: "주목받는 그래프 기반 RAG 의 예"
+    group: "그래프 RAG"
+  - ref: "Tong et al., 2026"
+    title: "GalaxyRAG: graph retrieval-augmented generation for enterprise knowledge systems"
+    as: "주목받는 그래프 기반 RAG 의 예"
+    group: "그래프 RAG"
+  - ref: "Li et al., 2025"
+    title: "A framework of knowledge graph-enhanced large language model based on global planning"
+    as: "주목받는 그래프 기반 RAG 의 예"
+    group: "그래프 RAG"
+  - ref: "Liu et al., 2024"
+    title: "Lost in the middle: how language models use long contexts"
+    as: "글에서 근거가 놓인 위치가 근거 활용에 영향을 준다는 근거"
+    group: "순서와 캐시"
+  - ref: "Lu et al., 2022"
+    title: "Fantastically ordered prompts and where to find them: overcoming few-shot prompt order sensitivity"
+    as: "KV-cache 재사용이 똑같은 토큰 접두부를 전제한다는 근거"
+    group: "순서와 캐시"
+  - ref: "Zheng et al., 2024"
+    title: "Sglang: efficient execution of structured language model programs"
+    as: "KV-cache 재사용이 똑같은 토큰 접두부를 전제한다는 근거"
+    group: "순서와 캐시"
+indexing:
+  - name: "지식 그래프 준비"
+    text: "문서로 지식 그래프를 만든다. 노드마다 근거가 되는 글이 달린다. 노드와 관계의 임베딩을 미리 계산한다."
+  - name: "잠재 경로 학습"
+    text: "근거 인코더, 그래프 결합, 메모리 어댑터, 디코더 쪽 적응 파라미터를 정답 토큰의 손실 하나로 함께 학습한다."
+  - name: "근거 표현 저장"
+    text: "근거마다 토큰 단위의 표현을 계산해 캐시에 둔다. 캐시에 없는 근거는 처음 검색될 때 한 번 계산해 넣는다."
+retrieval:
+  - name: "부분 그래프 찾기"
+    text: "시작 노드에서 점수가 가장 높은 이웃을 하나씩 더한다. 더 넣을 만한 이웃이 없거나 예산을 다 쓰면 멈춘다."
+  - name: "잠재 메모리 만들기"
+    text: "저장한 근거 표현을 꺼내고, 질문에 맞춘 요약을 그래프 위에서 주고받는다. 두 표현을 이어 메모리로 삼는다."
+  - name: "짧은 사실 고르기"
+    text: "찾은 문단에서 질문과 관련 깊은 절을 토큰 예산 안에서 고른다. 고른 절은 질문과 함께 프롬프트에 글로 들어간다."
+  - name: "어텐션에 넣기"
+    text: "메모리를 고른 디코더 층의 key-value 로 바꿔 프롬프트의 key-value 에 이어 붙인다."
+  - name: "답 만들기"
+    text: "LLM 이 메모리와 프롬프트를 함께 보며 토큰을 하나씩 만든다. 메모리의 key-value 는 끝까지 다시 쓴다."

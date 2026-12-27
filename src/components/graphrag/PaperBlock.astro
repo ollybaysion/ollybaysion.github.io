@@ -1,0 +1,84 @@
+---
+/**
+ * 논문 본문의 한 덩이 — 문단 · 소절 제목 · 목록 · 원문 인용 · 식 · 그림 설명 · 표.
+ * 대시보드의 패널이 서는 자리(`attach`)는 상세 화면이 맡는다.
+ *
+ * 그림은 싣지 않는다. 설명만 옮기고 원문의 그 그림으로 잇는다.
+ */
+import { type Study, arxivAnchor, paperHtml } from '../../lib/graphrag/benchmarks.ts';
+
+type Block = Study['data']['sections'][number]['body'][number];
+
+interface Props {
+	block: Block;
+	arxiv: string;
+	version: number;
+}
+
+const { block, arxiv, version } = Astro.props;
+
+/** 논문이 굵게 적은 칸(최고 값)은 `**…**` 로 감싸여 온다. */
+const bold = (cell: string) => /^\*\*.+\*\*$/.test(cell.trim());
+const plain = (cell: string) => cell.trim().replace(/^\*\*(.+)\*\*$/, '$1');
+/** 수로 시작하는 칸 — 오른쪽으로 붙여 자릿수를 맞춘다. */
+const numeric = (cell: string) => /^[-+−]?\d[\d.,]*\s*%?$/.test(plain(cell));
+/** 글이 든 열 — 머리 칸도 왼쪽으로 붙인다. */
+const textColumn = (rows: string[][], i: number) => rows.some((row) => row[i] !== undefined && !numeric(row[i]));
+---
+
+{
+	typeof block === 'string' ? (
+		<p set:html={paperHtml(block)} />
+	) : 'h' in block ? (
+		<h3>{block.h}</h3>
+	) : 'list' in block ? (
+		<ul>
+			{block.list.map((item) => (
+				<li set:html={paperHtml(item)} />
+			))}
+		</ul>
+	) : 'quote' in block ? (
+		<blockquote class="g-quote" lang="en">
+			<p>{block.quote}</p>
+		</blockquote>
+	) : 'eq' in block ? (
+		<pre class="g-eq">{block.eq}</pre>
+	) : 'fig' in block ? (
+		<p class="g-figref">
+			<span set:html={paperHtml(block.fig)} />
+			{block.id && (
+				<a href={arxivAnchor(arxiv, version, block.id)} target="_blank" rel="noopener">
+					원문에서 보기 ↗
+				</a>
+			)}
+		</p>
+	) : 'table' in block ? (
+		<figure class="g-ptable">
+			<figcaption set:html={paperHtml(block.table.caption)} />
+			<div class="g-scroll">
+				<table class="g-table">
+					<thead>
+						<tr>
+							{block.table.head.map((cell, i) => (
+								<th scope="col" class:list={[i > 0 && textColumn(block.table.rows, i) && 'txt']}>{cell}</th>
+							))}
+						</tr>
+					</thead>
+					<tbody>
+						{block.table.rows.map((row) => (
+							<tr>
+								{row.map((cell, i) =>
+									i === 0 ? (
+										<th scope="row">{plain(cell)}</th>
+									) : (
+										<td class:list={[!numeric(cell) && 'txt', bold(cell) && 'best']}>{plain(cell)}</td>
+									),
+								)}
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+		</figure>
+	) : null
+}

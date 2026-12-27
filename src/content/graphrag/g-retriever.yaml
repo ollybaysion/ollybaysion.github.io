@@ -1,0 +1,249 @@
+name: G-Retriever
+paper: "G-Retriever: Retrieval-Augmented Generation for Textual Graph Understanding and Question Answering"
+authors:
+  - Xiaoxin He
+  - Yijun Tian
+  - Yifei Sun
+  - Nitesh V. Chawla
+  - Thomas Laurent
+  - Yann LeCun
+  - Xavier Bresson
+  - Bryan Hooi
+org: "National University of Singapore · University of Notre Dame 외 3곳"
+submitted: 2024-02-12
+venue: "NeurIPS 2024"
+arxiv: "2402.07630"
+version: 3
+code: https://github.com/XiaoxinHe/G-Retriever
+license: arxiv
+family: learned
+figure: subgraph
+
+why:
+  result: "LLM 가중치를 고정한 설정에서 세 과제 모두 기준 방법을 넘었다. 지식 그래프 질의응답 WebQSP 의 Hit@1 이 70.49 로, GraphToken 57.05 · prompt tuning 48.34 보다 높다."
+  contribution: "질문과 가까운 노드 · 엣지를 고른 뒤, 그것들을 잇는 작은 연결 부분 그래프를 PCST(Prize-Collecting Steiner Tree) 최적화로 뽑는다. 이 부분 그래프를 GNN 이 만든 soft prompt 와 글, 두 형태로 LLM 에 준다."
+  problem: "그래프 전체를 임베딩 하나로 줄여 LLM 에 주면 LLM 이 그래프에 없는 노드와 엣지를 지어낸다. 그래프를 통째로 글로 펴면 토큰이 LLM 의 입력 한도를 넘는다."
+  baseline:
+    name: "GraphToken"
+    text: "기준은 GraphToken 이다. GNN 이 그래프 전체를 soft prompt(학습되는 입력 벡터)로 인코딩해서 가중치를 고정한 LLM 에 넣는다."
+
+kpis:
+  - label: "WebQSP Hit@1"
+    value: "70.49"
+    note: "GraphToken 57.05 · prompt tuning 48.34 · 높을수록 좋다"
+  - label: "SceneGraphs 정확도"
+    value: "0.8131"
+    note: "GraphToken 0.4903 · prompt tuning 0.6341 · 높을수록 좋다"
+  - label: "WebQSP 그래프 하나를 글로 편 토큰 수"
+    value: "610"
+    note: "검색 전 100,627 · 99% 감소 · 적을수록 좋다"
+  - label: "근거로 댄 노드 · 엣지가 전부 실제로 있는 응답"
+    value: "62%"
+    note: "graph prompt tuning 8% · SceneGraphs 응답 100개 · 높을수록 좋다"
+
+abstract:
+  - "텍스트 속성이 붙은 그래프가 있을 때, 사용자가 자기 그래프와 대화(‘chat with their graph’)할 수 있게 한다. 곧 대화형 인터페이스로 그래프를 두고 질문하는 것이다. 사용자가 질문하면 이 방법은 글로 답하고, 그래프에서 관련된 부분을 강조해 보여 준다. 기존 연구는 대규모 언어 모델(LLM)과 그래프 신경망(GNN)을 여러 방식으로 결합한다. **그러나 대부분 전통적인 그래프 과제(노드 · 엣지 · 그래프 분류 등)나, 작거나 합성된 그래프에서 단순한 그래프 질의에 답하는 일에 초점을 둔다.** 이와 달리 이 연구는 실제 세계의 textual graph(텍스트 속성이 붙은 그래프)를 겨냥한 유연한 질의응답 프레임워크를 만든다. 이 프레임워크는 장면 그래프(scene graph) 이해, 상식 추론, 지식 그래프 추론을 비롯한 여러 응용에 쓸 수 있다. 이 목표를 위해 먼저 서로 다른 과제에서 모은 데이터로 Graph Question Answering(GraphQA) 벤치마크를 만든다. 그다음 G-Retriever 를 제안한다. **G-Retriever 는 일반 textual graph 를 위한 첫 검색 증강 생성(RAG) 접근이다.** soft prompting 으로 파인튜닝해서 그래프 이해를 높일 수 있다. **환각에 맞서고 LLM 의 컨텍스트 윈도우 크기를 크게 넘는 textual graph 도 받을 수 있도록, G-Retriever 는 그래프 위의 RAG 를 Prize-Collecting Steiner Tree 최적화 문제로 정식화해서 수행한다.** 실험 평가에서 이 방법은 여러 도메인의 textual graph 과제에서 기준 방법을 앞서고, 그래프가 커져도 잘 확장되며, 환각을 줄인다. 코드와 데이터셋은 https://github.com/XiaoxinHe/G-Retriever 에 있다."
+
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "실제 데이터의 상당수는 그래프이고, 그중 많은 수가 노드와 엣지에 텍스트 속성이 붙은 textual graph 다. 그런데 GNN 과 LLM 을 결합한 기존 연구는 **노드 · 엣지 · 그래프 분류 같은 전통 과제나, 작은 합성 그래프에서 단순한 질문에 답하는 일에 머문다.** 기존 벤치마크도 노드 차수, 엣지 유무, 최단 경로 같은 기본 추론을 잰다. 저자들은 상식 추론 · 장면 이해 · 지식 그래프 추론을 묶은 GraphQA 벤치마크와, 큰 그래프에서도 통하는 질의응답 구조 G-Retriever 를 내놓는다."
+      - fig: "Figure 1: 대화형 인터페이스 하나로 상식 추론 · 장면 이해 · 지식 그래프 추론의 질문에 답하는 예."
+        id: "S1.F1"
+      - "graph LLM(그래프를 입력으로 받는 LLM)의 문제는 둘이다. 첫째는 환각이다. 기준 방법인 graph prompt tuning 은 GNN 이 그래프를 soft prompt 로 인코딩해서 가중치를 고정한 LLM 에 넣는데, **답의 근거로 그래프에 없는 노드와 엣지를 댄다.** 둘째는 확장성이다. 그래프를 통째로 글로 펴면 노드와 엣지가 수천 개일 때 토큰 수가 LLM 의 입력 한도를 넘는다. G-Retriever 는 RAG 로 그래프에서 관련된 부분만 검색해서 두 문제를 함께 줄인다. 기존 RAG 는 정보를 그래프 구조와 떼어서 검색한다. G-Retriever 는 **부분 그래프 검색을 Prize-Collecting Steiner Tree(PCST) 최적화 문제로 정식화해서 이웃 정보를 반영한다.**"
+      - fig: "Table 1: 환각의 예. 같은 질문에 graph prompt tuning 은 그래프에 없는 노드와 엣지를 대고, G-Retriever 는 실제 노드와 엣지를 댄다."
+        id: "S1.T1"
+      - quote: "This may be attributed to the baseline’s inability to recall the entire graph structure from a single graph embedding, leading to the generation of incorrect nodes or edges during the QA task."
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "관련 연구는 세 갈래다."
+      - list:
+          - "Graphs and Large Language Models — 범용 그래프 모델과 멀티모달 구조의 설계부터 기본 그래프 추론, 노드 분류, 그래프 분류 · 회귀, 지식 그래프 과제 같은 응용까지 연구가 넓게 나왔다."
+          - "Retrieval-Augmented Generation (RAG) — Lewis et al. 이 처음 제안한 RAG 는 LLM 의 환각을 줄이고 신뢰성과 설명 가능성을 높인다. 그래프 쪽의 검색 기반 연구는 대부분 지식 그래프를 다룬다. **저자들은 일반 그래프 과제에 검색 기반 접근을 처음 적용했다고 밝힌다.**"
+          - "Parameter-Efficient Fine-Tuning (PEFT) — prompt tuning, prefix tuning, LoRA 같은 기법이 MiniGPT-4 · LLaVA 같은 멀티모달 모델의 바탕이 되었다. graph LLM 에서는 GraphLLM 과 GraphToken 이 기본 그래프 추론에, GNP 가 지식 그래프의 다지선다 QA 에 PEFT 를 썼다."
+      - quote: "Despite its success in language-related tasks, the application of retrieval-based approaches to general graph tasks remains largely unexplored."
+  - heading: "3 Formalization"
+    body:
+      - "textual graph 는 G = (V, E, {x_n}, {x_e}) 로 적는다. x_n 과 x_e 는 노드 n 과 엣지 e 에 붙은 글이다. 언어 모델(LM)은 이 글을 d 차원 벡터 z_n = LM(x_n) 으로 인코딩한다."
+      - quote: "A textual graph is a graph where nodes and edges possess textual attributes."
+      - "LLM 은 “pre-train, prompt, and predict” 방식으로 과제에 맞춘다. 파인튜닝하는 대신 과제와 문맥을 적은 프롬프트를 주고 출력을 바로 받는다. soft prompt tuning 은 사람이 짓는 프롬프트 자리에 학습되는 벡터 P_e 를 두고, 입력 임베딩 X_e 앞에 붙인다. **학습할 때 LLM 의 가중치 θ 는 고정하고 P_e 만 역전파로 갱신한다.**"
+  - heading: "4 Proposed GraphQA Benchmark"
+    body:
+      - "GraphQA 는 여러 도메인의 그래프 질문에 모델이 얼마나 답하는지 재는 벤치마크다."
+      - h: "4.1 Data Format"
+      - "항목 하나는 textual graph, 그 그래프를 묻는 질문, 하나 이상의 답으로 이루어진다. **그래프는 글로 펴서 노드 목록과 엣지 목록으로 적으며, CSV 파일과 비슷한 꼴이다.** 저자들은 가장 좋은 표기를 찾는 대신 단순하고 실험에서 통하는 표기를 골랐다. 답은 노드나 엣지의 속성 안에 있고, 찾으려면 여러 홉의 추론이 필요한 때가 많다."
+      - fig: "Figure 2: GraphQA 세 데이터셋의 예 — 글로 편 그래프, 질문, 답."
+        id: "S4.F2"
+      - h: "4.2 Description of Datasets"
+      - "기존 데이터셋 셋을 한 형식으로 맞춰 GraphQA 에 넣었다. 원본과 달라진 점은 부록 C 에 있다."
+      - quote: "However, a significant contribution of our research is the standardization and processing of these diverse datasets into a uniform data format suitable for the GraphQA benchmark."
+      - list:
+          - "ExplaGraphs — 상식 추론. 토론에서 한 논거가 어떤 믿음을 지지하는지 반박하는지 가린다. 그래프 2,766개, 평균 노드 5.17개 · 엣지 4.25개. 지표는 정확도다."
+          - "SceneGraphs — 장면 그래프 질의응답. GQA 에서 뽑은 그래프 100,000개가 이미지 속 물체 · 속성 · 관계를 담는다. 평균 노드 19.13개 · 엣지 68.44개. 지표는 정확도다."
+          - "WebQSP — 지식 그래프 질의응답. 질문 4,737개이고, 질문 속 엔티티에서 2홉 안에 있는 Freebase 사실이 그래프다. **평균 노드 1370.89개 · 엣지 4252.37개로 셋 가운데 가장 크다.** 답이 여럿일 수 있어서 지표는 Hit@1 이다."
+  - heading: "5 G-Retriever"
+    body:
+      - "G-Retriever 는 GNN · LLM · RAG 의 장점을 합친 GraphQA 용 구조다. LLM 은 가중치를 고정해서 사전 학습된 언어 능력을 지키고, **GNN 의 출력을 soft prompt 로 넣어 학습한다.** 실제 그래프에서 직접 검색하므로 환각이 줄고, LLM 의 컨텍스트 윈도우보다 큰 그래프도 다룬다. 검색한 부분 그래프를 돌려주므로 설명 가능성도 높아진다."
+      - fig: "Figure 3: G-Retriever 의 개요 — indexing, retrieval, subgraph construction, generation 의 네 단계."
+        id: "S5.F3"
+      - attach: figure
+      - h: "5.1 Indexing"
+      - "사전 학습된 LM(예: SentenceBert)이 노드의 텍스트 속성 x_n 을 임베딩 z_n 으로 바꾸고, 엣지에도 같은 처리를 한다. 임베딩은 nearest neighbor 자료 구조에 저장한다."
+      - h: "5.2 Retrieval"
+      - "질문 x_q 도 같은 LM 으로 인코딩해서 z_q 를 얻는다. k-nearest neighbors 검색으로 **질문과 코사인 유사도가 높은 노드 집합 V_k 와 엣지 집합 E_k 를 고른다.**"
+      - eq: |-
+          V_k = argtopk_{n ∈ V} cos(z_q, z_n)
+          E_k = argtopk_{e ∈ E} cos(z_q, z_e)
+      - h: "5.3 Subgraph Construction"
+      - "관련된 노드와 엣지를 되도록 많이 담으면서 크기는 작은 부분 그래프를 만든다. 무관한 정보를 걸러 LLM 이 필요한 정보에 집중하게 하고, 그래프를 글로 펴서 LLM 에 넣을 수 있는 크기로 줄인다."
+      - quote: "The PCST problem aims to find a connected subgraph that maximizes the total prize values of its nodes while minimizing the total costs of its edges."
+      - "**top-k 노드와 엣지에 순위대로 k 부터 1 까지 prize 를 주고, prize 의 합에서 비용을 뺀 값이 가장 큰 연결 부분 그래프 S* 를 찾는다.** 엣지당 비용 C_e 가 부분 그래프의 크기를 조절한다."
+      - eq: |-
+          prize(n) = k − i   (n ∈ V_k 이고 n 이 top i 노드일 때),  그 밖에는 0
+          S* = argmax_{S ⊆ G, S 는 연결} Σ_{n ∈ V_S} prize(n) + Σ_{e ∈ E_S} prize(e) − cost(S)
+          cost(S) = |E_S| × C_e
+      - "원래 PCST 알고리즘은 노드의 prize 만 다루므로, 엣지의 prize P_e 도 받도록 고쳐서 near-linear time 방법으로 푼다."
+      - list:
+          - "C_e > P_e — 엣지 비용을 C_e − P_e 로 줄인다."
+          - "P_e > C_e — 엣지를 prize 가 P_e − C_e 인 가상 노드(virtual node)로 바꾸고, 엣지의 양 끝점과 비용 0 인 엣지로 잇는다."
+      - h: "5.4 Answer Generation"
+      - "검색한 부분 그래프 S* 는 graph token 과 글, 두 형태로 LLM 에 들어간다."
+      - list:
+          - "Graph Encoder — GNN(표준 Graph Attention Network)이 S* 의 구조를 인코딩하고, mean pooling 으로 벡터 h_g 를 만든다."
+          - "Projection Layer — MLP 가 h_g 를 LLM 의 임베딩 차원으로 옮긴다. 이 벡터가 graph token 이다."
+          - "Text Embedder — S* 를 글로 펴서(textualize) 질문과 잇고, 고정한 LLM 의 첫 층이 임베딩한다."
+          - "LLM Generation with Graph Prompt Tuning — graph token 이 soft prompt 로서 글 임베딩 앞에 붙고, 고정한 LLM 이 답을 생성한다."
+      - "**LLM 의 가중치 θ 는 고정하고, graph encoder(φ1)와 projection layer(φ2)의 파라미터만 역전파로 학습한다.**"
+  - heading: "6 Experiments"
+    body:
+      - h: "6.1 Experiment Setup"
+      - "indexing 단계에서는 SentenceBert 가 노드와 엣지의 속성을 인코딩한다. 생성 단계에서는 LLM 으로 Llama2-7b 를, graph encoder 로 Graph Transformer 를 쓴다."
+      - h: "6.2 Main Results"
+      - "모델 설정은 셋이다."
+      - list:
+          - "Inference-only — 고정한 LLM 에 글로 편 그래프와 질문을 주고 바로 답하게 한다."
+          - "Frozen LLM w/ prompt tuning (PT) — LLM 은 고정하고 프롬프트만 학습한다."
+          - "Tuned LLM — LoRA 로 LLM 을 파인튜닝한다."
+      - table:
+          caption: "Table 3: 세 데이터셋의 성능(평균 ± 표준편차). ExplaGraphs 와 SceneGraphs 는 정확도, WebQSP 는 Hit@1 이다. Δ 행은 G-Retriever 가 같은 설정의 기준 방법보다 오른 비율이다."
+          # prettier-ignore
+          head: ["Setting", "Method", "ExplaGraphs", "SceneGraphs", "WebQSP"]
+          # prettier-ignore
+          rows:
+            - ["Inference-only", "Zero-shot", "0.5650", "0.3974", "41.06"]
+            - ["Inference-only", "Zero-CoT", "0.5704", "0.5260", "51.30"]
+            - ["Inference-only", "CoT-BAG", "0.5794", "0.5680", "39.60"]
+            - ["Inference-only", "KAPING", "0.6227", "0.4375", "52.64"]
+            - ["Frozen LLM w/ PT", "Prompt tuning", "0.5763 ± 0.0243", "0.6341 ± 0.0024", "48.34 ± 0.64"]
+            - ["Frozen LLM w/ PT", "GraphToken", "0.8508 ± 0.0551", "0.4903 ± 0.0105", "57.05 ± 0.74"]
+            - ["Frozen LLM w/ PT", "G-Retriever", "0.8516 ± 0.0092", "0.8131 ± 0.0162", "70.49 ± 1.21"]
+            - ["Frozen LLM w/ PT", "Δ Prompt tuning", "↑ 47.77%", "↑ 28.23%", "↑ 45.81%"]
+            - ["Tuned LLM", "LoRA", "0.8538 ± 0.0353", "0.7862 ± 0.0031", "66.03 ± 0.47"]
+            - ["Tuned LLM", "G-Retriever w/ LoRA", "**0.8705 ± 0.0329**", "**0.8683 ± 0.0072**", "**73.79 ± 0.70**"]
+            - ["Tuned LLM", "Δ LoRA", "↑ 1.95%", "↑ 11.74%", "↑ 10.44%"]
+      - "**LLM 을 고정한 설정에서 G-Retriever 는 prompt tuning 보다 평균 40.6%, GraphToken 보다 평균 30.8% 높다.** LoRA 로 LLM 까지 조정한 G-Retriever 가 세 데이터셋 모두에서 가장 높다. inference-only 설정의 WebQSP 에서는 질문만 준 LLM 이 61.16 으로, 글로 편 그래프를 함께 준 LLM 의 41.06 보다 높다(부록 Table 12)."
+      - quote: "Notably, LLM can perform even better when no graph knowledge is provided (i.e., question only), which might be attributed to the complexity and potential noise in the knowledge."
+      - h: "6.3 Efficiency Evaluation"
+      - "그래프에서 검색하면 그래프를 글로 펴는 데 드는 토큰 수, 노드 수, 학습 시간이 모두 준다. **WebQSP 에서는 토큰과 노드가 99%, 학습 시간이 67% 줄었다.** SceneGraphs 에서는 토큰이 83%, 노드가 74%, 학습 시간이 29% 줄었다."
+      - table:
+          caption: "Table 4: 검색 전과 후의 평균 토큰 수 · 노드 수 · 에폭당 학습 시간(분). 괄호는 줄어든 비율이다."
+          # prettier-ignore
+          head: ["Dataset", "Before Retrieval · # Tokens", "Before Retrieval · # Nodes", "Before Retrieval · Min/Epoch", "After Retrieval · # Tokens", "After Retrieval · # Nodes", "After Retrieval · Min/Epoch"]
+          # prettier-ignore
+          rows:
+            - ["SceneGraphs", "1,396", "19", "123.1", "235 (↓ 83%)", "5 (↓ 74%)", "86.8 (↓ 29%)"]
+            - ["WebQSP", "100,627", "1,371", "18.7", "610 (↓ 99%)", "18 (↓ 99%)", "6.2 (↓ 67%)"]
+      - h: "6.4 Mitigation of Hallucination"
+      - "모델에게 답과 함께 근거가 되는 노드나 엣지를 대게 했다. G-Retriever 와 graph prompt tuning 의 응답 100개를 사람이 읽고, 댄 노드와 엣지가 실제 그래프에 있는지 확인했다. SceneGraphs 에서 유효한 노드의 비율은 31% 에서 77% 로, 유효한 엣지는 12% 에서 76% 로, **댄 노드와 엣지가 전부 유효한 응답은 8% 에서 62% 로 올랐다.** 저자들은 이를 환각이 54% 줄었다고 적고, 검색이 데이터를 실제 그래프에서 직접 가져오기 때문이라고 설명한다."
+      - fig: "Table 5 · Table 6: SceneGraphs 의 환각 비교와, 구성 요소를 하나씩 뺀 ablation 의 Hit@1."
+        id: "S6.T6"
+      - h: "6.5 Ablation Study"
+      - "**graph encoder 를 빼면 Hit@1 이 54.62(22.51% 하락), 글로 편 그래프를 빼면 56.96(19.19% 하락)으로 떨어진다.** 저자들은 그래프를 글과 임베딩의 두 형태로 주는 것이 서로 보완한다고 본다. 검색을 빼면 63.84(9.43% 하락), projection layer 를 빼면 69.70(1.11% 하락)이다. graph encoder 를 GCN 이나 GAT 로 바꿔도 성능이 비슷하고(부록 B.4), LLM 을 Llama2-13b 로 키우면 Hit@1 이 70.49 에서 75.58 로 오른다(부록 B.5)."
+  - heading: "7 Conclusion"
+    body:
+      - "실제 그래프 질의응답을 위한 GraphQA 벤치마크와 G-Retriever 를 내놓았다. 실험에서 G-Retriever 는 여러 도메인의 textual graph 과제에서 기준 방법을 넘고, 그래프가 커져도 잘 확장되며, 환각에 잘 버틴다. **한계는 지금의 검색 구성 요소가 학습되지 않는 정적(static) 방식이라는 점이다.**"
+      - quote: "Future developments could investigate more sophisticated RAG where the retrieval is trainable."
+
+citations:
+  - ref: "Wang et al., 2023"
+    title: "Can language models solve graph problems in natural language?"
+    as: "LLM 의 그래프 추론을 높이려는 흐름의 예. 합성 그래프의 단순한 질문에 머문다"
+    group: "그래프와 LLM"
+    arxiv: "2305.10037"
+  - ref: "Jin et al., 2023"
+    title: "Large language models on graphs: A comprehensive survey"
+    as: "그래프 기술과 LLM 의 결합을 정리한 서베이"
+    group: "그래프와 LLM"
+    arxiv: "2312.02783"
+  - ref: "Li et al., 2023b"
+    title: "A survey of graph meets large language model: Progress and future directions"
+    as: "그래프 기술과 LLM 의 결합을 정리한 서베이"
+    group: "그래프와 LLM"
+    arxiv: "2311.12399"
+  - ref: "He et al., 2023"
+    title: "Harnessing explanations: Llm-to-lm interpreter for enhanced text-attributed graph representation learning"
+    as: "기존 연구가 노드 분류 같은 전통 그래프 과제에 머문다는 예"
+    group: "기존 과제와 벤치마크"
+    arxiv: "2305.19523"
+  - ref: "Perozzi et al., 2024"
+    title: "Let your graph do the talking: Encoding structured data for llms"
+    as: "GraphToken. 합성 그래프의 단순한 질문을 다룬 예이자, 환각 실험의 기준 방법이 따른 방식"
+    group: "기존 과제와 벤치마크"
+    arxiv: "2402.05862"
+  - ref: "Fatemi et al., 2023"
+    title: "Talk like a graph: Encoding graphs for large language models"
+    as: "기본 그래프 추론을 재는 기존 벤치마크. 그래프를 글로 펴는 방법으로도 든다"
+    group: "기존 과제와 벤치마크"
+    arxiv: "2310.04560"
+  - ref: "Huang et al., 2023b"
+    title: "A survey on hallucination in large language models: Principles, taxonomy, challenges, and open questions"
+    as: "LLM 의 환각을 정의한 근거(서베이)"
+    group: "환각"
+  - ref: "Zhu et al., 2023"
+    title: "Minigpt-4: Enhancing vision-language understanding with advanced large language models"
+    as: "MiniGPT-4. 환각 실험의 기준 방법이 그래프에 맞춰 가져온 구조"
+    group: "환각"
+    arxiv: "2304.10592"
+  - ref: "Zhao et al., 2023b"
+    title: "Graphtext: Graph reasoning in text space"
+    as: "그래프를 글로 펴서 LLM 에 넣는 방법. 큰 그래프에서는 토큰 한도를 넘는다"
+    group: "그래프를 글로 펴기"
+    arxiv: "2310.01089"
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: A survey"
+    as: "기존 RAG 가 그래프 구조와 떼어서 검색한다는 근거(RAG 서베이)"
+    group: "RAG"
+    arxiv: "2312.10997"
+  - ref: "Baek et al., 2023"
+    title: "Knowledge-augmented language model prompting for zero-shot knowledge graph question answering"
+    as: "지식 그래프용 RAG(KAPING). 그래프 구조와 떼어서 검색하는 예"
+    group: "RAG"
+  - ref: "Sen et al., 2023"
+    title: "Knowledge graph-augmented language models for complex question answering"
+    as: "지식 그래프용 RAG. 그래프 구조와 떼어서 검색하는 예"
+    group: "RAG"
+  - ref: "Kang et al., 2023"
+    title: "Knowledge graph-augmented language models for knowledge-grounded dialogue generation"
+    as: "지식 그래프용 RAG(대화 생성). 그래프 구조와 떼어서 검색하는 예"
+    group: "RAG"
+
+indexing:
+  - name: "노드 · 엣지 임베딩"
+    text: "사전 학습된 언어 모델(SentenceBert)이 노드와 엣지의 텍스트 속성을 하나씩 벡터로 바꾼다."
+  - name: "최근접 이웃 색인"
+    text: "임베딩을 nearest neighbor 자료 구조에 저장한다. 질문이 오면 가까운 노드와 엣지를 여기서 찾는다."
+  - name: "그래프 인코더 · 프로젝션 학습"
+    text: "LLM 의 가중치는 고정한다. 정답을 생성할 확률이 높아지도록 그래프 인코더(GNN)와 프로젝션 층(MLP)만 역전파로 학습한다."
+
+retrieval:
+  - name: "질문 임베딩"
+    text: "색인 때와 같은 언어 모델로 질문을 벡터로 바꾼다."
+  - name: "top-k 검색"
+    text: "질문과 코사인 유사도가 높은 노드 k 개와 엣지 k 개를 고른다."
+  - name: "부분 그래프 만들기"
+    text: "고른 노드와 엣지에 순위대로 prize 를 주고, 엣지마다 비용을 매긴다. PCST 로 prize 의 합에서 비용을 뺀 값이 가장 큰 연결 부분 그래프를 찾는다."
+  - name: "두 형태로 바꾸기"
+    text: "GNN 과 MLP 가 부분 그래프를 graph token(soft prompt) 하나로 만든다. 같은 부분 그래프를 글로 펴서 질문과 잇는다."
+  - name: "답 생성"
+    text: "가중치를 고정한 LLM 이 graph token 과 글을 함께 받아 답을 쓴다."

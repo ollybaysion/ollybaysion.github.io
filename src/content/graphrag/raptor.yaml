@@ -1,0 +1,363 @@
+name: RAPTOR
+paper: "RAPTOR: Recursive Abstractive Processing for Tree-Organized Retrieval"
+authors:
+  - Parth Sarthi
+  - Salman Abdullah
+  - Aditi Tuli
+  - Shubh Khanna
+  - Anna Goldie
+  - Christopher D. Manning
+org: "Stanford University"
+submitted: 2024-01-31
+venue: "ICLR 2024"
+arxiv: "2401.18059"
+version: 1
+code: https://github.com/parthsarthi03/raptor
+license: cc-by
+family: summary
+figure: tree
+why:
+  result: "GPT-4 와 결합해 QuALITY 정확도 82.6% 를 냈다. 이전 최고 62.3% 보다 20%p 높다. QASPER F-1 과 NarrativeQA METEOR 도 새 최고 기록이다."
+  contribution: "텍스트 청크를 임베딩하고 클러스터로 묶어 요약하는 일을 되풀이해서, 요약 트리를 아래에서 위로 쌓는다. 검색은 트리의 모든 층을 한 층으로 펼쳐 놓고 한다."
+  problem: "기존 검색 증강은 짧고 연속된 청크 몇 개만 가져온다. 그래서 긴 문서의 여러 곳을 엮어야 답할 수 있는 질문에는 문맥이 모자란다."
+  baseline:
+    name: "DPR · BM25"
+    text: "기준은 DPR 과 BM25 다. 요약 트리 없이 원문 청크만 색인해서, 질문과 가장 가까운 청크를 가져오는 검색기다."
+kpis:
+  - label: "QuALITY 정확도"
+    value: "82.6%"
+    note: "이전 최고 CoLISA 62.3% · 높을수록 좋다"
+  - label: "QuALITY-HARD 정확도"
+    value: "76.2%"
+    note: "CoLISA 54.7% · 높을수록 좋다"
+  - label: "QASPER F-1 Match"
+    value: "55.7"
+    note: "DPR 53.0 · CoLT5 XL 53.9 · 높을수록 좋다"
+  - label: "NarrativeQA METEOR"
+    value: "19.1"
+    note: "이전 최고 11.1 · 높을수록 좋다"
+abstract:
+  - "검색 증강 언어 모델(retrieval-augmented language model)은 세상의 변화에 더 잘 적응하고, long-tail 지식(드물게 나오는 지식)도 받아들일 수 있다. 그러나 **기존 방법은 대부분 검색 말뭉치에서 짧고 연속된 청크만 검색한다. 그래서 문서 전체의 문맥을 통째로 이해하는 데 한계가 있다.** 이 논문은 새로운 접근을 소개한다. **텍스트 청크를 재귀적으로 임베딩하고 클러스터링하고 요약해서, 요약 수준이 서로 다른 트리를 아래에서 위로(bottom-up) 구성한다.** 추론 시점에 RAPTOR 모델은 이 트리에서 검색하고, 긴 문서 곳곳의 정보를 서로 다른 추상화 수준에서 통합한다. 통제 실험은 재귀적 요약을 쓰는 검색이 여러 과제에서 전통적인 검색 증강 언어 모델보다 크게 낫다는 것을 보인다. 복잡한 다단계 추론이 필요한 질의응답 과제에서는 최고 성능(state-of-the-art) 결과를 보인다. 예를 들어 RAPTOR 검색을 GPT-4 와 결합하면 QuALITY 벤치마크의 최고 성능을 절대 정확도로 20% 끌어올릴 수 있다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "대규모 언어 모델(LLM)은 많은 과제에서 인상적인 성능을 보이며 판도를 바꾸는 도구로 떠올랐다. LLM 은 크기가 커지면서, 사실을 파라미터 안에 담은 채 단독으로도 아주 효과적인 지식 저장소 노릇을 할 수 있다 (Petroni et al., 2019; Jiang et al., 2020; Talmor et al., 2020; Rae et al., 2021; Hoffmann et al., 2022; Chowdhery et al., 2022; Bubeck et al., 2023; Kandpal et al., 2023). 또 다운스트림 과제에 미세 조정(fine-tuning)하면 모델을 더 개선할 수 있다 (Roberts et al., 2020). 그럼에도 **큰 모델조차 특정 과제에 필요한 도메인 지식을 충분히 담고 있지는 않다. 세상도 계속 바뀌어서 LLM 안의 사실이 더는 맞지 않게 된다.** 추가 미세 조정이나 편집으로 이런 모델의 지식을 갱신하기는 어렵고, 방대한 텍스트 말뭉치를 다룰 때 특히 그렇다 (Lewis et al., 2020; Mitchell et al., 2022). 대안은 오픈 도메인 질의응답 시스템 (Chen et al., 2017; Yu et al., 2018)이 처음 연 접근이다. 많은 양의 텍스트를 청크(문단)로 나눈 뒤, 별도의 정보 검색 시스템에 색인한다. 그다음 검색한 정보를 질문과 함께 LLM 에 컨텍스트로 준다 (Lewis et al., 2020; Izacard et al., 2022; Min et al., 2023; Ram et al., 2023, “retrieval augmentation”). 이렇게 하면 어떤 도메인에 특화된 최신 지식을 시스템에 쉽게 줄 수 있고, 해석과 출처 추적도 쉬워진다. 반면 LLM 의 파라미터에 담긴 지식(parametric knowledge)은 불투명하고, 그 출처를 거슬러 추적하기 어렵다 (Akyurek et al., 2022)."
+      - fig: "Figure 1: 트리 구성 과정. RAPTOR 는 텍스트 청크를 벡터 임베딩에 따라 재귀적으로 클러스터링하고, 그 클러스터의 텍스트 요약을 생성해서 트리를 아래에서 위로 구성한다. 함께 클러스터링된 노드는 형제(sibling)다. 부모 노드는 그 클러스터의 텍스트 요약을 담는다."
+        id: "S1.F1"
+      - "그렇지만 기존 검색 증강 접근에도 결함이 있다. 이 논문이 다루는 결함은 이것이다. **기존 방법은 대부분 짧고 연속된 텍스트 청크 몇 개만 검색한다. 그래서 큰 규모의 담화 구조(discourse structure)를 표현하고 활용하는 능력이 제한된다.** 이 결함은 텍스트의 여러 부분에 있는 지식을 통합해야 하는, 주제를 묻는 질문에서 특히 문제가 된다. NarrativeQA 데이터셋 (Kočiskỳ et al., 2018)에서처럼 책 한 권 전체를 이해해야 하는 경우가 그렇다. 신데렐라 동화와 “How did Cinderella reach her happy ending?” 이라는 질문을 생각해 보자. **검색한 top-k 개의 짧고 연속된 텍스트에는 이 질문에 답할 만큼의 문맥이 들어 있지 않다.**"
+      - "이 문제를 풀려고, 트리 구조를 써서 텍스트의 높은 수준 세부와 낮은 수준 세부를 모두 담아내는 색인 · 검색 시스템을 설계한다. Figure 1 에서 보듯, **이 시스템 RAPTOR 는 텍스트 청크를 클러스터링하고, 그 클러스터의 텍스트 요약을 생성하고, 이를 되풀이해서 트리를 아래에서 위로 만든다.** 이 구조 덕분에 RAPTOR 는 텍스트를 서로 다른 수준에서 나타내는 청크를 LLM 의 컨텍스트에 실을 수 있다. 그래서 서로 다른 수준의 질문에 효과적이고 효율적으로 답할 수 있다."
+      - "Our main contribution is **the idea of using text summarization to allow retrieval augmentation of context at different scales**, and to show its effectiveness in experiments on collections of long documents. 세 가지 언어 모델(UnifiedQA (Khashabi et al., 2020), GPT-3 (Brown et al., 2020), GPT-4 (OpenAI, 2023))로 한 통제 실험은 RAPTOR 가 현재의 검색 증강을 앞선다는 것을 보인다. 나아가 **RAPTOR 는 GPT-4 와 결합했을 때, 때로는 UnifiedQA 와 결합했을 때도, 세 가지 QA 과제에서 새로운 최고 성능을 낸다.** 세 과제는 책과 영화를 두고 자유 형식으로 답하는 질문(NarrativeQA, Kočiskỳ et al. 2018), NLP 논문 전문(QASPER, Dasigi et al. 2021), 중간 길이 지문에 바탕을 둔 객관식 질문(QuALITY, Pang et al. 2022)이다."
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "Why Retrieval? 하드웨어와 알고리즘의 최근 발전으로 모델이 다룰 수 있는 컨텍스트 길이가 실제로 늘었고, 검색 시스템이 필요한가 하는 물음이 나왔다 (Dai et al., 2019; Dao et al., 2022; Liu et al., 2023). 그러나 Liu et al. (2023)과 Sun et al. (2021)이 지적했듯, **모델은 멀리 떨어진 컨텍스트를 충분히 활용하지 못하는 경향이 있고, 컨텍스트가 길어질수록 성능이 떨어진다.** 관련 정보가 긴 컨텍스트 속에 묻혀 있을 때 특히 그렇다. 게다가 실용 면에서도 긴 컨텍스트를 쓰는 일은 비싸고 느리다. 따라서 **지식 집약적 과제에서는 가장 관련 있는 정보를 골라내는 일이 여전히 중요하다**고 볼 수 있다."
+      - "Retrieval Methods. 검색 증강 언어 모델(RALM)은 여러 구성 요소에서 개선되어 왔다. 검색기(retriever), reader(검색한 글을 읽고 답하는 모델), 그리고 시스템 전체의 end-to-end 학습이다. 검색 방법은 TF-IDF (Spärck Jones, 1972)와 BM25 (Robertson et al., 1995; Roberts et al., 2020) 같은 전통적인 용어 기반 기법에서 딥러닝 기반 전략 (Karpukhin et al., 2020; Khattab & Zaharia, 2020; Sachan et al., 2023)으로 옮겨 왔다. 최근의 몇몇 연구는 대규모 언어 모델이 방대한 지식을 기억한다는 점을 들어, 대규모 언어 모델을 검색기로 쓰자고 제안한다 (Yu et al., 2022; Sun et al., 2022). reader 를 다룬 연구로는 Fusion-in-Decoder (FiD) (Izacard & Grave, 2022)와 RETRO (Borgeaud et al., 2022; Wang et al., 2023)가 있다. FiD 는 검색에 DPR 과 BM25 를 모두 쓰고, 인코더에서 단락(passage)을 독립적으로 처리한다. RETRO 는 cross-chunked attention 과 청크 단위 검색으로, 검색한 컨텍스트에 근거한 텍스트를 생성한다."
+      - "end-to-end 시스템 학습을 다룬 연구로는 Atlas, REALM, RAG 가 있다. Atlas (Izacard et al., 2022)는 인코더-디코더 모델을 검색기와 함께 미세 조정한다. REALM (Guu et al., 2020)은 오픈 도메인 질의응답에 맞게 미세 조정한 양방향 masked LM 이다. RAG(Retrieval-Augmented Generation) (Lewis et al., 2020)는 사전 학습된 sequence-to-sequence 모델을 신경망 검색기와 통합한다. Min et al. (2021)은 Joint Passage Retrieval (JPR) 모델을 소개했다. 이 모델은 답이 여럿인 검색에서 단락의 다양성과 관련성을 다루려고 tree-decoding 알고리즘을 쓴다. Dense Hierarchical Retrieval (DHR)과 Hybrid Hierarchical Retrieval (HHR)은 검색 정확도를 한 걸음 높였다. DHR 은 문서 수준 검색과 단락 수준 검색을 결합하고, HHR 은 sparse 검색 방법과 dense 검색 방법을 통합한다 (Liu et al., 2021; Arivazhagan et al., 2023)."
+      - "방법은 다양하지만, 모델의 검색 부분은 대체로 표준적인 접근에 기댄다. 곧 말뭉치를 청크로 나누고 BERT 기반 검색기로 인코딩한다. 이 접근은 널리 쓰이지만, Nair et al. (2023)은 잠재적인 약점 하나를 짚는다. **연속된 구간으로 자르는 분할은 텍스트가 지닌 의미의 깊이를 온전히 담지 못할 수 있다.** 기술 문서나 과학 문서에서 뽑아낸 조각(snippet)을 읽으면 중요한 문맥이 빠져 있을 수 있다. 그러면 읽기 어렵거나 오해를 부르기까지 한다 (Cohan & Goharian, 2017; Newman et al., 2023; Zhang et al., 2023)."
+      - "Recursive summarization as Context. 요약 기법은 문서를 압축해서 보여 주므로, 내용에 더 집중해서 다가갈 수 있게 한다 (Angelidis & Lapata, 2018). Gao et al. (2023)의 summarization/snippet 모델은 단락의 요약과 조각을 쓴다. 이 방식은 대부분의 데이터셋에서 정확성을 높이지만, 때로는 정보를 잃는 압축 수단이 될 수 있다. Wu et al. (2021)의 recursive-abstractive summarization 모델은 과제 분해를 써서 작은 텍스트 청크를 요약하고, 나중에 이 요약들을 합쳐 더 큰 구간의 요약을 만든다. 이 방법은 넓은 주제를 잡아내는 데는 효과적이지만 세밀한 내용을 놓칠 수 있다. LlamaIndex (Liu, 2022)는 이 문제를 줄인다. 마찬가지로 인접한 텍스트 청크를 요약하되 중간 노드도 남겨 두어서, 세부 수준이 서로 다른 정보를 저장하고 세밀한 내용을 지킨다. 그러나 **두 방법 모두 인접성에 기대어 노드를 묶거나 인접한 노드를 요약하기 때문에, 텍스트 안에서 멀리 떨어진 부분들 사이의 상호 의존 관계를 여전히 놓칠 수 있다.** RAPTOR 는 이런 관계를 찾아서 묶을 수 있다."
+  - heading: "3 Methods"
+    body:
+      - "Overview of RAPTOR. 긴 텍스트에는 흔히 하위 주제와 계층 구조가 있다 (Cao & Wang, 2022; Dong et al., 2023b). RAPTOR 는 이 생각에 바탕을 두고, 읽기에서 의미의 깊이와 연결이라는 문제를 다룬다. 그 방법으로 **재귀적인 트리 구조를 만든다. 이 구조는 넓은 주제의 이해와 세밀한 내용 사이에서 균형을 잡고, 노드를 텍스트 안의 순서만이 아닌 의미 유사도에 따라 묶을 수 있게 한다.**"
+      - attach: figure
+      - "RAPTOR 트리의 구성은 **검색 말뭉치를 길이 100 의 짧고 연속된 텍스트로 나누는 데서 시작한다.** 전통적인 검색 증강 기법과 비슷하다. 어떤 문장이 100 토큰 한도를 넘기면, 문장 중간에서 자르지 않고 그 문장 전체를 다음 청크로 넘긴다. 이렇게 하면 청크마다 그 안의 텍스트가 문맥과 의미에서 일관성을 유지한다. 그다음 이 텍스트들을 BERT 기반 인코더인 SBERT(`multi-qa-mpnet-base-cos-v1`) (Reimers & Gurevych, 2019)로 임베딩한다. **청크와 그에 대응하는 SBERT 임베딩이 트리 구조의 리프 노드가 된다.**"
+      - "비슷한 텍스트 청크를 묶으려고 클러스터링 알고리즘을 쓴다. 클러스터링이 끝나면 언어 모델로 묶인 텍스트를 요약한다. 그다음 요약한 텍스트를 다시 임베딩한다. **임베딩 · 클러스터링 · 요약의 순환은 더는 클러스터링할 수 없을 때까지 이어지고, 그 결과 원본 문서를 여러 층으로 구조화한 트리 표현이 나온다.** RAPTOR 의 중요한 면은 계산 효율이다. **이 시스템은 구축 시간과 토큰 소비 모두 선형으로 늘어나므로**, 크고 복잡한 말뭉치를 처리하기에 알맞다. RAPTOR 의 확장성을 자세히 다룬 논의는 부록 A 를 본다."
+      - "이 트리에서 질의하는 전략으로 서로 다른 두 가지를 소개한다. tree traversal(트리 순회)과 collapsed tree(한 층으로 접은 트리)다. The tree traversal method **traverses the tree layer-by-layer, pruning and selecting the most relevant nodes at each level.** The collapsed tree method **evaluates nodes collectively across all layers to find the most relevant ones.**"
+      - "Clustering Algorithm. 클러스터링은 RAPTOR 트리를 만드는 데 핵심 역할을 하며, 텍스트 세그먼트를 응집된 그룹으로 정리한다. 이 단계가 관련 있는 내용을 한데 묶어 주어서 뒤따르는 검색 과정에 도움이 된다."
+      - "이 클러스터링 접근의 독특한 점 하나는 **soft clustering 을 쓴다는 것이다. soft clustering 에서는 노드 하나가 여러 클러스터에 속할 수 있고, 클러스터 수를 미리 고정할 필요가 없다.** 이 유연성은 꼭 필요하다. 텍스트 세그먼트 하나에 여러 주제와 관련된 정보가 들어 있는 일이 많아서, 그 세그먼트가 여러 요약에 포함될 만하기 때문이다."
+      - "이 클러스터링 알고리즘은 **Gaussian Mixture Model(GMM)에 바탕을 둔다.** GMM 은 유연성과 확률적 틀을 함께 주는 접근이다. GMM 은 데이터 점들이 여러 가우시안 분포의 혼합에서 생성된다고 가정한다."
+      - "텍스트 세그먼트 N 개의 집합이 있고, 세그먼트마다 d 차원의 dense 벡터 임베딩으로 표현한다고 하자. 텍스트 벡터 x 가 k 번째 가우시안 분포에 속한다고 할 때 x 의 가능도(likelihood)는 P(x|k) = 𝒩(x; μₖ, Σₖ) 로 적는다. 전체 확률 분포는 가중 결합 P(x) = ∑ₖ πₖ 𝒩(x; μₖ, Σₖ) (k = 1, …, K) 이다. 여기서 πₖ 는 k 번째 가우시안 분포의 혼합 가중치다."
+      - "벡터 임베딩은 차원이 높아서 전통적인 GMM 에는 어려움이 된다. 고차원 공간에서 유사도를 잴 때 거리 척도가 제대로 작동하지 않을 수 있기 때문이다 (Aggarwal et al., 2001). 이 문제를 줄이려고 Uniform Manifold Approximation and Projection(UMAP)을 쓴다. UMAP 은 차원 축소에 쓰는 manifold learning 기법이다 (McInnes et al., 2018). UMAP 의 최근접 이웃 수 파라미터 `n_neighbors` 는 지역 구조의 보존과 전역 구조의 보존 사이의 균형을 정한다. 이 알고리즘은 **`n_neighbors` 를 바꿔 가며 계층적 클러스터링 구조를 만든다. 먼저 전역 클러스터를 찾고, 그다음 이 전역 클러스터 안에서 지역 클러스터링을 한다.** 이 두 단계 클러스터링 과정은 넓은 주제에서 구체적인 세부까지, 텍스트 데이터 사이의 폭넓은 관계를 잡아낸다."
+      - "지역 클러스터 하나의 컨텍스트를 합친 것이 요약 모델의 토큰 한도를 넘으면, 알고리즘은 그 클러스터 안에서 클러스터링을 재귀적으로 적용한다. 그래서 컨텍스트가 토큰 한도 안에 머문다."
+      - "**최적의 클러스터 수를 정하려고 모델 선택에 Bayesian Information Criterion(BIC)을 쓴다.** BIC 는 모델의 복잡도에 벌점을 줄 뿐 아니라 적합도(goodness of fit)에는 보상을 준다 (Schwarz, 1978). 주어진 GMM 의 BIC 는 BIC = ln(N)k − 2 ln(L̂) 이다. 여기서 N 은 텍스트 세그먼트(또는 데이터 점)의 수, k 는 모델 파라미터의 수, L̂ 은 모델의 가능도 함수가 갖는 최댓값이다. GMM 에서 파라미터 수 k 는 입력 벡터의 차원과 클러스터 수의 함수다."
+      - "BIC 로 최적의 클러스터 수를 정한 다음, Expectation-Maximization 알고리즘으로 GMM 의 파라미터, 곧 평균 · 공분산 · 혼합 가중치를 추정한다."
+      - "**GMM 의 가우시안 가정은 텍스트 데이터의 성질과 완벽하게 맞지 않을 수 있다.** 텍스트 데이터는 흔히 희소하고 치우친 분포를 보인다. 그래도 경험적으로 관찰한 바로는 이 가정이 이 논문의 목적에 효과적인 모델이 된다. GMM 클러스터링과 연속된 청크를 요약하는 방식을 견주는 ablation 을 수행했고, 자세한 내용은 부록 B 에 실었다."
+      - "Model-Based Summarization. Gaussian Mixture Model 로 노드를 클러스터링한 뒤, **클러스터마다 그 안의 노드를 언어 모델에 보내 요약한다.** 이 단계에서 모델은 큰 텍스트 덩어리를, 선택된 노드를 간결하고 일관되게 요약한 글로 바꾼다. 실험에서는 gpt-3.5-turbo 로 요약을 생성한다. 요약 단계는 양이 많을 수 있는 검색 정보를 다룰 만한 크기로 압축한다. 요약에 따른 압축의 통계는 부록 C 에, 요약에 쓴 프롬프트는 부록 D 에 실었다."
+      - "요약 모델은 대체로 믿을 만한 요약을 만든다. 다만 범위를 좁혀서 한 annotation 조사에서 **요약의 약 4% 에 사소한 환각(hallucination)이 들어 있음이 드러났다.** 이 환각은 부모 노드로 전파되지 않았고, 질의응답 과제에 눈에 띄는 영향을 주지 않았다. 환각을 깊이 분석한 내용은 부록 E 를 본다."
+      - fig: "Figure 2: tree traversal 과 collapsed tree 검색 메커니즘의 도해. tree traversal 은 트리의 루트 수준에서 시작해서, 질의 벡터와의 코사인 유사도에 따라 top-k(여기서는 top-1) 노드를 검색한다. 수준마다, 앞 층의 top-k 가 가진 자식 노드에서 top-k 노드를 검색한다. collapsed tree 는 트리를 한 층으로 접고, 질의 벡터와의 코사인 유사도에 따라 토큰 수가 한도에 이를 때까지 노드를 검색한다. 두 도해 모두에서 코사인 유사도 검색을 수행하는 노드를 강조해 표시했다."
+        id: "S3.F2"
+      - "Querying. 여기서는 RAPTOR 가 쓰는 두 가지 질의 메커니즘, tree traversal 과 collapsed tree 를 자세히 설명한다. 두 방법은 여러 층으로 된 RAPTOR 트리를 저마다의 방식으로 훑어 관련 정보를 검색하며, 각각 장점과 trade-off 가 있다. 두 방법의 의사 코드는 부록 F 에 실었다. 모든 노드는 SBERT 로 임베딩한다는 점을 밝혀 둔다."
+      - "**tree traversal 방법은 먼저 질의 임베딩과의 코사인 유사도에 따라 가장 관련 있는 루트 노드 top-k 개를 고른다.** 다음 층에서는 이렇게 고른 노드의 자식들을 후보로 삼고, 이 후보 가운데서 다시 질의 벡터와의 코사인 유사도에 따라 top-k 노드를 고른다. **이 과정을 리프 노드에 이를 때까지 되풀이한다.** 마지막으로, 고른 모든 노드의 텍스트를 이어 붙여 검색된 컨텍스트를 만든다. 알고리즘의 단계는 다음과 같다."
+      - list:
+          - "1. RAPTOR 트리의 루트 층에서 시작한다. 질의 임베딩과 이 첫 층에 있는 모든 노드의 임베딩 사이의 코사인 유사도를 계산한다."
+          - "2. 코사인 유사도 점수가 가장 높은 top-k 노드를 골라 집합 S₁ 을 만든다."
+          - "3. 집합 S₁ 에 든 원소의 자식 노드로 내려간다. 질의 벡터와 이 자식 노드들의 벡터 임베딩 사이의 코사인 유사도를 계산한다."
+          - "4. 질의와의 코사인 유사도 점수가 가장 높은 자식 노드 top k 개를 골라 집합 S₂ 를 만든다."
+          - "5. 이 과정을 d 개 층에 걸쳐 재귀적으로 이어 가서 집합 S₁, S₂, …, S_d 를 만든다."
+          - "6. 집합 S₁ 부터 S_d 까지를 이어 붙여 질의와 관련된 컨텍스트를 만든다."
+      - "tree traversal 방법은 깊이 d 와 층마다 고르는 노드 수 k 를 조절해서, 검색하는 정보의 구체성과 폭을 제어할 수 있다. 이 알고리즘은 트리의 위쪽 층을 살피며 넓은 시야에서 시작하고, 아래 층으로 내려가면서 점점 더 세밀한 내용에 초점을 맞춘다."
+      - "collapsed tree 접근은 Figure 2 에 그린 대로 트리의 모든 노드를 동시에 살피므로, 관련 정보를 찾는 더 단순한 길을 준다. **이 방법은 층을 하나씩 거치는 대신, 여러 층으로 된 트리를 한 층으로 펼친다. 곧 모든 노드를 같은 수준에 놓고 비교한다.** 이 방법의 단계는 다음과 같다."
+      - list:
+          - "1. 먼저 RAPTOR 트리 전체를 한 층으로 접는다. 이 새로운 노드 집합을 C 로 적으며, C 에는 원래 트리의 모든 층에서 온 노드가 들어 있다."
+          - "2. 다음으로 질의 임베딩과, 접은 집합 C 에 있는 모든 노드의 임베딩 사이의 코사인 유사도를 계산한다."
+          - "3. 마지막으로 질의와의 코사인 유사도 점수가 가장 높은 top-k 노드를 고른다. 미리 정한 최대 토큰 수에 이를 때까지 결과 집합에 노드를 계속 더하고, 모델의 입력 한도를 넘지 않게 한다."
+      - "두 접근을 QASPER 데이터셋의 이야기 20편으로 시험했다. Figure 3 은 top-k 크기를 달리한 tree traversal 과 최대 토큰 수를 달리한 collapsed tree 의 성능을 보인다. **collapsed tree 접근이 일관되게 더 잘한다.** collapsed tree 검색이 더 나은 까닭은 tree traversal 보다 유연하기 때문이라고 본다. 곧 **모든 노드를 동시에 탐색하므로, 주어진 질문에 알맞은 세밀함 수준의 정보를 검색한다.** 이와 견주어 tree traversal 은 d 와 k 값이 같으면 트리의 수준마다 가져오는 노드의 비율이 일정하다. 그래서 높은 수준의 주제 정보와 세밀한 내용의 비율이 질문과 상관없이 똑같다."
+      - "다만 collapsed tree 접근에는 단점이 하나 있다. **트리의 모든 노드에서 코사인 유사도 검색을 수행해야 한다.** 그러나 FAISS (Johnson et al., 2019) 같은 빠른 k-nearest neighbor 라이브러리를 쓰면 이 검색을 더 효율적으로 만들 수 있다."
+      - fig: "Figure 3: 질의 방법의 비교. QASPER 데이터셋의 이야기 20편에서, top-k 값을 달리한 tree traversal 과 컨텍스트 길이를 달리한 collapsed tree 로 얻은 결과다. 2000 토큰의 collapsed tree 가 가장 좋은 결과를 내므로, 주요 결과에는 이 질의 전략을 쓴다."
+        id: "S3.F3"
+      - "정리하면, collapsed tree 접근이 더 유연하고 QASPER 데이터셋의 부분 집합에서 성능도 더 좋으므로, 이후에는 이 질의 접근을 쓴다. 구체적으로는 **최대 2000 토큰의 collapsed tree 를 쓰며, 대략 top-20 노드를 검색하는 셈이다.** 노드마다 토큰 수가 다를 수 있으므로, 토큰 기준 접근을 쓰면 컨텍스트가 모델의 컨텍스트 제약을 넘지 않는다. UnifiedQA 모델을 쓰는 실험에서는 컨텍스트로 400 토큰을 준다. UnifiedQA 의 최대 컨텍스트 길이가 512 토큰이기 때문이다. RAPTOR 와 baseline 에는 같은 양의 토큰을 컨텍스트로 준다."
+      - "Qualitative Study. RAPTOR 의 검색 과정이 Dense Passage Retrieval(DPR) 방법과 견주어 어떤 이점이 있는지 이해하려고 정성 분석을 한다. 이 분석은 1500 단어짜리 신데렐라 동화를 써서, 주제를 묻는 multi-hop 질문에 초점을 둔다. Figure 4 에 그린 대로, **RAPTOR 는 트리 기반 검색 덕분에 트리의 서로 다른 층에서 노드를 고를 수 있어서, 질문이 요구하는 세부 수준에 맞출 수 있다.** 이 접근은 흔히 DPR 보다 다운스트림 과제에 더 관련 있고 더 포괄적인 정보를 준다. 특정 질문에서 RAPTOR 와 DPR 이 각각 검색한 텍스트를 비롯한 자세한 논의와 예시는 부록 G 를 본다."
+  - heading: "4 Experiments"
+    body:
+      - "Datasets. RAPTOR 의 성능을 질의응답 데이터셋 세 개에서 측정한다. NarrativeQA, QASPER, QuALITY 다."
+      - "NarrativeQA 는 책과 영화 대본의 전문에 바탕을 둔 질문-답 쌍으로 이루어진 데이터셋이며, 문서는 모두 1,572편이다 (Kočiskỳ et al., 2018; Wu et al., 2021). NarrativeQA-Story 과제는 질문에 정확히 답하려면 서사 전체를 포괄적으로 이해해야 한다. 그래서 문학 도메인의 긴 텍스트를 이해하는 모델의 능력을 시험한다. 이 데이터셋의 성능은 표준 지표인 BLEU (B-1, B-4), ROUGE (R-L), METEOR (M)로 측정한다. 실험에 쓴 NarrativeQA 평가 스크립트의 자세한 내용은 부록 H 를 본다."
+      - "QASPER 데이터셋은 NLP 논문 1,585편에 걸친 질문 5,049개를 담고 있고, 질문마다 논문 전문 속에 들어 있는 정보를 묻는다 (Dasigi et al., 2021). QASPER 의 답 유형은 Answerable/Unanswerable, Yes/No, Abstractive, Extractive 로 나뉜다. 정확도는 표준 F1 로 측정한다."
+      - "마지막으로 QuALITY 데이터셋은 객관식 질문으로 이루어져 있고, 질문마다 평균 길이가 약 5,000 토큰인 지문이 딸려 있다 (Pang et al., 2022). 이 데이터셋의 QA 과제는 문서 전체를 놓고 추론해야 하므로, 중간 길이 문서에서 이 검색 시스템의 성능을 잴 수 있다. 이 데이터셋에는 어려운 부분 집합인 QuALITY-HARD 가 들어 있다. 시간 제한을 둔 조건(speed-setting)에서 사람 annotator 의 과반이 틀리게 답한 질문을 모은 것이다. 전체 테스트 세트와 HARD 부분 집합 모두의 정확도를 보고한다."
+      - fig: "Figure 4: 질의 과정. 신데렐라 이야기를 두고 묻는 두 질문 “What is the central theme of the story?” 와 “How did Cinderella find a happy ending?” 에서 RAPTOR 가 정보를 어떻게 검색하는지 그린 도해다. 강조한 노드는 RAPTOR 가 고른 것이고, 화살표는 DPR 이 고른 리프 노드를 가리킨다. 눈여겨볼 점은, RAPTOR 의 컨텍스트가 DPR 이 검색한 정보를 직접, 또는 더 높은 층의 요약 안에 포함하는 일이 많다는 것이다."
+        id: "S4.F4"
+      - "Controlled Baseline Comparisons. 먼저 통제된 비교를 제시한다. reader 로 UnifiedQA 3B 를 쓰고, 임베딩 모델로 SBERT (Reimers & Gurevych, 2019), BM25 (Robertson et al., 1995; Robertson et al., 2009), DPR (Karpukhin et al., 2020)을 쓰며, 각각 RAPTOR 트리 구조가 있을 때와 없을 때를 견준다. 데이터셋은 QASPER, NarrativeQA, QuALITY 세 개다. Table 1 과 Table 2 에서 보듯, **RAPTOR 는 어느 검색기와 결합하든 모든 데이터셋에서 그 검색기만 쓸 때보다 일관되게 앞선다.**"
+      - "SBERT 를 쓴 RAPTOR 의 성능이 가장 좋으므로, 이후의 모든 실험에는 이것을 쓴다. 이제 세 가지 LLM, 곧 GPT-3, GPT-4, UnifiedQA 를 써서 RAPTOR 를 BM25, DPR 과 비교한다. Table 3 에서 보듯, QASPER 데이터셋에서 RAPTOR 는 세 언어 모델 모두에서 BM25 와 DPR 을 일관되게 앞선다. **RAPTOR 의 F-1 Match 점수는 GPT-3, GPT-4, UnifiedQA 를 쓸 때 각각 53.1%, 55.7%, 36.6% 다.** 이 점수는 LLM 순서대로 DPR 을 1.8, 2.7, 4.5 포인트, BM25 를 6.5, 5.5, 10.2 포인트 앞선다. QASPER 는 NLP 논문 안의 정보를 종합해야 한다. 그러니 **RAPTOR 가 더 높은 수준의 요약 노드 덕분에, 가장 비슷한 원문 청크 top-k 개만 뽑을 수 있는 방법을 앞서는 것은 놀랍지 않다.** 그런 원문 청크는 따로 떼어 놓으면 정답을 담고 있지 않을 수 있다."
+      - table:
+          caption: "Table 1: RAPTOR 가 있을 때와 없을 때의 NarrativeQA 성능. UnifiedQA-3B 를 언어 모델로 쓰고, NarrativeQA 데이터셋에서 여러 검색 방법(SBERT, BM25, DPR)의 성능을 RAPTOR 가 있을 때와 없을 때로 나누어 비교했다. RAPTOR 는 검색 방법마다 그 baseline 을 앞선다."
+          head: ["Model", "ROUGE", "BLEU-1", "BLEU-4", "METEOR"]
+          rows:
+            - [
+                "SBERT with RAPTOR",
+                "**30.87%**",
+                "**23.50%**",
+                "**6.42%**",
+                "**19.20%**",
+              ]
+            - ["SBERT without RAPTOR", "29.26%", "22.56%", "5.95%", "18.15%"]
+            - [
+                "BM25 with RAPTOR",
+                "**27.93%**",
+                "**21.17%**",
+                "**5.70%**",
+                "**17.03%**",
+              ]
+            - ["BM25 without RAPTOR", "23.52%", "17.73%", "4.65%", "13.98%"]
+            - [
+                "DPR with RAPTOR",
+                "**30.94%**",
+                "**23.51%**",
+                "**6.45%**",
+                "**19.05%**",
+              ]
+            - ["DPR without RAPTOR", "29.56%", "22.84%", "6.12%", "18.44%"]
+      - "마찬가지로 QuALITY 데이터셋에서도 Table 4 에서 보듯 **RAPTOR 는 정확도 62.4% 를 달성하며, DPR 과 BM25 보다 각각 2% 와 5.1% 높다.** UnifiedQA 를 쓸 때도 비슷한 경향이 보이며, RAPTOR 가 DPR 과 BM25 를 각각 2.7% 와 6.7% 앞선다."
+      - "마지막으로 NarrativeQA 데이터셋에서는 Table 6 에 제시한 대로 RAPTOR 가 여러 지표에서 뛰어나다. ROUGE-L 에서는 BM25 와 DPR 을 각각 7.3, 2.7 포인트 앞선다. BLEU-1, BLEU-4, METEOR 같은 다른 지표에서는 RAPTOR 가 BM25 를 1.7~5.8 포인트, DPR 을 0.7~2.1 포인트 앞선다."
+      - table:
+          caption: "Table 2: RAPTOR 가 있을 때와 없을 때의 QuALITY 와 QASPER 성능. QuALITY 와 QASPER 데이터셋에서 여러 검색 방법(SBERT, BM25, DPR)의 성능을 RAPTOR 가 있을 때와 없을 때로 나누어 비교했다. 언어 모델로는 UnifiedQA-3B 를 쓴다. RAPTOR 는 두 데이터셋 모두에서 검색 방법마다 그 baseline 을 앞선다."
+          head: ["Model", "Accuracy (QuALITY)", "Answer F1 (QASPER)"]
+          rows:
+            - ["SBERT with RAPTOR", "**56.6%**", "**36.70%**"]
+            - ["SBERT without RAPTOR", "54.9%", "36.23%"]
+            - ["BM25 with RAPTOR", "**52.1%**", "**27.00%**"]
+            - ["BM25 without RAPTOR", "49.9%", "26.47%"]
+            - ["DPR with RAPTOR", "**54.7%**", "**32.23%**"]
+            - ["DPR without RAPTOR", "53.1%", "31.70%"]
+      - table:
+          caption: "Table 3: 세 가지 언어 모델(GPT-3, GPT-4, UnifiedQA 3B)과 여러 검색 방법을 쓴, QASPER 데이터셋의 F-1 점수 통제 비교. “Title + Abstract” 항목은 논문의 제목과 초록만 컨텍스트로 쓸 때의 성능이다. RAPTOR 는 시험한 모든 언어 모델에서 기존 baseline 인 BM25 와 DPR 을 앞선다. 구체적으로 RAPTOR 의 F-1 점수는 DPR 보다 적어도 1.8% 포인트, BM25 보다 적어도 5.3% 포인트 높다."
+          head:
+            [
+              "Retriever",
+              "GPT-3 F-1 Match",
+              "GPT-4 F-1 Match",
+              "UnifiedQA F-1 Match",
+            ]
+          rows:
+            - ["Title + Abstract", "25.2", "22.2", "17.5"]
+            - ["BM25", "46.6", "50.2", "26.4"]
+            - ["DPR", "51.3", "53.0", "32.1"]
+            - ["RAPTOR", "**53.1**", "**55.7**", "**36.6**"]
+      - table:
+          caption: "Table 4: 두 가지 언어 모델(GPT-3, UnifiedQA 3B)에 여러 검색 방법을 쓴, QuALITY dev 데이터셋의 정확도 비교. RAPTOR 는 baseline 인 BM25 와 DPR 을 정확도에서 적어도 2.0% 앞선다."
+          head: ["Model", "GPT-3 Acc.", "UnifiedQA Acc."]
+          rows:
+            - ["BM25", "57.3", "49.9"]
+            - ["DPR", "60.4", "53.9"]
+            - ["RAPTOR", "**62.4**", "**56.6**"]
+      - table:
+          caption: "Table 5: QASPER 데이터셋에서 여러 모델이 낸 F-1 Match 점수."
+          head: ["Model", "F-1 Match"]
+          rows:
+            - ["LongT5 XL (Guo et al., 2022)", "53.1"]
+            - ["CoLT5 XL (Ainslie et al., 2023)", "53.9"]
+            - ["RAPTOR + GPT-4", "**55.7**"]
+      - "Comparison to State-of-the-art Systems. 통제된 비교에 이어, 다른 최고 성능 모델과 견준 RAPTOR 의 성능을 살핀다. Table 5 에서 보듯, **GPT-4 를 쓴 RAPTOR 는 QASPER 에서 F-1 점수 55.7% 로 새 기록을 세우며, CoLT5 XL 의 53.9% 를 넘어선다.**"
+      - "QuALITY 데이터셋에서는 Table 7 에서 보듯, **GPT-4 와 짝지은 RAPTOR 가 정확도 82.6% 로 새로운 최고 성능을 세우며, 이전 최고 결과인 62.3% 를 넘어선다.** 특히 **QuALITY-HARD 에서는 CoLISA 를 21.5% 앞선다.** QuALITY-HARD 는 사람이 정답을 맞히는 데 유난히 오래 걸린 질문들로, 텍스트의 일부를 다시 읽거나 어려운 추론을 하거나 둘 다 해야 하는 질문이다."
+      - "NarrativeQA 데이터셋에서는 Table 6 에 나타낸 대로, UnifiedQA 와 짝지은 RAPTOR 가 METEOR 점수에서 새로운 최고 성능을 세운다. 역시 UnifiedQA 를 쓰는 Wu et al. (2021)의 재귀 요약 모델과 견주면, RAPTOR 가 모든 지표에서 앞선다. **Wu et al. (2021)은 트리 구조 맨 위 루트 노드의 요약에만 기대지만, RAPTOR 는 중간 층과 클러스터링 접근의 덕을 본다.** 그래서 일반적인 주제에서 구체적인 세부까지 폭넓은 정보를 잡아낼 수 있고, 이것이 전반적으로 강한 성능에 이바지한다."
+      - table:
+          caption: "Table 6: 네 가지 지표 ROUGE-L, BLEU-1, BLEU-4, METEOR 를 중심으로 여러 모델을 견준 NarrativeQA 데이터셋의 성능 비교. UnifiedQA 3B 와 짝지은 RAPTOR 는 BM25 와 DPR 같은 검색 방법을 넘어설 뿐 아니라 METEOR 지표에서 새로운 최고 성능을 세운다."
+          head: ["Model", "ROUGE-L", "BLEU-1", "BLEU-4", "METEOR"]
+          rows:
+            - ["BiDAF (Kočiskỳ et al., 2018)", "6.2", "5.7", "0.3", "3.7"]
+            - ["BM25 + BERT (Mou et al., 2020)", "15.5", "14.5", "1.4", "5.0"]
+            - [
+                "Recursively Summarizing Books (Wu et al., 2021)",
+                "21.6",
+                "22.3",
+                "4.2",
+                "10.6",
+              ]
+            - [
+                "Retriever + Reader (Izacard & Grave, 2022)",
+                "**32.0**",
+                "**35.3**",
+                "**7.5**",
+                "11.1",
+              ]
+            - ["RAPTOR + UnifiedQA", "30.8", "23.5", "6.4", "**19.1**"]
+      - table:
+          caption: "Table 7: 전체 테스트 세트와 더 어려운 hard 부분 집합 모두에서 잰 QuALITY 데이터셋의 정확도(Accuracy). RAPTOR 를 쓴 GPT-4 가 새로운 최고 성능을 세운다."
+          head: ["Model", "Test Set", "Hard Subset"]
+          rows:
+            - ["Longformer-base (Beltagy et al., 2020)", "39.5", "35.3"]
+            - ["DPR and DeBERTaV3-large (Pang et al., 2022)", "55.4", "46.1"]
+            - ["CoLISA (DeBERTaV3-large) (Dong et al., 2023a)", "62.3", "54.7"]
+            - ["RAPTOR + GPT-4", "**82.6**", "**76.2**"]
+      - h: "4.1 Contribution of the tree structure"
+      - table:
+          caption: "Table 8: QuALITY 데이터셋의 Story 1 에서 트리의 서로 다른 층에 질의했을 때 RAPTOR 의 성능. 열은 서로 다른 시작점(가장 높은 층)을, 행은 질의한 층의 수를 나타낸다."
+          head:
+            [
+              "Layers Queried / Start Layer",
+              "Layer 0 (Leaf Nodes)",
+              "Layer 1",
+              "Layer 2",
+            ]
+          rows:
+            - ["1 layer", "57.9", "57.8", "57.9"]
+            - ["2 layers", "-", "52.6", "63.15"]
+            - ["3 layers", "-", "-", "**73.68**"]
+      - "노드의 층 하나하나가 RAPTOR 의 검색 능력에 얼마나 이바지하는지 살핀다. 가설은 이렇다. **위쪽 노드는 텍스트를 더 넓게 이해해야 하는, 주제를 묻는 질의나 multi-hop 질의를 다루는 데 결정적인 역할을 한다.**"
+      - "이 가설을 정량적으로도 정성적으로도 검증했다. 정성 분석은 부록 G 에 실었다. 위쪽 수준 노드의 기여를 정량적으로 이해하려고 QuALITY 데이터셋의 이야기들을 썼다. 이 이야기마다 3절에서 설명한 대로 RAPTOR 트리를 만든다. 다만 검색할 때는 탐색 범위를 층의 여러 부분 집합으로 제한한다. 예를 들어 리프 노드에서만, 또는 위쪽 층 하나에서만 검색하고, 연속된 층들로 이루어진 여러 부분 집합에서도 검색한다. 이야기 하나의 결과를 Table 8 에 보인다. **모든 층을 활용하는 전체 트리 탐색이 특정 층에만 초점을 둔 검색 전략을 앞섰다.**"
+      - "이 결과는 RAPTOR 에서 전체 트리 구조가 중요하다는 점을 보여 준다. **원문 텍스트와 더 높은 수준의 요약을 모두 검색 대상으로 내놓으므로, RAPTOR 는 높은 수준의 주제를 묻는 질의에서 세부를 따지는 질문까지 더 넓은 범위의 질문을 효과적으로 다룰 수 있다.** 다른 이야기들의 자세한 결과와 층별 기여를 다룬 ablation 연구는 부록 I 에 있다."
+  - heading: "5 Conclusion"
+    body:
+      - "In this paper, we have presented RAPTOR, **a novel tree-based retrieval system that augments the parametric knowledge of large language models with contextual information at various levels of abstraction.** RAPTOR 는 재귀적인 클러스터링과 요약 기법을 써서, 검색 말뭉치의 여러 구간에 걸친 정보를 종합할 수 있는 계층적 트리 구조를 만든다. 질의 단계에서 RAPTOR 는 이 트리 구조를 활용해 더 효과적으로 검색한다. 통제 실험은 **RAPTOR 가 전통적인 검색 방법을 앞설 뿐 아니라 여러 질의응답 과제에서 새로운 성능 기록을 세운다**는 것을 보였다."
+  - heading: "6 Reproducibility Statement"
+    body:
+      - "Language Models for QA and Summarization. RAPTOR 실험에는 언어 모델 네 개를 쓴다. QA 과제에는 GPT-3 과 GPT-4 를, 요약에는 GPT-3.5-turbo 를 쓴다. `gpt-3`, `gpt-4`, `gpt-3.5-turbo` 모델은 API 호출(OpenAI API)로 쓸 수 있다. QA 과제에 쓰는 UnifiedQA 는 Hugging Face 에 공개되어 있다."
+      - "Evaluation Datasets. 실험에 쓴 평가 데이터셋 세 개, QuALITY, QASPER, NarrativeQA 는 모두 공개되어 있다. 이 데이터셋들이 있으므로 이 연구에서 수행한 검색과 QA 시험을 재현할 수 있다."
+      - "Source Code. RAPTOR 의 소스 코드는 https://github.com/parthsarthi03/raptor 에 공개할 예정이다."
+citations:
+  - ref: "Petroni et al., 2019"
+    title: "Language models as knowledge bases?"
+    as: "LLM 이 파라미터에 사실을 담아 지식 저장소 노릇을 한다는 근거"
+    group: "파라미터 지식"
+    arxiv: "1909.01066"
+  - ref: "Jiang et al., 2020"
+    title: "How can we know what language models know?"
+    as: "LLM 이 파라미터에 사실을 담아 지식 저장소 노릇을 한다는 근거"
+    group: "파라미터 지식"
+    arxiv: "1911.12543"
+  - ref: "Talmor et al., 2020"
+    title: "oLMpics– on what language model pre-training captures"
+    as: "LLM 이 파라미터에 사실을 담아 지식 저장소 노릇을 한다는 근거"
+    group: "파라미터 지식"
+    arxiv: "1912.13283"
+  - ref: "Rae et al., 2021"
+    title: "Scaling language models: Methods, Analysis & Insights from Training Gopher"
+    as: "커진 LLM(Gopher)이 지식 저장소 노릇을 한다는 근거"
+    group: "파라미터 지식"
+    arxiv: "2112.11446"
+  - ref: "Hoffmann et al., 2022"
+    title: "Training compute-optimal large language models"
+    as: "커진 LLM 이 지식 저장소 노릇을 한다는 근거"
+    group: "파라미터 지식"
+    arxiv: "2203.15556"
+  - ref: "Chowdhery et al., 2022"
+    title: "PaLM: Scaling Language Modeling with Pathways"
+    as: "커진 LLM(PaLM)이 지식 저장소 노릇을 한다는 근거"
+    group: "파라미터 지식"
+    arxiv: "2204.02311"
+  - ref: "Bubeck et al., 2023"
+    title: "Sparks of Artificial General Intelligence: Early Experiments with GPT-4"
+    as: "커진 LLM(GPT-4)이 지식 저장소 노릇을 한다는 근거"
+    group: "파라미터 지식"
+    arxiv: "2303.12712"
+  - ref: "Kandpal et al., 2023"
+    title: "Large Language Models struggle to learn Long-Tail Knowledge"
+    as: "LLM 이 파라미터에 사실을 담아 지식 저장소 노릇을 한다는 근거"
+    group: "파라미터 지식"
+  - ref: "Roberts et al., 2020"
+    title: "How Much Knowledge Can You Pack Into the Parameters of a Language Model?"
+    as: "다운스트림 과제에 미세 조정하면 모델이 더 나아진다는 근거"
+    group: "파라미터 지식"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"
+    as: "LLM 의 지식을 갱신하기 어렵다는 근거. 검색 증강의 대표 연구로도 인용한다"
+    group: "검색 증강"
+    arxiv: "2005.11401"
+  - ref: "Mitchell et al., 2022"
+    title: "Memory-based model editing at scale"
+    as: "미세 조정이나 편집으로 LLM 의 지식을 갱신하기 어렵다는 근거"
+    group: "지식 갱신과 추적"
+  - ref: "Chen et al., 2017"
+    title: "Reading Wikipedia to Answer Open-Domain Questions"
+    as: "텍스트를 청크로 색인해 검색하는 접근을 처음 연 오픈 도메인 QA"
+    group: "검색 증강"
+  - ref: "Yu et al., 2018"
+    title: "QANet: Combining Local Convolution with Global Self-Attention for Reading Comprehension"
+    as: "텍스트를 청크로 색인해 검색하는 접근을 처음 연 오픈 도메인 QA"
+    group: "검색 증강"
+    arxiv: "1804.09541"
+  - ref: "Izacard et al., 2022"
+    title: "Few-shot learning with retrieval augmented language models"
+    as: "검색한 정보를 질문과 함께 LLM 에 컨텍스트로 주는 검색 증강의 예"
+    group: "검색 증강"
+    arxiv: "2208.03299"
+  - ref: "Min et al., 2023"
+    title: "Nonparametric masked language modeling"
+    as: "검색한 정보를 질문과 함께 LLM 에 컨텍스트로 주는 검색 증강의 예"
+    group: "검색 증강"
+  - ref: "Ram et al., 2023"
+    title: "In-context retrieval-augmented language models"
+    as: "검색한 정보를 컨텍스트로 주는 “retrieval augmentation” 의 예"
+    group: "검색 증강"
+    arxiv: "2302.00083"
+  - ref: "Akyurek et al., 2022"
+    title: "Towards tracing knowledge in language models back to the training data"
+    as: "LLM 의 파라미터 지식은 불투명하고 출처를 추적하기 어렵다는 근거"
+    group: "지식 갱신과 추적"
+  - ref: "Kočiskỳ et al., 2018"
+    title: "The NarrativeQA Reading Comprehension Challenge"
+    as: "책 한 권 전체를 이해해야 답하는 NarrativeQA 데이터셋"
+    group: "데이터셋"
+    arxiv: "1712.07040"
+  - ref: "Khashabi et al., 2020"
+    title: "UNIFIEDQA: Crossing format boundaries with a single QA system"
+    as: "통제 실험에 쓴 언어 모델 UnifiedQA"
+    group: "언어 모델"
+  - ref: "Brown et al., 2020"
+    title: "Language Models are Few-Shot Learners"
+    as: "통제 실험에 쓴 언어 모델 GPT-3"
+    group: "언어 모델"
+  - ref: "OpenAI, 2023"
+    title: "GPT-4 Technical Report"
+    as: "통제 실험에 쓴 언어 모델 GPT-4"
+    group: "언어 모델"
+    arxiv: "2303.08774"
+  - ref: "Dasigi et al., 2021"
+    title: "A Dataset of Information-Seeking Questions and Answers Anchored in Research Papers"
+    as: "NLP 논문 전문을 두고 묻는 QASPER 데이터셋"
+    group: "데이터셋"
+  - ref: "Pang et al., 2022"
+    title: "QuALITY: Question Answering with Long Input Texts, Yes!"
+    as: "중간 길이 지문을 두고 묻는 객관식 QuALITY 데이터셋"
+    group: "데이터셋"
+shared:
+  bench:
+    - 49.25
+    - 38.59
+    - 47.10
+    - 38.01
+    - 54.07
+    - 53.20
+    - 58.73
+    - 62.38
+  qa:
+    - 50.7
+    - 56.2
+    - 28.9
+    - 52.1
+    - 69.5
+    - 5.0
+    - 21.4
+    - 48.8
+  cost:
+    indexTokensM: 1.7
+    indexMin: 100.5
+    querySec: 0.6
+    gpuGb: 1.4

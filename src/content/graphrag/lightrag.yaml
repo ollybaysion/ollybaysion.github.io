@@ -1,0 +1,820 @@
+name: LightRAG
+paper: "LightRAG: Simple and Fast Retrieval-Augmented Generation"
+authors:
+  - Zirui Guo
+  - Lianghao Xia
+  - Yanhua Yu
+  - Tu Ao
+  - Chao Huang
+org: "Beijing University of Posts and Telecommunications · The University of Hong Kong"
+submitted: 2024-10-08
+venue: "EMNLP 2025 Findings"
+arxiv: "2410.05779"
+version: 3
+code: https://github.com/HKUDS/LightRAG
+license: cc-by-nc-sa
+family: index
+figure: dual-level
+why:
+  result: GraphRAG 와 비슷한 품질의 답을 내면서, 검색 단계에서 LLM 이 읽는 토큰을 약 61만에서 100 미만으로 줄였다.
+  contribution: 엔티티와 관계마다 찾기용 키와 요약을 붙여 둔다. 질문이 오면 키워드 두 종류를 뽑아 한 번에 찾는다.
+  problem: GraphRAG 는 질문마다 커뮤니티 요약 수백 개를 읽고, 문서가 더해지면 커뮤니티를 다시 만든다.
+  baseline:
+    name: 벡터 RAG
+    text: 답의 품질은 벡터 RAG 와 견주고, 비용은 GraphRAG 와 견준다.
+kpis:
+  - label: 벡터 RAG 를 이긴 비율
+    value: 60.0~84.8%
+    note: 종합 승률 · 50% 가 비김
+  - label: GraphRAG 를 이긴 비율
+    value: 49.6~54.8%
+    note: 종합 승률 · 50% 가 비김
+  - label: 검색 단계가 읽는 토큰
+    value: 100 미만
+    note: GraphRAG 약 61만 · 작을수록 싸다
+  - label: 검색 단계의 LLM 호출
+    value: 1회
+    note: GraphRAG 수백 회 · 적을수록 빠르다
+abstract:
+  - "검색 증강 생성(Retrieval-Augmented Generation, RAG) 시스템은 외부 지식 소스를 통합해 대규모 언어 모델(LLM)을 강화한다. 그래서 LLM 은 사용자의 필요에 맞춘, 더 정확하고 맥락에 맞는 응답을 낼 수 있다. 그러나 **기존 RAG 시스템에는 큰 한계가 있다. 평면적인 데이터 표현에 기대고, 맥락 인식이 부족하다.** 그 결과 복잡한 상호 의존 관계를 담지 못하는 조각난 답이 나올 수 있다. 이 문제를 풀려고 **LightRAG 를 제안한다. LightRAG 는 텍스트 색인과 검색 과정에 그래프 구조를 넣는다.** 이 혁신적인 프레임워크는 dual-level 검색(두 수준 검색) 시스템을 쓴다. 이 시스템은 low-level 과 high-level 양쪽의 지식 발견에서 포괄적인 정보 검색을 강화한다. 또한 그래프 구조와 벡터 표현을 통합해서 관련 엔티티와 그 관계를 효율적으로 검색한다. 맥락과의 관련성을 유지하면서 응답 시간도 크게 줄인다. 증분 업데이트 알고리즘이 이 능력을 더 높인다. 이 알고리즘은 새 데이터를 제때 통합하므로, 데이터가 빠르게 바뀌는 환경에서도 시스템이 효과를 유지하고 빠르게 반응한다. 폭넓은 실험으로 검증한 결과, 기존 접근보다 검색 정확도와 효율이 상당히 개선되었다. LightRAG 는 오픈소스로 공개했으며 https://github.com/HKUDS/LightRAG 에서 쓸 수 있다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "검색 증강 생성(Retrieval-Augmented Generation, RAG) 시스템은 외부 지식 소스를 통합해 대규모 언어 모델(LLM)을 강화하려고 개발되었다 Sudhi et al. (2024); Es et al. (2024); Salemi & Zamani (2024). 이 혁신적인 통합 덕분에 LLM 은 더 정확하고 맥락에 맞는 응답을 생성하며, 실제 응용에서 쓸모가 크게 높아진다. RAG 시스템은 특정 도메인 지식에 적응해서 Tu et al. (2024), 제공하는 정보가 적절할 뿐 아니라 사용자의 필요에도 맞도록 한다. 나아가 최신 정보에 접근하게 해 준다 Zhao et al. (2024). 빠르게 발전하는 분야에서는 이 점이 매우 중요하다. 청킹(chunking)은 검색 증강 생성 과정을 돕는 핵심 역할을 한다 Lyu et al. (2024). 청킹은 큰 외부 텍스트 말뭉치를 더 작고 다루기 쉬운 조각으로 나누어 정보 검색의 정확도를 크게 높인다. 이 접근을 쓰면 표적을 더 좁힌 유사도 검색을 할 수 있어서, 검색한 내용이 사용자 질의와 직접 관련 있게 된다."
+      - "그러나 기존 RAG 시스템에는 성능을 가로막는 핵심 한계가 있다. 첫째, **많은 방법이 평면적인 데이터 표현에 기댄다. 그래서 엔티티 사이의 복잡한 관계를 바탕으로 정보를 이해하고 검색하는 능력이 제한된다.** 둘째, 이런 시스템에는 여러 엔티티와 그 상호 관계에 걸쳐 일관성을 유지하는 데 필요한 **맥락 인식이 부족한 경우가 많다.** 그 결과 사용자 질의에 온전히 답하지 못하는 응답이 나올 수 있다. 예를 들어 사용자가 “전기차의 확산은 도시의 대기 질과 대중교통 인프라에 어떤 영향을 미치는가?” 하고 묻는다고 하자. 기존 RAG 방법은 전기차, 대기 오염, 대중교통의 과제를 다룬 문서를 따로따로 검색할 수는 있어도, 이 정보를 하나의 일관된 응답으로 종합하는 데는 어려움을 겪는다. 전기차 도입이 어떻게 대기 질을 개선하고, 그것이 다시 대중교통 계획에 어떤 영향을 줄 수 있는지를 설명하지 못할 수 있다. 결국 사용자는 이 주제들 사이의 복잡한 상호 의존 관계를 제대로 담지 못한, 조각난 답을 받게 된다."
+      - "이 한계를 풀려고 **텍스트 색인과 관련 정보 검색에 그래프 구조를 넣을 것을 제안한다.** 그래프는 서로 다른 엔티티 사이의 상호 의존 관계를 나타내는 데 특히 효과적이어서 Rampášek et al. (2022), 관계를 더 세밀하게 이해하게 해 준다. 그래프 기반 지식 구조를 통합하면 여러 출처의 정보를 일관되고 맥락이 풍부한 응답으로 종합하기 쉬워진다. 이런 장점이 있지만, 빠르고 확장 가능한 그래프 기반 RAG 시스템을 개발하는 일이 매우 중요하다. 이 시스템은 달라지는 질의량을 효율적으로 처리해야 한다. 이 연구는 **세 가지 핵심 과제를 풀어 효과적이고 효율적인 RAG 시스템을 만든다.** i) Comprehensive Information Retrieval. 모든 문서에서 서로 의존하는 엔티티의 전체 맥락을 담아내는 포괄적인 정보 검색을 보장한다. ii) Enhanced Retrieval Efficiency. 그래프 기반 지식 구조 위에서 검색 효율을 높여 응답 시간을 크게 줄인다. iii) Rapid Adaptation to New Data. 새 데이터 업데이트에 빠르게 적응하게 해서, 변화하는 환경에서도 시스템이 쓸모를 유지하도록 한다."
+      - "위 과제에 답해 **LightRAG 를 제안한다. LightRAG 는 그래프 기반 텍스트 색인 패러다임과 dual-level 검색 프레임워크를 매끄럽게 통합한 모델이다.** 이 혁신적인 접근은 엔티티 사이의 복잡한 상호 의존 관계를 담아내는 시스템의 능력을 높여서, 더 일관되고 맥락이 풍부한 응답을 낳는다. LightRAG 는 효율적인 dual-level 검색 전략을 쓴다. **low-level 검색은 특정 엔티티와 그 관계의 정확한 정보에 초점을 두고, high-level 검색은 더 넓은 주제와 테마를 아우른다.** LightRAG 는 세부를 찾는 검색과 개념을 찾는 검색을 결합해서 다양한 질의에 효과적으로 대응한다. 그래서 사용자는 자신의 구체적인 필요에 맞는, 관련 있고 포괄적인 응답을 받는다. 또한 이 프레임워크는 그래프 구조와 벡터 표현을 통합해서 관련 엔티티와 관계를 효율적으로 검색한다. 동시에, 구축한 지식 그래프에서 얻은 관련 구조 정보로 결과의 포괄성을 높인다."
+      - "요약하면, 이 연구의 핵심 기여는 다음과 같다."
+      - list:
+          - "General Aspect. 기존 방법의 한계를 넘으려면 그래프 기반 RAG 시스템을 개발하는 일이 중요하다는 점을 강조한다. 텍스트 색인에 그래프 구조를 통합하면 엔티티 사이의 복잡한 상호 의존 관계를 효과적으로 나타낼 수 있다. 그러면 관계를 세밀하게 이해하게 되고, 일관되고 맥락이 풍부한 응답을 낼 수 있다."
+          - "Methodologies. 효율적이고 적응력 있는 RAG 시스템을 만들려고 LightRAG 를 제안한다. LightRAG 는 dual-level 검색 패러다임과 그래프로 강화한 텍스트 색인을 통합한다. 이 접근은 low-level 정보와 high-level 정보를 모두 담아내어, 포괄적이면서 비용 효율적인 검색을 한다. **LightRAG 는 색인 전체를 다시 만들 필요를 없애서 계산 비용을 줄이고 적응을 빠르게 한다.** 그리고 증분 업데이트 알고리즘이 새 데이터를 제때 통합해서, 변화하는 환경에서도 효과를 유지한다."
+          - "Experimental Findings. 기존 RAG 모델과 견주어 LightRAG 의 효과를 평가하려고 폭넓은 실험을 했다. 평가는 검색 정확도, 모델 ablation, 응답 효율, 새 정보에 적응하는 능력을 비롯한 몇 가지 핵심 측면에 초점을 두었다. 결과는 baseline 방법보다 크게 개선되었음을 보였다."
+      - attach: citations
+  - heading: "2 Retrieval-Augmented Generation"
+    body:
+      - "검색 증강 생성(RAG)은 사용자 질의를 외부 지식 데이터베이스에서 가져온 관련 문서 모음과 통합한다. RAG 에는 필수 요소가 둘 있다. 검색 구성 요소(Retrieval Component)와 생성 구성 요소(Generation Component)다. 1) 검색 구성 요소는 외부 지식 데이터베이스에서 관련 문서나 정보를 가져오는 일을 맡는다. 입력 질의를 바탕으로 가장 관련 있는 데이터를 찾아 검색한다. 2) 검색이 끝나면 생성 구성 요소가 검색한 정보를 받아, 일관되고 맥락에 맞는 응답을 생성한다. 언어 모델의 능력을 활용해 의미 있는 출력을 만든다. 형식적으로, M 으로 표기하는 이 RAG 프레임워크는 다음과 같이 정의할 수 있다."
+      - eq: |-
+          M = (G, R = (φ, ψ)),   M(q; D) = G(q, ψ(q; D̂)),   D̂ = φ(D)   (1)
+      - "이 프레임워크에서 G 와 R 은 각각 생성 모듈과 검색 모듈을 나타낸다. q 는 입력 질의이고 D 는 외부 데이터베이스다. 검색 모듈 R 에는 핵심 기능이 둘 있다. i) Data Indexer φ(·): 외부 데이터베이스 D 를 바탕으로 특정한 데이터 구조 D̂ 를 만든다. ii) Data Retriever ψ(·): 질의를 색인한 데이터와 비교해서 관련 문서를 얻는다. 이것을 “relevant documents”라고도 표기한다. 생성 모델 G(·) 는 ψ(·) 로 검색한 정보와 처음의 질의 q 를 함께 활용해, 품질이 높고 맥락에 맞는 응답을 효율적으로 만든다."
+      - "이 연구는 효율적이고 효과적인 검색 증강 생성(RAG) 시스템에 꼭 필요한 핵심 사항 몇 가지를 겨냥한다. 아래에 풀어 적는다."
+      - list:
+          - "Comprehensive Information Retrieval: **색인 함수 φ(·) 는 전역 정보를 잘 추출해야 한다.** 모델이 질의에 효과적으로 답하는 능력을 높이는 데 이것이 결정적이기 때문이다."
+          - "Efficient and Low-Cost Retrieval: **색인한 데이터 구조 D̂ 는 빠르고 비용 효율적인 검색을 할 수 있게 해야 한다.** 그래야 많은 양의 질의를 효과적으로 처리한다."
+          - "Fast Adaptation to Data Changes: **외부 지식 베이스의 새 정보를 반영하도록 데이터 구조를 빠르고 효율적으로 조정하는 능력**은, 끊임없이 바뀌는 정보 환경에서 시스템이 최신 상태와 쓸모를 유지하는 데 결정적이다."
+  - heading: "3 The LightRAG Architecture"
+    body:
+      - fig: "Figure 1: 제안하는 LightRAG 프레임워크의 전체 아키텍처."
+        id: "S3.F1"
+      - attach: figure
+      - h: "3.1 Graph-based Text Indexing"
+      - "Graph-Enhanced Entity and Relationship Extraction. LightRAG 는 문서를 더 작고 다루기 쉬운 조각으로 나누어 검색 시스템을 강화한다. 이 전략을 쓰면 문서 전체를 분석하지 않고도 관련 정보를 빠르게 찾아 접근할 수 있다. 다음으로 **LLM 을 써서 여러 엔티티(예: 이름, 날짜, 장소, 사건)와 그 사이의 관계를 식별하고 추출한다.** 이 과정에서 모은 정보로 포괄적인 지식 그래프를 만든다. 이 지식 그래프는 문서 모음 전체에 걸친 연결과 통찰을 드러낸다. 이 그래프 생성 모듈을 형식적으로 나타내면 다음과 같다."
+      - eq: |-
+          D̂ = (V̂, Ê) = Dedupe ∘ Prof(V, E),   V, E = ∪_{Dᵢ ∈ D} Recog(Dᵢ)   (2)
+      - "여기서 D̂ 는 결과로 얻는 지식 그래프를 나타낸다. 이 데이터를 생성하려고 원본 텍스트 문서 Dᵢ 에 주요 처리 단계 세 가지를 적용한다. 이 단계들은 텍스트 분석과 처리에 LLM 을 쓴다. 이 부분의 프롬프트 템플릿과 구체적인 설정은 Appendix 7.3.2 에 자세히 있다. 그래프 기반 텍스트 색인 패러다임에서 쓰는 함수는 다음과 같다."
+      - list:
+          - "Extracting Entities and Relationships. R(·): 이 함수는 LLM 에 프롬프트를 주어 텍스트 데이터 안의 엔티티(노드)와 그 관계(엣지)를 식별하게 한다. 예를 들어 “심장 전문의는 증상을 살펴 잠재적인 심장 문제를 찾아낸다.”라는 텍스트에서 “심장 전문의”와 “심장병” 같은 엔티티, 그리고 “심장 전문의가 심장병을 진단한다” 같은 관계를 추출할 수 있다. 효율을 높이려고 원본 텍스트 D 를 여러 청크 Dᵢ 로 나눈다."
+          - "LLM Profiling for Key-Value Pair Generation. P(·): LLM 기반 profiling 함수 P(·) 를 써서 V 의 엔티티 노드와 E 의 관계 엣지마다 텍스트 키–값 쌍 (K, V) 를 생성한다. **색인 키는 효율적으로 검색하게 해 주는 낱말이나 짧은 구다. 그에 대응하는 값은 텍스트 생성을 돕도록 외부 데이터의 관련 발췌를 요약한 텍스트 문단이다.** 엔티티는 자기 이름을 유일한 색인 키로 쓴다. 반면 관계는 색인 키를 여러 개 가질 수 있다. 이 키들은 LLM 이 보강해서 얻은 것으로, 연결된 엔티티에서 나온 전역 주제를 포함한다."
+          - "Deduplication to Optimize Graph Operations. D(·): 마지막으로 중복 제거 함수 D(·) 를 구현한다. **이 함수는 원본 텍스트의 서로 다른 조각 Dᵢ 에서 나온 동일한 엔티티와 관계를 찾아 합친다.** 이 과정은 그래프의 크기를 최소화해서 D̂ 위의 그래프 연산에 드는 오버헤드를 효과적으로 줄이고, 데이터 처리를 더 효율적으로 만든다."
+      - "LightRAG 는 그래프 기반 텍스트 색인 패러다임으로 두 가지 이점을 준다. 첫째, Comprehensive Information Understanding. 구축한 그래프 구조 덕분에 multi-hop 부분 그래프에서 전역 정보를 추출할 수 있다. 그래서 여러 문서 청크에 걸친 복잡한 질의를 다루는 LightRAG 의 능력이 크게 높아진다. 둘째, Enhanced Retrieval Performance. **그래프에서 끌어낸 키–값 데이터 구조는 빠르고 정확한 검색에 최적화되어 있다.** 이 구조는 기존 접근이 흔히 쓰는, 정확도가 떨어지는 임베딩 매칭 방법 (Gao et al., 2023)과 비효율적인 청크 순회 기법 (Edge et al., 2024)보다 나은 대안이다."
+      - "Fast Adaptation to Incremental Knowledge Base. 정확하고 관련 있는 응답을 보장하면서 바뀌어 가는 데이터에 효율적으로 적응하려고, **LightRAG 는 외부 데이터베이스 전체를 다시 처리하지 않고 지식 베이스를 증분으로 업데이트한다.** 새 문서 D′ 가 오면 증분 업데이트 알고리즘은 이전과 같은 그래프 기반 색인 단계 φ 로 그 문서를 처리해서 D̂′ = (V̂′, Ê′) 를 얻는다. 그다음 **LightRAG 는 노드 집합 V̂ 와 V̂′ 의 합집합, 엣지 집합 Ê 와 Ê′ 의 합집합을 구해 새 그래프 데이터를 원래 데이터와 합친다.**"
+      - "증분 지식 베이스에 빠르게 적응하려는 이 접근은 핵심 목표 두 가지를 따른다. Seamless Integration of New Data. 증분 업데이트 모듈은 새 정보에 일관된 방법을 적용하므로, LightRAG 는 기존 그래프 구조를 흩뜨리지 않고 새 외부 데이터베이스를 통합할 수 있다. 이 접근은 이미 맺어진 연결을 온전히 보존한다. 그래서 과거 데이터에 계속 접근할 수 있고, 충돌이나 중복 없이 그래프가 풍부해진다. Reducing Computational Overhead. 이 방법은 색인 그래프 전체를 다시 만들 필요를 없애서 계산 오버헤드를 줄이고, 새 데이터를 빠르게 받아들이게 한다. 그 결과 LightRAG 는 시스템의 정확도를 유지하고, 최신 정보를 제공하고, 자원을 아낀다. 사용자는 제때 업데이트된 정보를 받고, RAG 의 전체 효과가 높아진다."
+      - h: "3.2 Dual-level Retrieval Paradigm"
+      - "특정 문서 청크와 그 청크들의 복잡한 상호 의존 관계 양쪽에서 관련 정보를 검색하려고, **LightRAG 는 세부 수준과 추상 수준 모두에서 질의 키를 생성하는 방법을 제안한다.**"
+      - list:
+          - "Specific Queries. 이 질의는 세부를 묻고, 보통 그래프 안의 특정 엔티티를 가리킨다. 그래서 특정 노드나 엣지에 딸린 정보를 정확하게 검색해야 한다. 구체적인 질의의 예로는 “‘오만과 편견’은 누가 썼는가?”가 있다."
+          - "Abstract Queries. 반면 추상적인 질의는 더 개념적이다. 특정 엔티티에 직접 묶이지 않는 더 넓은 주제, 요약, 전체를 아우르는 테마를 다룬다. 추상적인 질의의 예로는 “인공지능은 현대 교육에 어떤 영향을 미치는가?”가 있다."
+      - "다양한 질의 유형에 대응하려고 LightRAG 는 dual-level 검색 패러다임 안에서 서로 다른 검색 전략 두 가지를 쓴다. 이렇게 하면 구체적인 질의와 추상적인 질의를 모두 효과적으로 처리해서, 시스템이 사용자의 필요에 맞는 관련 응답을 낼 수 있다."
+      - list:
+          - "Low-Level Retrieval. **이 수준은 주로 특정 엔티티를 그 속성이나 관계와 함께 검색하는 데 초점을 둔다.** 이 수준의 질의는 세부를 묻고, 그래프 안의 특정 노드나 엣지의 정확한 정보를 추출하는 것이 목표다."
+          - "High-Level Retrieval. **이 수준은 더 넓은 주제와 전체를 아우르는 테마를 다룬다.** 이 수준의 질의는 관련된 여러 엔티티와 관계에 걸친 정보를 모은다. 그래서 구체적인 세부가 아닌 더 높은 수준의 개념과 요약에서 통찰을 준다."
+      - "Integrating Graph and Vectors for Efficient Retrieval. 모델은 그래프 구조와 벡터 표현을 결합해서 엔티티 사이의 상호 관계를 더 깊이 파악한다. 이 시너지 덕분에 검색 알고리즘은 local 키워드(구체 키워드)와 global 키워드(주제 키워드)를 모두 효과적으로 활용한다. 그래서 검색 과정이 간결해지고 결과의 관련성이 높아진다."
+      - list:
+          - "(i) Query Keyword Extraction. 질의 q 가 주어지면 **LightRAG 의 검색 알고리즘은 먼저 local 질의 키워드 k⁽ˡ⁾ 와 global 질의 키워드 k⁽ᵍ⁾ 를 추출한다.**"
+          - "(ii) Keyword Matching. 알고리즘은 효율적인 벡터 데이터베이스를 써서 **local 질의 키워드를 후보 엔티티와 맞추고, global 질의 키워드를 global 키에 연결된 관계와 맞춘다.**"
+          - "(iii) Incorporating High-Order Relatedness. 질의에 고차 관련성(higher-order relatedness)을 더하려고, **LightRAG 는 검색한 그래프 요소의 지역 부분 그래프 안에서 이웃 노드를 더 모은다.** 이 과정은 집합 {vᵢ | vᵢ ∈ V ∧ (vᵢ ∈ Nᵥ ∨ vᵢ ∈ Nₑ)} 를 다룬다. 여기서 Nᵥ 와 Nₑ 는 각각 검색한 노드 v 와 엣지 e 의 1-hop 이웃 노드를 나타낸다."
+      - "이 dual-level 검색 패러다임은 키워드 매칭으로 관련 엔티티와 관계를 효율적으로 검색하게 해 준다. 그뿐 아니라 구축한 지식 그래프의 관련 구조 정보를 통합해서 결과의 포괄성도 높인다."
+      - h: "3.3 Retrieval-Augmented Answer Generation"
+      - "Utilization of Retrieved Information. LightRAG 는 검색한 정보 ψ(q; D̂) 를 활용한다. 범용 LLM 을 써서, 모은 데이터를 바탕으로 답을 생성한다. **이 데이터는 관련 엔티티와 관계의 값 V 를 이어 붙인 것이다.** 값 V 는 profiling 함수 P(·) 가 만든다. 여기에는 이름, 엔티티와 관계의 설명, 원문 발췌가 들어 있다."
+      - "Context Integration and Answer Generation. LLM 은 질의를 이 여러 출처의 텍스트와 하나로 묶어서, 사용자의 필요에 맞는 유익한 답을 생성하고 질의의 의도와 어긋나지 않게 한다. 이 접근은 컨텍스트와 질의를 함께 LLM 모델에 넣어 답 생성 과정을 간결하게 만든다. 자세한 예시(Appendix 7.2)가 이를 보인다."
+      - h: "3.4 Complexity Analysis of the LightRAG Framework"
+      - "이 절에서는 제안한 LightRAG 프레임워크의 복잡도를 분석한다. 복잡도는 크게 두 부분으로 나눌 수 있다. 첫 번째 부분은 그래프 기반 색인(Index) 단계다. 이 단계에서는 대규모 언어 모델(LLM)을 써서 텍스트 청크마다 엔티티와 관계를 추출한다. 따라서 **LLM 을 (total tokens / chunk size)번 호출해야 한다.** 중요한 점은 이 과정에 추가 오버헤드가 없다는 것이다. 그래서 이 접근은 새 텍스트의 업데이트를 다루는 데 매우 효율적이다."
+      - "두 번째 부분은 그래프 기반 검색 단계다. 질의마다 먼저 대규모 언어 모델(LLM)로 관련 키워드를 생성한다. 현재의 검색 증강 생성(RAG) 시스템 Gao et al. (2023); Gao et al. (2022); Chan et al. (2024)과 비슷하게, 이 검색 메커니즘은 벡터 기반 검색에 기댄다. 다만 **기존 RAG 처럼 청크를 검색하는 대신 엔티티와 관계를 검색하는 데 집중한다.** 이 접근은 GraphRAG 가 쓰는 커뮤니티 기반 순회 방법에 견주어 검색 오버헤드를 뚜렷하게 줄인다."
+  - heading: "4 Evaluation"
+    body:
+      - "제안한 LightRAG 프레임워크의 효과를 평가하려고 벤치마크 데이터로 실험 평가를 한다. 다음 연구 질문에 답한다."
+      - list:
+          - "(RQ1): 생성 성능 면에서 LightRAG 는 기존 RAG baseline 방법과 견주어 어떠한가?"
+          - "(RQ2): dual-level 검색과 그래프 기반 색인은 LightRAG 의 생성 품질을 어떻게 높이는가?"
+          - "(RQ3): 여러 시나리오의 사례에서 LightRAG 는 구체적으로 어떤 이점을 보이는가?"
+          - "(RQ4): LightRAG 에 드는 비용은 얼마이고, 데이터 변화에 얼마나 잘 적응하는가?"
+      - h: "4.1 Experimental Settings"
+      - "Evaluation Datasets. LightRAG 를 포괄적으로 분석하려고 UltraDomain 벤치마크 (Qian et al., 2024)에서 데이터셋 네 개를 골랐다. UltraDomain 데이터는 대학 교재 428권에서 가져온 것이며, 농업 · 사회과학 · 인문학을 비롯한 서로 다른 도메인 18개를 아우른다. 그 가운데 **Agriculture, CS, Legal, Mix 데이터셋을 골랐다. 데이터셋 하나에는 600,000~5,000,000 토큰이 들어 있다.** 자세한 정보는 Table 4 에 있다. 실험에 쓴 네 도메인을 구체적으로 소개하면 다음과 같다."
+      - list:
+          - "Agriculture: 이 도메인은 농업 실무에 초점을 둔다. 양봉, 벌통 관리, 작물 생산, 병해 예방을 비롯한 여러 주제를 다룬다."
+          - "CS: 이 도메인은 컴퓨터 과학에 초점을 두며, 데이터 과학과 소프트웨어 공학의 핵심 영역을 아우른다. 특히 머신러닝과 빅데이터 처리를 비중 있게 다루고, 추천 시스템, 분류 알고리즘, Spark 를 쓰는 실시간 분석의 내용이 들어 있다."
+          - "Legal: 이 도메인은 기업 법무 실무를 중심으로 한다. 기업 구조 조정, 법적 계약, 규제 준수, 거버넌스를 다루며 법률 부문과 금융 부문에 초점을 둔다."
+          - "Mixed: 이 도메인은 문학, 전기, 철학 텍스트를 풍부하고 다양하게 담고 있다. 문화 연구, 역사 연구, 철학 연구를 비롯한 폭넓은 분야에 걸쳐 있다."
+      - "Question Generation. 높은 수준의 sensemaking(자료를 읽고 뜻을 잡아내는 일) 과제에서 RAG 시스템의 효과를 평가하려고, 데이터셋마다 모든 텍스트 내용을 하나로 모아 컨텍스트로 삼고 Edge et al. (2024)의 생성 방법을 따른다. 구체적으로는 LLM 에게 RAG 사용자 다섯 명을 생성하게 하고, 사용자마다 과제 다섯 개를 생성하게 한다. 생성한 사용자마다 설명 글이 붙는다. 이 글은 사용자의 전문성과, 질문을 던지게 하는 동기가 되는 특성을 적는다. 사용자의 과제에도 설명이 붙는다. 이 설명은 사용자가 RAG 시스템을 쓸 때 품을 법한 의도 가운데 하나를 부각한다. LLM 은 사용자 · 과제 조합마다 말뭉치 전체를 이해해야 답할 수 있는 질문 다섯 개를 생성한다. 이 과정으로 **데이터셋마다 질문이 모두 125개 나온다.**"
+      - "Baselines. 모든 데이터셋에서 LightRAG 를 다음의 최신 방법들과 비교한다."
+      - list:
+          - "Naive RAG (Gao et al., 2023): 이 모델은 기존 RAG 시스템의 표준 baseline 이다. 원본 텍스트를 청크로 나누고, 텍스트 임베딩을 써서 벡터 데이터베이스에 저장한다. 질의가 오면 Naive RAG 는 벡터 표현을 생성하고, 표현의 유사도가 가장 높은 텍스트 청크를 직접 검색한다. 효율적이고 단순한 매칭이다."
+          - "RQ-RAG (Chan et al., 2024): 이 접근은 LLM 을 써서 입력 질의를 여러 하위 질의로 분해한다. 하위 질의는 다시 쓰기(rewriting), 분해(decomposition), 중의성 해소(disambiguation) 같은 명시적인 기법을 써서 검색 정확도를 높이도록 설계했다."
+          - "HyDE (Gao et al., 2022): 이 방법은 LLM 을 써서 입력 질의를 바탕으로 가상의 문서를 생성한다. 그다음 생성한 문서로 관련 텍스트 청크를 검색하고, 그 청크로 최종 답을 만든다."
+          - "GraphRAG (Edge et al., 2024): 그래프로 강화한 RAG 시스템이다. LLM 을 써서 텍스트에서 엔티티와 관계를 추출하고 노드와 엣지로 나타낸다. 이 요소들의 설명을 생성하고, 노드를 커뮤니티로 묶고, 전역 정보를 담도록 커뮤니티 요약(community report)을 만든다. **high-level 질의를 다룰 때 GraphRAG 는 이 커뮤니티들을 순회해서 더 포괄적인 정보를 검색한다.**"
+      - "Implementation and Evaluation Details. 실험에서는 벡터 데이터를 관리하고 접근하는 데 nano vector database 를 쓴다. LightRAG 의 모든 LLM 기반 연산에는 기본으로 GPT-4o-mini 를 쓴다. 일관성을 지키려고 청크 크기는 모든 데이터셋에서 1200 으로 둔다. 또한 gleaning(놓친 엔티티를 다시 추출하는 횟수) 파라미터는 GraphRAG 와 LightRAG 모두 1 로 고정한다."
+      - "많은 RAG 질의는 정답(ground truth)을 정하기가 매우 어렵다. 복잡한 high-level 의미를 담은 질의가 특히 그렇다. 이 문제를 풀려고 기존 연구 (Edge et al., 2024)를 바탕으로 **LLM 기반의 다차원 비교 방법을 채택한다. 성능이 탄탄한 LLM, 구체적으로 GPT-4o-mini 를 써서 baseline 하나하나를 LightRAG 와 맞대어 순위를 매긴다.** 사용한 평가 프롬프트는 Appendix 7.3.4 에 자세히 있다. 평가 차원은 모두 네 가지다."
+      - list:
+          - "i) Comprehensiveness: 답이 질문의 모든 측면과 세부를 얼마나 빠짐없이 다루는가?"
+          - "ii) Diversity: 답이 질문과 관련된 서로 다른 관점과 통찰을 얼마나 다양하고 풍부하게 주는가?"
+          - "iii) Empowerment: 답이 독자가 주제를 이해하고 근거 있는 판단을 내리도록 얼마나 효과적으로 돕는가?"
+          - "iv) Overall: 이 차원은 앞의 세 기준에 걸친 성과를 종합해서, 전체적으로 가장 좋은 답을 가려낸다."
+      - "LLM 은 차원마다 두 답을 직접 비교하고, 기준마다 더 나은 응답을 고른다. 세 차원에서 이긴 답을 가린 뒤, LLM 은 그 결과를 합쳐 종합적으로 더 나은 답을 정한다. 공정하게 평가하고, 프롬프트에 답을 제시하는 순서에서 생길 수 있는 편향을 줄이려고 두 답의 자리를 번갈아 바꾼다. 이렇게 해서 **승률을 계산하고, 이것이 최종 결과가 된다.**"
+      - h: "4.2 Comparison of LightRAG with Existing RAG Methods (RQ1)"
+      - "여러 평가 차원과 데이터셋에서 LightRAG 를 baseline 하나하나와 비교한다. 결과는 Table 1 에 있다. 이 결과에서 다음 결론을 얻는다."
+      - table:
+          caption: "Table 1: 네 데이터셋과 네 평가 차원에서 baseline 과 LightRAG 를 맞대어 얻은 승률(%)."
+          head:
+            [
+              "",
+              "Agriculture · NaiveRAG",
+              "Agriculture · LightRAG",
+              "CS · NaiveRAG",
+              "CS · LightRAG",
+              "Legal · NaiveRAG",
+              "Legal · LightRAG",
+              "Mix · NaiveRAG",
+              "Mix · LightRAG",
+            ]
+          rows:
+            - [
+                "Comprehensiveness",
+                "32.4%",
+                "67.6%",
+                "38.4%",
+                "61.6%",
+                "16.4%",
+                "83.6%",
+                "38.8%",
+                "61.2%",
+              ]
+            - [
+                "Diversity",
+                "23.6%",
+                "76.4%",
+                "38.0%",
+                "62.0%",
+                "13.6%",
+                "86.4%",
+                "32.4%",
+                "67.6%",
+              ]
+            - [
+                "Empowerment",
+                "32.4%",
+                "67.6%",
+                "38.8%",
+                "61.2%",
+                "16.4%",
+                "83.6%",
+                "42.8%",
+                "57.2%",
+              ]
+            - [
+                "Overall",
+                "32.4%",
+                "67.6%",
+                "38.8%",
+                "61.2%",
+                "15.2%",
+                "84.8%",
+                "40.0%",
+                "60.0%",
+              ]
+            - [
+                "",
+                "RQ-RAG",
+                "LightRAG",
+                "RQ-RAG",
+                "LightRAG",
+                "RQ-RAG",
+                "LightRAG",
+                "RQ-RAG",
+                "LightRAG",
+              ]
+            - [
+                "Comprehensiveness",
+                "31.6%",
+                "68.4%",
+                "38.8%",
+                "61.2%",
+                "15.2%",
+                "84.8%",
+                "39.2%",
+                "60.8%",
+              ]
+            - [
+                "Diversity",
+                "29.2%",
+                "70.8%",
+                "39.2%",
+                "60.8%",
+                "11.6%",
+                "88.4%",
+                "30.8%",
+                "69.2%",
+              ]
+            - [
+                "Empowerment",
+                "31.6%",
+                "68.4%",
+                "36.4%",
+                "63.6%",
+                "15.2%",
+                "84.8%",
+                "42.4%",
+                "57.6%",
+              ]
+            - [
+                "Overall",
+                "32.4%",
+                "67.6%",
+                "38.0%",
+                "62.0%",
+                "14.4%",
+                "85.6%",
+                "40.0%",
+                "60.0%",
+              ]
+            - [
+                "",
+                "HyDE",
+                "LightRAG",
+                "HyDE",
+                "LightRAG",
+                "HyDE",
+                "LightRAG",
+                "HyDE",
+                "LightRAG",
+              ]
+            - [
+                "Comprehensiveness",
+                "26.0%",
+                "74.0%",
+                "41.6%",
+                "58.4%",
+                "26.8%",
+                "73.2%",
+                "40.4%",
+                "59.6%",
+              ]
+            - [
+                "Diversity",
+                "24.0%",
+                "76.0%",
+                "38.8%",
+                "61.2%",
+                "20.0%",
+                "80.0%",
+                "32.4%",
+                "67.6%",
+              ]
+            - [
+                "Empowerment",
+                "25.2%",
+                "74.8%",
+                "40.8%",
+                "59.2%",
+                "26.0%",
+                "74.0%",
+                "46.0%",
+                "54.0%",
+              ]
+            - [
+                "Overall",
+                "24.8%",
+                "75.2%",
+                "41.6%",
+                "58.4%",
+                "26.4%",
+                "73.6%",
+                "42.4%",
+                "57.6%",
+              ]
+            - [
+                "",
+                "GraphRAG",
+                "LightRAG",
+                "GraphRAG",
+                "LightRAG",
+                "GraphRAG",
+                "LightRAG",
+                "GraphRAG",
+                "LightRAG",
+              ]
+            - [
+                "Comprehensiveness",
+                "45.6%",
+                "54.4%",
+                "48.4%",
+                "51.6%",
+                "48.4%",
+                "51.6%",
+                "50.4%",
+                "49.6%",
+              ]
+            - [
+                "Diversity",
+                "22.8%",
+                "77.2%",
+                "40.8%",
+                "59.2%",
+                "26.4%",
+                "73.6%",
+                "36.0%",
+                "64.0%",
+              ]
+            - [
+                "Empowerment",
+                "41.2%",
+                "58.8%",
+                "45.2%",
+                "54.8%",
+                "43.6%",
+                "56.4%",
+                "50.8%",
+                "49.2%",
+              ]
+            - [
+                "Overall",
+                "45.2%",
+                "54.8%",
+                "48.0%",
+                "52.0%",
+                "47.2%",
+                "52.8%",
+                "50.4%",
+                "49.6%",
+              ]
+      - attach: results
+      - "The Superiority of Graph-enhanced RAG Systems in Large-Scale Corpora. 토큰 수가 많고, 데이터셋의 맥락을 철저히 이해해야 하는 복잡한 질의를 다룰 때 **LightRAG 와 GraphRAG 같은 그래프 기반 RAG 시스템은 NaiveRAG, HyDE, RQRAG 같은 순수 청크 기반 검색 방법을 일관되게 앞선다.** 이 성능 차이는 데이터셋이 커질수록 특히 두드러진다. 예를 들어 **가장 큰 데이터셋(Legal)에서는 격차가 크게 벌어져, baseline 방법의 승률이 약 20% 에 그치고 LightRAG 가 압도한다.** 이 추세는 그래프로 강화한 RAG 시스템이 대규모 말뭉치 안의 복잡한 의미 의존 관계를 담아내는 데 유리하다는 점을 뒷받침한다. 그 덕분에 지식을 더 포괄적으로 이해하게 되고 일반화 성능이 좋아진다."
+      - "Enhancing Response Diversity with LightRAG: 여러 baseline 과 견주어 **LightRAG 는 Diversity 지표에서 큰 우위를 보이며, 더 큰 Legal 데이터셋에서 특히 그렇다.** 이 지표에서 꾸준히 앞선다는 것은 LightRAG 가 더 폭넓은 응답을 생성하는 데 효과적임을 뒷받침한다. 다양한 내용이 꼭 필요한 시나리오에서 특히 그렇다. 이 우위는 LightRAG 의 dual-level 검색 패러다임에서 나온다고 본다. 이 패러다임은 low-level 과 high-level 두 차원에서 포괄적인 정보 검색을 하게 해 준다. 이 접근은 그래프 기반 텍스트 색인을 효과적으로 활용해서, 질의에 답할 때 전체 맥락을 일관되게 담아낸다."
+      - "LightRAG’s Superiority over GraphRAG: LightRAG 와 GraphRAG 는 둘 다 그래프 기반 검색 메커니즘을 쓴다. 그런데도 **LightRAG 는 GraphRAG 를 일관되게 앞서며, 언어 맥락이 복잡한 더 큰 데이터셋에서 특히 그렇다.** 저마다 수백만 토큰이 들어 있는 Agriculture, CS, Legal 데이터셋에서 LightRAG 는 뚜렷한 우위를 보인다. GraphRAG 를 크게 넘어서며, 다양한 환경에서 정보를 포괄적으로 이해하는 강점을 드러낸다. Enhanced Response Variety: LightRAG 는 특정 엔티티를 찾는 low-level 검색과 더 넓은 주제를 찾는 high-level 검색을 통합해서 응답의 다양성을 높인다. 이 dual-level 메커니즘은 세부를 묻는 질의와 추상적인 질의를 모두 효과적으로 처리해서, 정보를 빈틈없이 파악하게 한다. Complex Query Handling: 이 접근은 다양한 관점이 필요한 시나리오에서 특히 값지다. LightRAG 는 구체적인 세부와 전체를 아우르는 테마에 모두 접근해서, 서로 얽힌 주제를 다루는 복잡한 질의에 능숙하게 응답하고 맥락에 맞는 답을 준다."
+      - h: "4.3 Ablation Studies (RQ2)"
+      - table:
+          caption: "Table 2: LightRAG 의 ablation 버전들의 성능. NaiveRAG 를 기준으로 삼았다."
+          head:
+            [
+              "",
+              "Agriculture · NaiveRAG",
+              "Agriculture · LightRAG",
+              "CS · NaiveRAG",
+              "CS · LightRAG",
+              "Legal · NaiveRAG",
+              "Legal · LightRAG",
+              "Mix · NaiveRAG",
+              "Mix · LightRAG",
+            ]
+          rows:
+            - [
+                "Comprehensiveness",
+                "32.4%",
+                "67.6%",
+                "38.4%",
+                "61.6%",
+                "16.4%",
+                "83.6%",
+                "38.8%",
+                "61.2%",
+              ]
+            - [
+                "Diversity",
+                "23.6%",
+                "76.4%",
+                "38.0%",
+                "62.0%",
+                "13.6%",
+                "86.4%",
+                "32.4%",
+                "67.6%",
+              ]
+            - [
+                "Empowerment",
+                "32.4%",
+                "67.6%",
+                "38.8%",
+                "61.2%",
+                "16.4%",
+                "83.6%",
+                "42.8%",
+                "57.2%",
+              ]
+            - [
+                "Overall",
+                "32.4%",
+                "67.6%",
+                "38.8%",
+                "61.2%",
+                "15.2%",
+                "84.8%",
+                "40.0%",
+                "60.0%",
+              ]
+            - [
+                "",
+                "NaiveRAG",
+                "-High",
+                "NaiveRAG",
+                "-High",
+                "NaiveRAG",
+                "-High",
+                "NaiveRAG",
+                "-High",
+              ]
+            - [
+                "Comprehensiveness",
+                "34.8%",
+                "65.2%",
+                "42.8%",
+                "57.2%",
+                "23.6%",
+                "76.4%",
+                "40.4%",
+                "59.6%",
+              ]
+            - [
+                "Diversity",
+                "27.2%",
+                "72.8%",
+                "36.8%",
+                "63.2%",
+                "16.8%",
+                "83.2%",
+                "36.0%",
+                "64.0%",
+              ]
+            - [
+                "Empowerment",
+                "36.0%",
+                "64.0%",
+                "42.4%",
+                "57.6%",
+                "22.8%",
+                "77.2%",
+                "47.6%",
+                "52.4%",
+              ]
+            - [
+                "Overall",
+                "35.2%",
+                "64.8%",
+                "44.0%",
+                "56.0%",
+                "22.0%",
+                "78.0%",
+                "42.4%",
+                "57.6%",
+              ]
+            - [
+                "",
+                "NaiveRAG",
+                "-Low",
+                "NaiveRAG",
+                "-Low",
+                "NaiveRAG",
+                "-Low",
+                "NaiveRAG",
+                "-Low",
+              ]
+            - [
+                "Comprehensiveness",
+                "36.0%",
+                "64.0%",
+                "43.2%",
+                "56.8%",
+                "19.2%",
+                "80.8%",
+                "36.0%",
+                "64.0%",
+              ]
+            - [
+                "Diversity",
+                "28.0%",
+                "72.0%",
+                "39.6%",
+                "60.4%",
+                "13.6%",
+                "86.4%",
+                "33.2%",
+                "66.8%",
+              ]
+            - [
+                "Empowerment",
+                "34.8%",
+                "65.2%",
+                "42.8%",
+                "57.2%",
+                "16.4%",
+                "83.6%",
+                "35.2%",
+                "64.8%",
+              ]
+            - [
+                "Overall",
+                "34.8%",
+                "65.2%",
+                "43.6%",
+                "56.4%",
+                "18.8%",
+                "81.2%",
+                "35.2%",
+                "64.8%",
+              ]
+            - [
+                "",
+                "NaiveRAG",
+                "-Origin",
+                "NaiveRAG",
+                "-Origin",
+                "NaiveRAG",
+                "-Origin",
+                "NaiveRAG",
+                "-Origin",
+              ]
+            - [
+                "Comprehensiveness",
+                "24.8%",
+                "75.2%",
+                "39.2%",
+                "60.8%",
+                "16.4%",
+                "83.6%",
+                "44.4%",
+                "55.6%",
+              ]
+            - [
+                "Diversity",
+                "26.4%",
+                "73.6%",
+                "44.8%",
+                "55.2%",
+                "14.4%",
+                "85.6%",
+                "25.6%",
+                "74.4%",
+              ]
+            - [
+                "Empowerment",
+                "32.0%",
+                "68.0%",
+                "43.2%",
+                "56.8%",
+                "17.2%",
+                "82.8%",
+                "45.2%",
+                "54.8%",
+              ]
+            - [
+                "Overall",
+                "25.6%",
+                "74.4%",
+                "39.2%",
+                "60.8%",
+                "15.6%",
+                "84.4%",
+                "44.4%",
+                "55.6%",
+              ]
+      - "dual-level 검색 패러다임의 영향과 LightRAG 의 그래프 기반 텍스트 색인의 효과를 평가하려고 ablation 실험도 한다. 결과는 Table 2 에 있다."
+      - "Effectiveness of Dual-level Retrieval Paradigm. 먼저 low-level 검색 패러다임과 high-level 검색 패러다임의 효과를 분석한다. 모듈을 하나씩 뺀 ablation 모델 두 개를 네 데이터셋에서 LightRAG 와 비교한다. 변형마다 핵심 관찰은 다음과 같다."
+      - list:
+          - "Low-level-only Retrieval: **-High 변형은 high-order 검색을 뺀 것이며, 거의 모든 데이터셋과 지표에서 성능이 크게 떨어진다.** 이 하락은 주로 이 변형이 구체적인 정보에 치중해서, 엔티티와 그 바로 옆 이웃에 지나치게 집중하기 때문이다. 이 접근은 직접 관련된 엔티티를 더 깊이 탐색하게 해 주지만, 포괄적인 통찰이 필요한 복잡한 질의에서는 정보를 모으기 어렵다."
+          - "High-level-only Retrieval: -Low 변형은 특정 엔티티에 집중하는 대신 엔티티 사이의 관계를 활용해서, 더 넓은 범위의 내용을 담는 일을 우선한다. **이 접근은 포괄성에서 큰 이점이 있어서, 더 넓고 다양한 정보를 모을 수 있다.** 그 대가로 특정 엔티티를 살피는 깊이가 얕아져서, 매우 세밀한 통찰을 주는 능력이 제한될 수 있다. 따라서 high-level 만 쓰는 이 검색 방법은 정확하고 세밀한 답이 필요한 과제에서 어려움을 겪을 수 있다."
+          - "Hybrid Mode: hybrid 모드, 곧 LightRAG 의 완전한 버전은 low-level 검색 방법과 high-level 검색 방법의 강점을 합친다. 더 넓은 범위의 관계를 검색하면서 동시에 특정 엔티티를 깊이 탐색한다. 이 dual-level 접근은 검색의 폭과 분석의 깊이를 모두 확보해서 데이터를 포괄적으로 보게 한다. 그 결과 **LightRAG 는 여러 차원에 걸쳐 균형 잡힌 성능을 낸다.**"
+      - "Semantic Graph Excels in RAG. 검색 과정에서 원문 텍스트를 쓰지 않도록 했다. 놀랍게도 **그렇게 얻은 변형 -Origin 은 네 데이터셋 어디에서도 성능이 크게 떨어지지 않는다.** 어떤 경우에는 이 변형이 오히려 나아지기도 한다(예: Agriculture 와 Mix). 이 현상은 그래프 기반 색인 과정에서 핵심 정보를 효과적으로 추출한 덕분이라고 본다. 그렇게 추출한 정보가 질의에 답하는 데 충분한 컨텍스트를 준다. 게다가 원문 텍스트에는 관련 없는 정보가 들어 있는 경우가 많아서 응답에 잡음을 끌어들일 수 있다."
+      - h: "4.4 Case Study (RQ3)"
+      - "baseline 방법과 LightRAG 를 분명하게 비교하려고 Table 3 에 구체적인 사례를 싣는다. 이 표에는 머신러닝 질문 하나에 경쟁력 있는 baseline 인 GraphRAG 와 LightRAG 프레임워크가 각각 낸 응답이 들어 있다. 이 사례에서 **LightRAG 는 LLM 판정자가 평가한 모든 차원, 곧 포괄성(Comprehensiveness), 다양성(Diversity), Empowerment, 종합 품질(Overall)에서 앞선다.** 핵심 관찰은 다음과 같다."
+      - list:
+          - "i) Comprehensiveness. 특히 LightRAG 는 더 넓은 범위의 머신러닝 지표를 다룬다. 포괄성이 높고 관련 정보를 효과적으로 찾아낸다는 점이 드러난다. 이것은 그래프 기반 색인 패러다임의 강점을 보인다. 이 패러다임은 엔티티와 관계를 정확하게 추출하고 LLM profiling 을 하는 데 뛰어나다."
+          - "ii) Both Diversity and Empowerment. 나아가 LightRAG 는 더 다양한 정보를 줄 뿐 아니라, 독자의 이해와 판단을 더 잘 돕는 내용을 준다. 이 성과는 LightRAG 의 계층적 검색 패러다임 덕분이다. 이 패러다임은 low-level 검색으로 관련 엔티티를 깊이 탐색해 Empowerment 를 높이고, high-level 검색으로 더 넓게 탐색해 답의 다양성을 높인다. 두 접근이 함께 지식 도메인의 포괄적인 전역 관점을 담아내어 RAG 성능을 끌어올린다."
+      - table:
+          caption: "Table 3: 사례 연구: LightRAG 와 baseline 방법 GraphRAG 의 비교."
+          head:
+            [
+              "Query",
+              "Which methods can normalize the feature values for effective machine learning?",
+            ]
+          rows:
+            - [
+                "GraphRAG",
+                "Key Metrics for Evaluating Movie Recommendation Systems: Evaluating the effectiveness of movie recommendation systems is crucial for ensuring user satisfaction and improving the overall performance of these systems. Several metrics are widely recognized for their ability to provide insights into how well a recommendation system performs. Below are the most informative metrics: 1. Precision […] 2. Recall […] 3. F1 Score […] 4. Mean Average Precision (MAP) […] 5. Root Mean Squared Error (RMSE) […] 6. User Satisfaction Metrics […] Conclusion: In summary, metrics such as precision, recall, F1 score, MAP, RMSE, and user satisfaction are critical for evaluating the performance of movie recommendation systems. Each metric provides unique insights that can help developers and researchers refine their algorithms and enhance user experiences. By focusing on these metrics, stakeholders can ensure that their recommendation systems effectively meet user preferences and expectations.",
+              ]
+            - [
+                "LightRAG",
+                "Key Metrics for Evaluating Movie Recommendation Systems: Evaluating movie recommendation systems involves multiple metrics that assess the effectiveness and accuracy of the recommendations provided to users. Below are some of the most informative metrics commonly used in this context, derived from the data and concepts surrounding recommendation systems. 1. Mean Average Precision at K (MAPK) […] 2. Precision and Recall […] 3. Root Mean Squared Error (RMSE) and Mean Squared Error (MSE) […] 4. Area Under the Curve (AUC) […] 5. F-Measure […] 6. User Engagement Metrics […] Conclusion: A comprehensive evaluation of movie recommendation systems employs a range of metrics that capture both the accuracy of the recommendations and user satisfaction. By effectively leveraging these metrics, system designers can optimize recommendation engines to deliver more personalized and relevant experiences.",
+              ]
+            - [
+                "LLM Decision",
+                'Comprehensiveness: "Winner": "Answer 2 (LightRAG)", "Explanation": "Answer 2 provides a broader array of metrics including MAPK, AUC, and user engagement metrics alongside precision, recall, RMSE, and F-Measure. This gives a fuller view of how recommendation systems can be evaluated. Answer 1, while detailed, is more focused on traditional metrics and lacks the inclusion of engagement metrics which are crucial for understanding user interaction." / Diversity: "Winner": "Answer 2 (LightRAG)", "Explanation": "Answer 2 not only covers a wide variety of metrics but also includes nuanced explanations of how some metrics interrelate and differ from one another, like the inclusion of both RMSE and MSE, as well as the details behind AUC. In contrast, Answer 1 sticks primarily to standard metrics without much exploration of potential nuances." / Empowerment: "Winner": "Answer 2 (LightRAG)", "Explanation": "Answer 2 empowers the reader more effectively by detailing how each metric functions and its importance in evaluating recommendation systems. By providing context such as the trade-offs between precision and recall and emphasizing user engagement metrics, it enables readers to make more informed judgments and understand the implications of different metrics. Answer 1 is more straightforward but lacks the depth of insight regarding why these metrics matter." / Overall Winner: "Winner": "Answer 2 (LightRAG)", "Explanation": "While Answer 1 is more direct and systematic, Answer 2 excels in comprehensiveness, diversity, and empowerment. It provides a richer exploration of the topic, including insights into user engagement and nuanced differences between metrics. This depth and breadth make it more informative for readers seeking to thoroughly understand the evaluation of movie recommendation systems."',
+              ]
+      - h: "4.5 Model Cost and Adaptability Analysis (RQ4)"
+      - table:
+          caption: "Figure 2: Legal 데이터셋에서 GraphRAG 와 LightRAG 의 비용을 토큰 수와 API 호출 수로 비교한 것."
+          head:
+            [
+              "Phase · Model",
+              "Retrieval Phase · GraphRAG",
+              "Retrieval Phase · Ours",
+              "Incremental Text Update · GraphRAG",
+              "Incremental Text Update · Ours",
+            ]
+          rows:
+            - [
+                "Tokens",
+                "610 × 1,000",
+                "< 100",
+                "1,399 × 2 × 5,000 + T_extract",
+                "T_extract",
+              ]
+            - [
+                "API Calls",
+                "(610 × 1,000) / C_max",
+                "1",
+                "1,399 × 2 + C_extract",
+                "C_extract",
+              ]
+      - "LightRAG 의 비용을 성능이 가장 좋은 baseline 인 GraphRAG 의 비용과 두 가지 핵심 관점에서 비교한다. 첫째, 색인 과정과 검색 과정에서 쓰는 토큰 수와 API 호출 수를 살핀다. 둘째, 변화하는 환경에서 데이터 변화를 처리할 때의 이 지표들을 분석한다. Legal 데이터셋에서 한 이 평가의 결과는 Table 2 에 있다. 여기서 T_extract 는 엔티티와 관계 추출에 드는 토큰 오버헤드를 나타낸다. C_max 는 API 호출 한 번에 허용되는 최대 토큰 수이고, C_extract 는 추출에 필요한 API 호출 수다."
+      - "검색 단계에서 GraphRAG 는 커뮤니티 1,399개를 생성하며, 이 실험에서는 그 가운데 level-2 커뮤니티 610개를 실제로 검색에 쓴다. 커뮤니티 요약 하나는 평균 1,000 토큰이므로 **토큰 소비량은 모두 610,000 토큰이다(커뮤니티 610개 × 커뮤니티 하나에 1,000 토큰).** 게다가 GraphRAG 는 커뮤니티를 하나씩 순회해야 해서 API 호출이 수백 번 생기고, 검색 오버헤드가 크게 늘어난다. 반면 **LightRAG 는 키워드 생성과 검색에 100 토큰 미만을 쓰고, 전체 과정에 API 호출이 한 번만 필요하도록 이 과정을 최적화한다.** 이 효율은 그래프 구조와 벡터 표현을 매끄럽게 통합해 정보를 검색하는 검색 메커니즘에서 나온다. 그래서 많은 양의 정보를 미리 처리할 필요가 없어진다."
+      - "증분 데이터 업데이트 단계는 변화하는 실제 시나리오의 데이터 변화에 대응하는 단계다. 이 단계에서 두 모델은 엔티티와 관계 추출에 비슷한 오버헤드를 보인다. 그러나 GraphRAG 는 새로 더해진 데이터를 다루는 데 매우 비효율적이다. Legal 데이터셋과 같은 크기의 새 데이터셋이 들어오면, **GraphRAG 는 새 엔티티와 관계를 반영하려고 기존 커뮤니티 구조를 해체한 뒤 전부 다시 생성해야 한다.** 이 과정에는 커뮤니티 요약 하나에 약 5,000 토큰이라는 큰 토큰 비용이 든다. 커뮤니티가 1,399개이므로, GraphRAG 는 원래의 커뮤니티 요약과 새 커뮤니티 요약을 모두 다시 만드는 데 약 1,399 × 2 × 5,000 토큰이 필요하다. 이 과도한 비용이 GraphRAG 의 비효율을 잘 드러낸다. 반면 **LightRAG 는 새로 추출한 엔티티와 관계를 전체 재구성 없이 기존 그래프에 매끄럽게 통합한다.** 이 접근은 증분 업데이트의 오버헤드를 크게 낮추며, 효율과 비용 효율이 뛰어남을 보인다."
+  - heading: "5 Related Work"
+    body:
+      - h: "5.1 Retrieval-Augmented Generation with LLMs"
+      - "검색 증강 생성(RAG) 시스템은 외부 출처에서 관련 정보를 검색해 LLM 의 입력을 보강하고, 응답이 사실에 기반한 도메인 특화 지식에 근거하게 한다 Ram et al. (2023); Fan et al. (2024). 현재의 RAG 접근 Gao et al. (2022); Gao et al. (2023); Chan et al. (2024); Yu et al. (2024)은 보통 질의를 벡터 공간에 임베딩해서 가장 가까운 컨텍스트 벡터를 찾는다. 그러나 **이 방법들 가운데 다수는 조각난 텍스트 청크에 기대고 top-k 컨텍스트만 검색한다. 그래서 효과적인 응답에 필요한 포괄적인 전역 정보를 담아내는 능력이 제한된다.**"
+      - "최근 연구 Edge et al. (2024)가 지식 표현에 그래프 구조를 쓰는 방법을 탐구했지만, 핵심 한계 두 가지가 남아 있다. 첫째, **이런 접근은 지식 그래프를 동적으로 업데이트하고 확장하는 능력이 없는 경우가 많아서, 새 정보를 효과적으로 반영하기 어렵다.** 반면 제안하는 모델 LightRAG 는 RAG 시스템이 새 정보에 빠르게 적응하게 해서 이 문제를 풀고, 모델의 시의성과 정확도를 보장한다. 또한 **기존 방법은 생성한 커뮤니티마다 전수 탐색(brute-force search)을 하는 경우가 많은데, 이것은 대규모 질의에 비효율적이다.** LightRAG 프레임워크는 제안한 dual-level 검색 패러다임으로 그래프에서 관련 정보를 빠르게 검색해서 이 한계를 넘고, 검색 효율과 응답 속도를 모두 크게 높인다."
+      - h: "5.2 Large Language Model for Graphs"
+      - "그래프는 복잡한 관계를 나타내는 강력한 틀이며 수많은 분야에 쓰인다. 대규모 언어 모델(LLM)이 계속 발전하면서, 연구자들은 LLM 이 그래프 구조 데이터를 해석하는 능력을 높이는 데 갈수록 집중해 왔다. 이 연구들은 크게 세 부류로 나눌 수 있다. i) GNNs as Prefix: 그래프 신경망(GNN)을 그래프 데이터의 첫 처리 층으로 써서, LLM 이 추론할 때 쓸 수 있는 구조 인식 토큰을 생성한다. 대표적인 예로 GraphGPT Tang et al. (2024)와 LLaGA Chen et al. (2024)가 있다. ii) LLMs as Prefix: LLM 이 텍스트 정보로 보강된 그래프 데이터를 처리해 노드 임베딩이나 레이블을 만들고, 결국 GNN 의 학습 과정을 개선한다. GALM Xie et al. (2023)과 OFA Liu et al. (2024) 같은 시스템이 그 예다. iii) LLMs-Graphs Integration: LLM 과 그래프 데이터 사이의 매끄러운 상호작용을 이루는 데 초점을 둔다. fusion training 과 GNN alignment 같은 기법을 쓰고, 그래프 정보를 직접 다룰 수 있는 LLM 기반 에이전트를 개발한다 Li et al. (2023); Brannon et al. (2023)."
+  - heading: "6 Conclusion"
+    body:
+      - "이 연구는 그래프 기반 색인 접근을 통합해 검색 증강 생성(RAG)을 한 걸음 발전시킨다. 이 접근은 정보 검색의 효율과 이해를 모두 높인다. **LightRAG 는 포괄적인 지식 그래프를 활용해 관련 문서를 빠르게 검색하고, 복잡한 질의를 더 깊이 이해하게 한다.** dual-level 검색 패러다임은 구체적인 정보와 추상적인 정보를 모두 추출하게 해서 다양한 사용자 요구에 맞춘다. 나아가 LightRAG 의 매끄러운 증분 업데이트 기능은 시스템이 최신 상태를 유지하고 새 정보에 반응하게 해서, 시간이 지나도 효과를 유지한다. 종합하면 **LightRAG 는 효율과 효과 모두에서 뛰어나다. LLM 추론 비용을 줄이면서 정보 검색과 생성의 속도와 품질을 크게 개선한다.**"
+  - heading: "7 Appendix"
+    body:
+      - "이 절에서는 LightRAG 프레임워크에 쓴 방법과 실험 설정을 자세히 적는다. 문서에서 엔티티와 관계를 추출하는 구체적인 단계를 설명하고, 여기에 대규모 언어 모델(LLM)을 어떻게 쓰는지 자세히 밝힌다. 또한 LLM 연산에 쓴 프롬프트 템플릿과 설정을 명시해서 실험 구성을 분명히 한다. 아울러 LightRAG 의 성능을 여러 차원에서 baseline 과 견주어 평가하는 데 쓴 평가 기준과 차원을 정리한다."
+      - h: "7.1 Experimental Data Details"
+      - table:
+          caption: "Table 4: 데이터셋의 통계 정보."
+          head: ["Statistics", "Agriculture", "CS", "Legal", "Mix"]
+          rows:
+            - ["Total Documents", "12", "10", "94", "61"]
+            - ["Total Tokens", "2,017,886", "2,306,535", "5,081,069", "619,009"]
+      - "Table 4 는 네 데이터셋 Agriculture, CS, Legal, Mix 의 통계 정보를 보인다. Agriculture 데이터셋은 문서 12개, 모두 2,017,886 토큰으로 이루어진다. CS 데이터셋에는 문서 10개, 2,306,535 토큰이 들어 있다. Legal 데이터셋이 가장 커서 문서 94개, 5,081,069 토큰으로 이루어진다. 마지막으로 Mix 데이터셋에는 문서 61개, 모두 619,009 토큰이 들어 있다."
+      - h: "7.2 Case Example of Retrieval-Augmented Generation in LightRAG."
+      - fig: "Figure 3: 검색과 생성의 예."
+        id: "S7.F3"
+      - "Figure 3 은 검색하고 생성하는 과정을 보인다. “영화 추천 시스템을 평가하는 데 가장 유용한 지표는 무엇인가?”라는 질의가 주어지면, LLM 은 먼저 low-level 키워드와 high-level 키워드를 추출한다. 이 키워드가 생성한 지식 그래프 위의 dual-level 검색 과정을 이끌어, 관련 엔티티와 관계를 겨냥한다. **검색한 정보는 세 구성 요소로 정리한다. 엔티티, 관계, 그에 대응하는 텍스트 청크다.** 그다음 이 구조화된 데이터를 LLM 에 넣어, LLM 이 질의에 포괄적인 답을 생성하게 한다."
+      - h: "7.3 Overview of the Prompts Used in LightRAG"
+      - h: "7.3.1 Prompts for Graph Generation"
+      - fig: "Figure 4: 그래프 생성 프롬프트."
+        id: "S7.F4"
+      - "Figure 4 의 그래프 구축 프롬프트는 지정한 엔티티 유형을 바탕으로 텍스트 문서에서 엔티티–관계 정보를 추출하고 구조화하도록 설계했다. 이 과정은 엔티티를 식별하고 조직, 사람, 장소, 사건 같은 유형으로 분류하는 일에서 시작한다. 그다음 엔티티의 속성과 활동을 자세히 설명한다. 이어서 프롬프트는 이 엔티티들 사이의 관계를 식별한다. 관계를 설명하고, 강도 점수를 매기고, high-level 키워드로 관계를 요약한다."
+      - h: "7.3.2 Prompts for Query Generation"
+      - fig: "Figure 5: 질의 생성 프롬프트."
+        id: "S7.F5"
+      - "Figure 5 의 질의 생성 프롬프트는 주어진 데이터셋 설명을 바탕으로 질의를 생성하려고, 잠재 사용자의 역할(예: 데이터 과학자, 금융 분석가, 제품 관리자)과 그 목표를 찾아내는 틀을 제시한다. 프롬프트는 데이터셋을 써서 이득을 볼 서로 다른 사용자 다섯 명을 정의하는 방법을 설명한다. 사용자마다 데이터셋으로 작업하며 할 핵심 과제 다섯 개를 명시한다. 또한 (사용자, 과제) 조합마다 높은 수준의 질문 다섯 개를 던져서 데이터셋을 빈틈없이 이해하도록 한다."
+      - h: "7.3.3 Prompts for Keyword Extraction"
+      - fig: "Figure 6: 키워드 추출 프롬프트."
+        id: "S7.F6"
+      - "Figure 6 의 프롬프트는 사용자 질의에서 키워드를 추출하는 방법을 설명하며, high-level 키워드와 low-level 키워드를 구분한다. **high-level 키워드는 넓은 개념이나 테마를 나타내고, low-level 키워드는 특정 엔티티와 세부에 초점을 둔다.** 추출한 키워드는 JSON 형식으로 돌려주며 두 필드로 정리한다. 전체를 아우르는 개념은 “high_level_keywords”에, 구체적인 세부는 “low_level_keywords”에 담는다."
+      - h: "7.3.4 Prompts for RAG Evaluation"
+      - fig: "Figure 7: RAG 평가 프롬프트."
+        id: "S7.F7"
+      - "평가 프롬프트는 Figure 7 에 있다. 이 프롬프트는 같은 질문의 두 답을 세 가지 핵심 기준 Comprehensiveness, Diversity, Empowerment 에 따라 비교하는 포괄적인 평가 틀을 제시한다. 목적은 LLM 이 기준마다 더 나은 답을 고르고, 이어서 종합 평가를 하도록 이끄는 것이다. 세 기준마다 LLM 은 어느 답이 더 나은지 밝히고 그렇게 고른 근거를 대야 한다. 끝으로 세 차원 모두의 성과를 바탕으로 종합 승자를 정하고, 그 결정을 뒷받침하는 자세한 요약을 붙인다. 평가는 JSON 형식으로 구조화해서 명확성과 일관성을 지키고, 두 답을 체계적으로 비교하기 쉽게 한다."
+      - h: "7.4 Case Study: Comparison Between LightRAG and the Baseline NaiveRAG."
+      - table:
+          caption: "Table 5: 사례 연구: LightRAG 와 baseline NaiveRAG 의 비교."
+          head:
+            [
+              "Query",
+              "How do indigenous perspectives on ownership and collaboration influence corporate mergers in countries like Canada and Australia?",
+            ]
+          rows:
+            - [
+                "NaiveRAG",
+                "Indigenous perspectives on ownership and collaboration play a significant role in shaping corporate mergers in countries like Canada and Australia, particularly where resources and land rights intersect with Indigenous sovereignty and cultural values. These perspectives emphasize community engagement, respect for traditional land use, and a collaborative approach to resource management, influencing corporate strategies and outcomes. / … / Both nations illustrate that prioritizing Indigenous perspectives leads to more sustainable and equitable outcomes. Acknowledging Indigenous rights and fostering collaborative relationships can reduce conflicts and enhance corporate reputations. Ultimately, integrating Indigenous perspectives is a pathway to better business practices and community relations.",
+              ]
+            - [
+                "LightRAG",
+                "Indigenous Perspectives on Ownership and Collaboration in Corporate Mergers / Indigenous perspectives significantly influence corporate mergers in countries like Canada and Australia. These views emphasize communal rights to land and resources, spiritual connections to the environment, and the importance of collaboration over competition. / Cultural Significance of Land Ownership […] / The Role of Collaboration […] / Legal and Regulatory Frameworks […] / Conclusion / Indigenous perspectives shape corporate mergers by emphasizing communal ownership and collaborative partnerships. Corporations must adopt respectful, inclusive practices that honor Indigenous cultural values and rights, paving the way for sustainable, mutually beneficial outcomes.",
+              ]
+            - [
+                "LLM Decision",
+                'Comprehensiveness: "Winner": "Answer 2 (LightRAG)", "Explanation": "Answer 2 provides a thorough exploration of the indigenous perspectives by discussing cultural significance, collaboration, and legal frameworks, including specific examples and detailed insights. In contrast, Answer 1, while informative, lacks the same depth in analyzing the various dimensions of the indigenous perspectives on ownership and collaboration." / Diversity: "Winner": "Answer 2 (LightRAG)", "Explanation": "Answer 2 presents a wider array of perspectives, focusing on the communal aspect of land ownership, spiritual connections, and practical examples of collaboration. It covers more ground by contrasting Indigenous views with Western notions, whereas Answer 1 primarily focuses on corporate strategies and outcomes with limited perspective." / Empowerment: "Winner": "Answer 2 (LightRAG)", "Explanation": "Answer 2 equips the reader with nuanced understanding and actionable insights by highlighting the importance of collaboration and the legal frameworks involved. It empowers corporations by illustrating how adopting an inclusive approach can facilitate better outcomes. Answer 1, while practical, does not emphasize the moral or ethical implications as strongly." / Overall Winner: "Winner": "Answer 2 (LightRAG)", "Explanation": "Answer 2 excels overall due to its comprehensive exploration, diversity of perspectives, and empowerment of the reader with actionable insights about indigenous perspectives and collaboration in corporate mergers. Although Answer 1 is more direct, the depth and breadth of Answer 2 make it the stronger response."',
+              ]
+      - "포괄성, Empowerment, 다양성 면에서 LightRAG 가 baseline 모델보다 낫다는 점을 더 보이려고, Table 5 에 LightRAG 와 NaiveRAG 를 비교한 사례 연구를 싣는다. 이 사례는 기업 합병의 맥락에서 원주민의 관점을 묻는 질문을 다룬다. 특히 LightRAG 는 문화적 의의, 협력, 법적 틀처럼 원주민의 관점과 관련된 핵심 주제를 더 깊이 탐구하며, 구체적이고 알기 쉬운 예시로 뒷받침한다. 반면 NaiveRAG 는 유익한 응답을 주기는 하지만, 원주민의 소유와 협력의 여러 측면을 철저히 살피는 데 필요한 깊이가 부족하다. LightRAG 가 쓰는 dual-level 검색 과정은 특정 엔티티와 그 상호 관계를 더 포괄적으로 조사하게 해 준다. 그래서 주제 안의 전체를 아우르는 테마와 복잡성을 효과적으로 담아내는 폭넓은 검색을 할 수 있다."
+citations:
+  - ref: "Sudhi et al., 2024"
+    title: "Rag-ex: A generic framework for explaining retrieval augmented generation"
+    as: "외부 지식으로 LLM 을 강화하는 RAG 연구의 예 — RAG 설명 프레임워크"
+    group: "RAG 일반"
+  - ref: "Es et al., 2024"
+    title: "Ragas: Automated evaluation of retrieval augmented generation"
+    as: "외부 지식으로 LLM 을 강화하는 RAG 연구의 예 — RAG 자동 평가"
+    group: "RAG 일반"
+  - ref: "Salemi & Zamani, 2024"
+    title: "Evaluating retrieval quality in retrieval-augmented generation"
+    as: "외부 지식으로 LLM 을 강화하는 RAG 연구의 예 — 검색 품질 평가"
+    group: "RAG 일반"
+  - ref: "Tu et al., 2024"
+    title: "R-eval: A unified toolkit for evaluating domain knowledge of retrieval augmented large language models"
+    as: "RAG 가 특정 도메인 지식에 적응한다는 근거"
+    group: "RAG 의 효용"
+  - ref: "Zhao et al., 2024"
+    title: "Retrieval-augmented generation for ai-generated content: A survey"
+    as: "RAG 가 최신 정보에 접근하게 해 준다는 근거"
+    group: "RAG 의 효용"
+    arxiv: "2402.19473"
+  - ref: "Lyu et al., 2024"
+    title: "Crud-rag: A comprehensive chinese benchmark for retrieval-augmented generation of large language models"
+    as: "청킹이 RAG 과정에서 핵심 역할을 한다는 근거"
+    group: "청킹"
+    arxiv: "2401.17043"
+  - ref: "Rampášek et al., 2022"
+    title: "Recipe for a general, powerful, scalable graph transformer"
+    as: "그래프가 엔티티 사이의 상호 의존 관계를 잘 나타낸다는 근거"
+    group: "그래프 표현"
+results:
+  - kind: matrix
+    title: LightRAG 가 상대를 이긴 비율 — 종합 승률
+    baseline: 비김 50%
+    note: 같은 질문의 두 답을 LLM 판정자가 맞대어 고른 결과 · 50% 를 넘으면 이긴 것
+    unit: "%"
+    digits: 1
+    reference:
+      label: 비김
+      value: 50
+    columns:
+      - 농업
+      - 컴퓨터과학
+      - 법률
+      - 혼합
+    rows:
+      - label: 상대 벡터 RAG
+        values:
+          - 67.6
+          - 61.2
+          - 84.8
+          - 60.0
+      - label: 상대 RQ-RAG
+        values:
+          - 67.6
+          - 62.0
+          - 85.6
+          - 60.0
+      - label: 상대 HyDE
+        values:
+          - 75.2
+          - 58.4
+          - 73.6
+          - 57.6
+      - label: 상대 GraphRAG
+        values:
+          - 54.8
+          - 52.0
+          - 52.8
+          - 49.6
+caveats:
+  - lead: 답을 쓴 모델이 채점도 했다.
+    body:
+      - 논문의 품질 수치는 모두 LLM 판정 승률이다. 답을 쓴 모델도, 승패를 정한 모델도 GPT-4o-mini 다. 정답과 맞춰 본 점수는 논문에 없다.
+  - lead: 정답이 있는 질문에서는 점수가 낮게 나왔다.
+    body:
+      - HippoRAG 2 논문이 정답이 정해진 QA 과제 7종에서 LightRAG 를 쟀다. 답과 정답이 겹치는 정도(F1)의 평균이 6.6 이다. 벡터 RAG 는 57.0 이다.
+      - 이 값은 LightRAG 의 지역(local) 모드로 잰 것이다. 구체 키워드 쪽만 쓰는 설정이다.
+  - lead: 100 토큰은 키워드를 뽑는 호출의 값이다.
+    body:
+      - 논문의 문장은 '키워드 생성과 검색에 100 토큰 미만'이다. LightRAG 는 그 뒤에 찾은 요약과 원문 발췌를 LLM 에게 주고 답을 쓰게 한다. 이 호출이 읽는 토큰은 100 토큰에 넣지 않은 것으로 읽힌다.
+  - lead: 다른 연구가 잰 응답 시간은 GraphRAG 보다 길다.
+    body:
+      - HippoRAG 2 논문이 같은 말뭉치에서 쟀다. 질문 하나에 LightRAG 13.3초, GraphRAG 10.7초, 벡터 RAG 0.3초다. 색인 때 LLM 이 읽는 토큰은 LightRAG 6,850만, GraphRAG 1억 1,550만이다. 아래 '다른 연구가 잰 값'에 표가 있다.
+shared:
+  bench:
+    - 58.62
+    - 49.07
+    - 48.85
+    - 23.8
+    - 63.32
+    - 61.32
+    - 63.14
+    - 67.91
+  qa:
+    - 16.6
+    - 2.4
+    - 1.6
+    - 11.6
+    - 2.4
+    - 1.0
+    - 3.7
+    - 6.6
+  cost:
+    indexTokensM: 68.5
+    indexMin: 235.0
+    querySec: 13.3
+    gpuGb: 4.5

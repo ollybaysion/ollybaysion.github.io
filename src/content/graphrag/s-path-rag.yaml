@@ -1,0 +1,353 @@
+name: S-Path-RAG
+paper: "S-Path-RAG: Semantic-Aware Shortest-Path Retrieval Augmented Generation for Multi-Hop Knowledge Graph Question Answering"
+authors:
+  - Rong Fu
+  - Yemin Wang
+  - Tianxiang Xu
+  - Yongtai Liu
+  - Weizhi Tang
+  - Wangyu Wu
+  - Xiaowen Ma
+  - Simon Fong
+org: "University of Macau · Xiamen University · Peking University · Hanyang University 외 2곳"
+submitted: 2026-03-05
+venue: WWW 2026
+arxiv: "2603.23512"
+version: 1
+license: cc-by
+family: learned
+why:
+  result: "지식 그래프 질의응답 벤치마크 WebQSP · CWQ 에서 F1 79.8 · 76.9 를 냈다. 최단 경로를 글로 풀어 넘기는 GNN-RAG+RA 는 73.5 · 60.4 다."
+  contribution: "질문과 뜻이 맞는 짧은 경로를 찾아 점수를 매기는 모델을 학습한다. 고른 경로는 글이 아닌 벡터로 LLM 에 넣고, LLM 이 확신하지 못하면 그래프를 고쳐 다시 찾는다."
+  problem: "기존 방법은 검색을 한 번만 해서 모자란 근거를 다시 찾지 못한다. 질문의 뜻을 보지 않고 경로를 늘어놓아 토큰을 낭비하고 잡음을 넣는다."
+  baseline:
+    name: "GNN-RAG"
+    text: "논문이 견준 여러 방법 가운데 접근이 가장 가까운 것이 GNN-RAG 다. 그래프 신경망으로 답 후보를 찾고, 거기까지의 경로를 LLM 에 넘긴다."
+kpis:
+  - label: "CWQ F1 (+Iterative)"
+    value: "76.9"
+    note: "GNN-RAG+RA 60.4 · KG-R1 70.9 · 높을수록 좋다"
+  - label: "WebQSP F1 (+Iterative)"
+    value: "79.8"
+    note: "GNN-RAG+RA 73.5 · KG-R1 77.5 · 높을수록 좋다"
+  - label: "CWQ 정답 경로 coverage (+Iterative)"
+    value: "97.3%"
+    note: "GNN-RAG+RA 79.3 · 정답 경로를 하나라도 찾은 질문의 비율 · 높을수록 좋다"
+  - label: "질문당 LLM 호출"
+    value: "2.3회"
+    note: "RoG 3.0 · ToG+ChatGPT 4.2 · GNN-RAG 1.0 · 적을수록 싸다"
+abstract:
+  - "S-Path-RAG 를 제시한다. S-Path-RAG 는 큰 지식 그래프를 두고 하는 multi-hop 질의응답을 개선하려고 설계한, 의미를 고려하는 최단 경로 검색 증강 생성(RAG) 프레임워크다. **S-Path-RAG 는 텍스트에 치우친 one-shot 검색에서 벗어난다.** 먼저 가중 k-최단 경로, beam, 제약을 둔 random walk 를 섞은 전략으로 길이가 제한되고 의미로 가중된 후보 경로를 열거한다. 그리고 미분 가능한 경로 scorer 를 대조 학습 경로 encoder, 가벼운 verifier(검증기)와 함께 학습한다. 그다음 고른 경로의 latent 를 간결한 soft mixture 로 만들어 cross-attention 으로 언어 모델에 주입한다. 이 시스템은 Neural-Socratic Graph Dialogue 라는 반복 루프 안에서 돈다. 루프에서는 언어 모델이 만든 간결한 진단 메시지를 표적 그래프 편집이나 시드 확장으로 매핑한다. 그래서 **모델이 불확실성을 드러낼 때 검색을 그에 맞게 조정할 수 있다.** 이 조합은 토큰을 아끼면서 그래프의 위상도 고려하는 검색 메커니즘을 낳는다. 진단과 개입에 쓸, 해석할 수 있는 경로 수준의 흔적도 보존한다. 표준 multi-hop KGQA 벤치마크에서, 그리고 ablation 과 진단 분석으로 S-Path-RAG 를 검증한다. 결과는 **강력한 그래프 기반 · LLM 기반 baseline 보다 답의 정확도, 근거 coverage, end-to-end 효율이 일관되게 나아짐**을 보인다. 나아가 의미 가중, verifier 필터링, 반복 갱신 사이의 trade-off 를 분석하고, 계산량과 토큰 예산이 제한된 환경에 배포할 때의 실용적인 권고를 보고한다."
+sections:
+  - heading: "1 Introduction"
+    body:
+      - "대규모 언어 모델(LLM)은 대규모 사전 학습 말뭉치에서 폭넓은 의미적 사전 지식을 배워, 많은 자연어 과제의 최고 성능을 끌어올렸다 [1, 2, 3]. 언어 능력은 인상적이지만 LLM 은 여전히 사실의 일관성과 구조화된 다단계 추론을 어려워한다. **LLM 은 환각을 일으키기 쉽고, 혼자서는 큰 구조화 지식 소스를 안정적으로 순회해 근거가 온전한 답을 내지 못한다** [4, 5]. 지식 그래프(KG)는 사람이 정제한 사실과 multi-hop 관계를 갱신할 수 있는 구조화된 형식으로 저장한다. 그래서 질의응답(KGQA)처럼 지식이 많이 필요한 과제에서 LLM 생성의 근거가 되는 자연스러운 외부 메모리 구실을 한다. 검색 증강 생성(RAG)은 검색한 근거로 모델의 컨텍스트를 보강해 환각을 줄인다. 그러나 RAG 의 전체 효과는 근본적으로 검색기의 품질에 달려 있다. KGQA 에서 **검색기는 아주 큰 그래프에서 관계로 이어진 multi-hop 근거를 찾아내면서도, 생성기를 오도할 수 있는 가짜 사실을 피해야 한다** [6, 4, 7, 8]."
+      - "최근 연구는 LLM 과 KG 를 잇는 여러 방향을 좇아 왔다. 대표적인 시도로는 LLM 추론을 위한 그래프 인지 신경망 검색, LLM 을 위한 관계 경로 추출과 추적, graph instruction tuning, 그래프 검색 증강 생성을 위한 에이전트형 deep search 워크플로가 있다 [7, 8, 9, 10]. KG 를 고려하는 RAG 의 기존 검색 전략은 크게 두 패러다임으로 묶을 수 있다. 한 패러다임은 관계 경로나 후보 사실을 제안하는 일을 언어 모델 자체에 맡긴다. 이 LLM 주도 검색은 의미가 단순한 질의에는 효과적일 수 있다. 하지만 복잡한 multi-hop 질문에 필요한 깊은 위상적 근거를 자주 놓치고, LLM 호출이 많이 필요하면 비싸질 수 있다 [8, 10]. 다른 패러다임은 그래프 지향 모델, 주로 그래프 신경망(GNN)을 활용한다. 이 모델로 부분 그래프 위에서 추론하고, 구조적으로 관련 있는 노드와 경로를 찾아낸다. GNN 은 위상을 고려하는 multi-hop 탐색에 강하지만, 의미가 비슷한 후보 경로들을 구별하는 데 필요한 섬세한 자연어 이해가 부족하다 [7, 11, 12]. 하이브리드 접근은 이 강점들을 합친다. 그래프 알고리즘이나 학습된 GNN 으로 후보 경로를 만든 뒤 LLM 에 제시하거나, 그래프 latent 를 LLM 에 직접 주입한다 [9, 5, 13]. 이런 하이브리드는 흔히 충실성과 multi-hop coverage 를 높이지만, 몇 가지 한계가 남아 있다. 첫째, **많은 시스템이 one-shot 검색을 하므로 LLM 이 불확실하다는 신호를 보내도 근거를 반복해서 다듬지 못한다** [6, 10]. 둘째, **경로 열거가 질의와의 의미적 정렬을 고려하지 않을 때가 많아, 긴 텍스트 목록을 만들어 토큰 예산을 낭비하거나 주의를 흩뜨리는 잡음을 넣는다** [8, 2]. 셋째, 검색한 그래프 구조와 LLM 사이의 인터페이스가 임시방편일 때가 많다(날것 그대로의 텍스트 서술이나 거친 latent). 그래서 end-to-end 최적화가 복잡해지고 해석 가능성이 떨어진다 [14, 15]."
+      - "이 한계를 풀려고 **multi-hop KGQA 를 위한, 의미를 고려하는 최단 경로 검색 증강 생성 프레임워크 S-Path-RAG 를 도입한다.** 구체적으로 S-Path-RAG 는 서로 보완하는 네 가지 방식으로 텍스트에 치우친 one-shot 검색에서 벗어난다. 첫째, 가중 k-최단 경로 탐색, beam search, 제약을 둔 random walk 를 합친 하이브리드 검색 전략으로 길이가 제한된 후보 경로를 명시적으로 열거한다. 이 전략은 구조적 그럴듯함, 관계의 사전 확률, 자연어 질의와의 학습된 의미 정렬을 섞어 경로의 순위를 매긴다. 둘째, 미분 가능한 경로 scorer 와 대조 학습 경로 encoder 를 가벼운 verifier 와 함께 학습한다. 그래서 LLM 에게는 그럴듯하지만 KG 가 뒷받침하지 않는 경로는 더 낮은 가중치를 받는다. 셋째, 긴 경로 목록을 글로 풀어 쓰는 대신 **고른 경로 latent 의 간결한 soft mixture 를 만들고, 이 latent 컨텍스트를 cross-attention 으로 LLM 에 주입한다.** 언어 모델은 토큰을 적게 쓰면서 간결한 구조적 근거 위에서 추론할 수 있다. 넷째, S-Path-RAG 는 LLM 이 이끄는 반복 검색 루프 안에서 동작한다(이 루프를 Neural-Socratic Graph Dialogue 라고 부른다). 이 루프에서는 LLM 의 진단 메시지를 표적 그래프 편집이나 시드 확장으로 매핑하고, 도움이 될 때 soft 에서 discrete 로 넘어가는 그래프 갱신으로 적용한다."
+      - "기술적 기여는 다음과 같다. 먼저 의미를 고려하는 최단 경로 열거 방법을 제안한다. 이 방법은 구조 비용, 관계의 사전 확률, 학습된 의미 매칭을 통합해, 지식 그래프 질의응답(KGQA) 검색에 쓸 길이 제한 경로의 순위를 매긴다. LLM 을 지나치게 많이 호출하지 않으면서 답의 충실성을 높이려고, 미분 가능한 경로 점수화 · 검증 파이프라인을 개발한다. 이 파이프라인은 대조 학습 경로 encoder 와 verifier 를 함께 학습해, **LLM 에게는 그럴듯한 거짓 양성(false positive)을 억누른다.** 나아가 cross-attention 을 쓰는 soft latent 경로 주입을 도입한다. LLM 은 긴 서술 대신 간결한 경로 표현에 주의를 기울일 수 있다. 이 메커니즘을 뒷받침하려고 정렬 목적 함수를 정의하고 인과 개입 분석을 수행해, 주입한 latent 의 활용을 검증하고 높인다. 또한 Neural-Socratic Graph Dialogue 라고 이름 붙인, 진단을 편집으로 바꾸는 반복 메커니즘을 설계한다. 이 메커니즘은 LLM 의 진단을 정밀한 그래프 갱신과 시드 확장으로 옮겨서, 모델의 불확실성이 이끄는 적응적 검색을 가능하게 한다. 마지막으로 표준 multi-hop KGQA 벤치마크에서 S-Path-RAG 를 검증한다. 의미 가중, verifier 필터링, 주입 정렬, 반복 갱신의 이득을 따로 떼어 보는 포괄적인 ablation 과 진단도 제시한다. 이로써 강력한 baseline 보다 정확도, coverage, 효율이 일관되게 나아짐을 보인다."
+      - attach: citations
+  - heading: "2 Related Work"
+    body:
+      - "이 연구는 검색 증강 생성(RAG), 그래프 기반 추론, 대규모 언어 모델(LLM) 증강이 만나는 자리에 있다. 가장 관련 있는 방향들을 살펴보고, S-Path-RAG 가 선행 연구와 어떻게 다르고 어떻게 그것을 보완하는지 짚는다."
+      - h: "2.1 Retrieval-augmented generation for KGQA"
+      - "RAG 기법은 LLM 출력의 근거를 외부 지식에 두며, 오픈 도메인 QA 와 전문 도메인에 성공적으로 적용되었다. 초기 RAG 는 검색한 문서로 생성을 보강하면 사실성과 폭이 나아짐을 보였다. 최근 연구는 이 아이디어를 넓혀, 고객 지원이나 도메인 특화 QA 같은 과제에서 평평한 텍스트 검색을 구조화된 그래프 검색으로 바꾸거나 보완한다 [16, 17, 18, 19]. 그래프로 확장한 RAG 변형들은 검색하는 동안 관계 구조를 보존해 환각을 줄이려 한다. 그러나 **이 변형들은 one-shot 검색에 기댈 때가 많아, 복잡한 질의에 필요한 multi-hop 근거를 놓칠 수 있다** [20, 7]. GraphTrace [21] 는 최근 의미 추론과 구조화된 KG 순회를 맞추는 모듈식 검색–순위화–생성 파이프라인을 도입해, 5–6-hop 경제 QA 에서 큰 향상을 얻었다."
+      - h: "2.2 Graph neural networks and path reasoning for KGQA"
+      - "그래프 신경망(GNN)은 KGQA 에서 부분 그래프를 인코딩하고 multi-hop 추론 사슬을 찾아내는 데 널리 쓰인다. GNN 기반 부분 그래프 인코딩이나 명시적 경로 추출을 하는 방법들은 구조적 추론이 필요한 벤치마크에서 강한 성능을 보였다 [7, 22, 23]. 그러나 순전히 GNN 이 이끄는 파이프라인은 자연어의 뉘앙스와 의미 매칭에서 애를 먹을 수 있다. 그래서 위상을 고려하는 검색에는 GNN 을, 의미 해석에는 LLM 을 쓰는 하이브리드 접근이 널리 퍼지고 있다 [4, 24]."
+      - h: "2.3 Integrating LLMs with knowledge graphs"
+      - "LLM 의 의미적 유창함과 KG 의 사실 구조를 어떻게 합칠지는 여러 갈래의 연구가 탐구한다. 접근의 폭은 그래프의 사실을 글로 풀어 프롬프트에 넣는 것부터, 그래프 latent 를 transformer 층에 주입하는 더 긴밀한 학습된 융합까지 걸쳐 있다 [9, 5, 20]. 서베이와 로드맵은 이런 흐름을 정리하면서 모달리티 정렬, 확장성, 제어 가능한 근거 부여 같은 난제를 강조한다 [25, 4, 26]. 이 논문의 제안은 융합 패러다임을 따른다. 다만 **긴 텍스트 열거 대신 간결한 soft 경로 latent 를 써서 컨텍스트 비용을 줄이고 미분 가능한 학습을 가능하게 한다.**"
+      - h: "2.4 Path-based retrieval and path scoring"
+      - "경로 중심 방법은 질문의 엔티티와 후보 답을 잇는 관계 사슬을 명시적으로 검색한다. 이 사슬은 해석할 수 있는 추론 흔적이자 LLM 에 줄 초점 잡힌 근거가 된다 [27, 8, 28]. 선행 연구는 최단 경로 목적 함수, 경로 순위화, 가지치기 휴리스틱을 섞어 잡음을 통제하고 coverage 를 유지한다 [7, 27]. S-Path-RAG 는 이 계보 위에 서서 (i) 의미로 가중한 길이 제한 경로 탐색을 도입하고, (ii) 미분 가능한 점수화(Gumbel-Softmax relaxation)를 대조 학습 경로 encoder, 가벼운 verifier 와 결합해 거짓 양성을 줄인다."
+      - h: "2.5 Iterative and agentic retrieval (multi-turn retrieval)"
+      - "정적인 one-shot 검색은 모델이 불확실할 때 근거를 다듬는 능력을 제한한다. 반복 검색 방식에서는 모델이 후속 검색을 하거나 지식 베이스의 표적 확장을 요청할 수 있다 [6, 10]. 에이전트형 프레임워크와 RL 기반 파이프라인은 multi-turn 검색 정책을 한층 더 최적화한다 [29, 30, 28]. 이 논문의 Neural-Socratic Graph Dialogue(NSGD)도 이 계열에 속한다. **NSGD 에서 LLM 은 간결한 진단 메시지를 내고, 이 메시지는 (학습 가능하거나 템플릿 기반인 π_map 을 거쳐) 구체적인 그래프 갱신 동작으로 매핑된다.** 그러면서도 학습에 쓸 미분 가능한 핵심은 보존한다."
+      - h: "2.6 Summary and Positioning"
+      - "선행 one-shot GraphRAG 접근이나 경로를 글로 푸는 접근과 달리, S-Path-RAG 는 세 가지를 강조한다. 의미로 가중한 경로 열거, verifier 로 거른 latent 를 언어 모델에 주입하는 일과 결합한 미분 가능한 경로 점수화, 그리고 soft 하고 미분 가능한 갱신과 discrete 검색 동작을 잇는, LLM 이 이끄는 반복 그래프 갱신 루프다. 이 설계는 관련 연구에서 관찰한 주요 실패 양상에서 나왔다. **multi-hop 근거의 누락, 지나치게 긴 프롬프트, 모델이 불확실할 때 적응적으로 검색하지 못하는 점**이 그것이다."
+      - fig: "Figure 1: S-Path-RAG 의 개요. 자연어 질문이 주어지면 시스템은 엔티티 연결로 상위 m 개 시드 엔티티를 얻고, 반복되는 Neural-Socratic Graph Dialogue 루프에 들어간다. 라운드마다 GNN 이 현재 부분 그래프를 인코딩하고, 가중 경로 열거기가 후보 경로를 제안하고, scorer 가 verifier 와 함께 경로의 관련성 순위를 매긴다. 고른 경로 임베딩의 soft mixture 를 cross-attention 으로 동결된 언어 모델에 주입한다. 그 결과로 나온 답과 진단 신호를 그래프 편집으로 매핑해 부분 그래프를 갱신한다. 모델이 충분한 신뢰도에 이르거나 최대 라운드 수에 이르면 루프가 끝난다."
+        id: "S2.F1"
+  - heading: "3 Methodology"
+    body:
+      - "multi-hop 지식 그래프 질의응답(KGQA)을 위한, 의미를 고려하는 최단 경로 검색 증강 생성 프레임워크 S-Path-RAG 를 제시한다. S-Path-RAG 는 검색하고 글로 풀어 LLM 에 넘기는 기존 one-shot 파이프라인에서 벗어나 **동적인 반복 검색–추론 루프를 돌린다. 이 루프에서 언어 모델은 표적 그래프 갱신을 일으키는 진단 메시지를 낼 수 있다.** 견고함, 해석 가능성, 확장성을 높이려고 이 프레임워크는 몇 가지 핵심 혁신을 도입한다. 명시적인 가중 경로 탐색 전략, verifier 를 포함하고 soft latent 표현을 LLM 에 주입하는 미분 가능한 경로 점수화 메커니즘, 규칙 기반일 수도 학습될 수도 있는 명시적인 진단–검색 매퍼 π_map, 그리고 soft 그래프 편집에서 discrete 그래프 편집으로 넘어가는, 필요하면 강화 학습으로 최적화하는 원칙 있는 메커니즘이다. 이어지는 절에서는 표기를 형식화하고, 핵심 구성 요소를 정의하고, 수학적 정식화와 갱신된 알고리즘과 함께 전체 방법을 제시한다. 이 하이브리드 가중이 왜 필요한지는 부록 G 에서 수치로 보인다."
+      - attach: figure
+      - h: "3.1 Notation and problem statement"
+      - "G = (V, E) 를 엔티티 V 와 타입이 있는 엣지 E ⊆ V × R × V 로 이루어진 지식 그래프라 하자. **자연어 질문 q 가 주어지면, G 의 간결한 부분 그래프 위에서 추론해 답 a 를 내는 것이 목표다.** 파이프라인은 시드 후보 S₀ 를 돌려주는 엔티티 연결기에서 시작한다. 반복 t 에서 시스템은 작업 부분 그래프 G⁽ᵗ⁾, 후보 경로 집합 P⁽ᵗ⁾, 그래프 latent Z⁽ᵗ⁾ 를 유지한다."
+      - h: "3.2 Overview: Iterative Retrieval–Reasoning Loop"
+      - "S-Path-RAG 는 최대 T 라운드 동안 돌고, 라운드마다 일련의 추론 단계와 검색 단계를 거친다. 각 라운드에서는 먼저 관계를 고려하는 GNN 으로 현재 부분 그래프 G⁽ᵗ⁾ 를 인코딩해 노드와 관계의 표현 Z⁽ᵗ⁾ 를 만든다. 그다음 통제된 가중 탐색으로 후보 경로 P⁽ᵗ⁾ 를 열거한다. 이 경로들을 미분 가능한 메커니즘으로 점수 매기고 검증해, 간결한 선택 P_sel⁽ᵗ⁾ 를 얻는다. **soft latent mixture z_ctx⁽ᵗ⁾ 를 cross-attention 으로 언어 모델에 주입한다. 언어 모델은 검색한 경로 위에서 추론해 답 제안 â⁽ᵗ⁾ 와 진단 메시지 m⁽ᵗ⁾ 를 생성한다.** 이 메시지를 그래프 편집 Δ⁽ᵗ⁾ = π_map(m⁽ᵗ⁾) 으로 매핑한다. 편집은 discrete 수정이나 soft 마스킹으로 적용해 갱신된 그래프 G⁽ᵗ⁺¹⁾ 를 만든다. 모델의 신뢰도가 미리 정한 임곗값을 넘거나 최대 라운드 수 T 에 이를 때까지 반복을 이어 간다."
+      - h: "3.3 Explicit weighted path search"
+      - "경로 열거를 투명하고 통제할 수 있게 하려고, 엣지마다 매기는 의미–구조 가중치와 경로 순위 함수를 정의한다."
+      - eq: |-
+          w_e = α · c_struct(e) + β · (1 − sim(ℓ_u, ℓ_v)) + γ · π_rel(r)    (1)
+      - "여기서 w_e 는 엣지 e = (u, r, v) 의 가중치다. c_struct(e) ≥ 0 은 구조 비용(예: 사전 확률의 역수나 길이 페널티)이고, ℓ_u 와 ℓ_v 는 노드 임베딩이고, sim(·,·) 은 코사인 유사도다. π_rel(r) 은 경험적으로 얻거나 학습할 수 있는 관계의 사전 확률이고, α, β, γ ≥ 0 은 항들의 균형을 잡는다."
+      - eq: |-
+          score(p; q) = − Σ_{e ∈ p} w_e + λ_sem · sem(p, q)    (2)
+      - "여기서 **score(p; q) 는 질의 q 에 맞춰 경로 p 의 순위를 매긴다. 첫 항은 경로 비용(거리)의 음수이고, sem(p, q) 는 학습된 의미 매칭이다**(예: 경로 풀링과 질의 임베딩 사이의 코사인). λ_sem 은 의미적 관련성의 가중치다."
+      - "Candidate generation. P⁽ᵗ⁾ 는 (a) k-최단 가중 경로(Yen/Dijkstra), (b) 의미로 가지치기하는 beam 확장(beam 크기 B), (c) 재시작이 있는 상위 R 개 random walk 제안을 섞어 구성한다. 실용적인 상한은 다음과 같다. 최대 길이 L 은 보통 3–4, 최대 후보 수 K 는 예를 들어 50–200 이다. 실험의 ablation 은 가중 k-최단 경로, beam, random walk 를 비교해야 한다."
+      - h: "3.4 Differentiable path scoring and verifier"
+      - "후보 p ∈ P⁽ᵗ⁾ 마다 학습 가능한 점수와 soft 선택 가중치를 계산한다."
+      - eq: |-
+          u_p⁽ᵗ⁾ = s_θ(p, q; Z⁽ᵗ⁾)    (3)
+          w̃_p⁽ᵗ⁾ = exp((u_p⁽ᵗ⁾ + g_p) / τ) / Σ_{p′ ∈ P⁽ᵗ⁾} exp((u_p′⁽ᵗ⁾ + g_p′) / τ)    (4)
+      - "여기서 s_θ 는 경로 latent 와 그래프 latent 를 쓰는, θ 로 매개변수화한 scorer(MLP/Transformer)다. g_p ∼ Gumbel(0,1) 은 Gumbel 잡음이고, τ > 0 은 온도이고, w̃_p⁽ᵗ⁾ 는 정규화한 soft 가중치다. 독립적으로 다섯 번 실행했을 때 변동 계수(CV)가 0.5% 미만이어서, 확률적 scorer 가 안정적임을 확인했다. **verifier v_η(p, q) ∈ [0,1] 은 경로의 유용성을 예측하며 BCE 로 학습한다. 대조 학습 encoder f_ψ(p, q) 는 의미 순위화를 개선하려고 InfoNCE 로 학습한다.** 음성 예시에는 LLM-hard negative(LLM 이 그럴듯하다고 보는 경로)가 반드시 들어가야 한다."
+      - h: "3.5 Soft path injection and cross-modal fusion"
+      - "주입할 간결한 latent 를 가중 mixture 로 만든다."
+      - eq: |-
+          z_ctx⁽ᵗ⁾ = Σ_{p ∈ P_sel⁽ᵗ⁾} α_p⁽ᵗ⁾ · Enc_path(p)    (5)
+      - "여기서 α_p⁽ᵗ⁾ ∝ w̃_p⁽ᵗ⁾ · v_η(p, q) 이고, Enc_path(p) 는 풀링한 경로 latent 이고, P_sel⁽ᵗ⁾ 는 선택된 부분 집합이다. **주입하는 key/value (K_graph, V_graph) 는 cross-attention 으로 선택한 transformer 층에 융합한다.**"
+      - eq: |-
+          Attn(Q_tok, K_graph, V_graph) = softmax(Q_tok K_graphᵀ / √d) V_graph    (6)
+      - "여기서 Q_tok 은 토큰 query 이고, d 는 attention 차원이고, (K_graph, V_graph) 는 {Enc_path(p)} 의 projection 이다."
+      - h: "3.5.1 Interpretability diagnostics"
+      - "주입한 것이 실제로 쓰임을 보이려고 attention 질량과 정렬 손실을 정의한다."
+      - eq: |-
+          attnMass(p) = (1 / T_tok) Σ_{t=1..T_tok} Σ_{k ∈ idx(p)} A_{t,k}    (7)
+      - "여기서 A_{t,k} 는 출력 토큰 t 에서 주입한 key k 로 가는 cross-attention 가중치이고, idx(p) 는 경로 p 의 key 들이고, T_tok 은 토큰 수로 정규화한다."
+      - eq: |-
+          L_align = (1 / |P_sel|) Σ_{p ∈ P_sel} (α_p − attnMass(p))²    (8)
+      - "여기서 α_p 는 식 (5)의 주입 계수이고, L_align 은 scorer 와 LMM 의 정렬을 북돋운다. 경험적 진단으로는 attention 상관, ablation Δ-F1(식 (9)), 개입 연구가 있다."
+      - eq: |-
+          Causal(p) = log P_ω(a | q, P_sel) − log P_ω(a | q, P_sel ∖ {p})    (9)
+      - "여기서 P_ω 는 LLM 의 답 확률이다. Causal(p) 는 경로 p 를 제거했을 때의 효과를 잰다."
+      - h: "3.6 Diagnostic mapping π_map (rule vs learned)"
+      - "π_map 을 템플릿 기반이나 학습 기반으로 명시한다."
+      - eq: |-
+          Δ⁽ᵗ⁾ ∼ π_map,ψ(m⁽ᵗ⁾),    L_π = − Σ_i y_i log π_map,ψ(a_i | m_i)    (10)
+      - "여기서 π_map,ψ 는 ψ 로 매개변수화한 학습된 매퍼(Transformer/MLP)이고, m⁽ᵗ⁾ 는 진단 텍스트이고, Δ⁽ᵗ⁾ 는 제안된 그래프 편집이다. L_π 는 정답 편집 흔적 y_i 가 있을 때의 지도 학습 cross-entropy 다."
+      - "Practical design. 편집 흔적을 구할 수 없으면 정밀도가 높은 연산에는 규칙 템플릿을 구현하고(예: “VERIFY (e1,r,e2)” → 로컬 확인), 약한 지도(보상 기반)로 π_map 을 학습한다."
+      - h: "3.7 Soft-to-discrete graph updates"
+      - "**학습에는 soft 마스크를 쓰고, 추론에는 이산화를 적용한다.**"
+      - eq: |-
+          δ_p = σ(h_κ(μ, γ, p)),    Ã = A ⊙ (1 + δ)    (11)
+      - "여기서 h_κ 는 진단 임베딩 μ 와 불확실성 γ 에서 엣지별 · 경로별 마스크 logit 을 만드는 대화 연산자다. σ 는 sigmoid 이고, A 는 인접 가중치이고, Ã 는 갱신된 (soft) 인접 행렬이다."
+      - eq: |-
+          Ŝ = Top-K { (log δ_p + g_p) / τ }    (12)
+      - "여기서 g_p ∼ Gumbel(0,1) 이고 τ 는 온도다. arg-top-K 는 추론 때 discrete 선택 집합 Ŝ 를 낸다(Gumbel-topk 근사). 대안으로는 임곗값 적용이나 로컬 Top-K 선택이 있다. discrete 선택은 K′ = min(0.2K, 20) 을 써서 신뢰도가 가장 높은 상위 10%–20% 경로를 보존한다. 이 경로들은 정답 엣지의 97% 를 담고, 점수가 낮은 후보의 80% 를 쳐 낸다."
+      - h: "3.8 Training objectives and stabilization"
+      - "전체 손실은 annealing 을 적용한 가중 합이다."
+      - eq: |-
+          L = L_ans(ω) + λ_nce L_NCE(ψ) + λ_ver L_ver(η)
+              + λ_reg R(θ, φ, κ) + λ_align L_align    (13)
+      - "여기서 L_ans 는 LLM 의 답 손실(NLL 이나 시퀀스 수준의 대리 손실)이고, L_NCE 는 대조 손실이고, L_ver 는 verifier 의 BCE 다. R 은 희소성과 안정성을 정규화하고, L_align 은 attention 정렬 항이다. 안정적인 최적화와 조율된 학습을 위해 **단계별 학습 전략**을 쓴다. 먼저 GNN, 경로 encoder, verifier 를 그래프 기반 목적 함수로 사전 학습한다. 다음으로 언어 모델을 동결한 채 scorer 와 주입 projection 층을 최적화한다. 그 뒤 언어 모델에는 더 작은 학습률을, 검색 모듈에는 더 큰 학습률을 써서 함께 fine-tuning 한다. 필요하면 과제에 특화된 보상을 쓰는 PPO 기반 강화 학습으로 모델을 더 다듬는다."
+      - eq: |-
+          r = F1(â, a) − β_edit · |edits| / B − γ_hall · HallucPenalty(â)    (14)
+      - "여기서 |edits| 는 discrete 편집의 수이고, B 는 예산 상수다. β_edit 와 γ_hall 은 각각 편집 페널티와 환각 페널티의 가중치다."
+      - "Hyperparameter strategy. 소규모 grid 탐색이나 Bayesian 탐색을 쓰고(정규화 항에는 log-uniform), 손실 가중치는 다음 식으로 0 에서 목푯값까지 annealing 한다."
+      - eq: |-
+          λ(e) = λ_max (1 − exp(−e / τ_e))    (15)
+      - "여기서 e 는 epoch 이고 τ_e 는 증가 속도를 정하는 하이퍼파라미터다."
+      - h: "3.9 Complexity and scalability"
+      - "라운드마다 지배적인 복잡도는 다음과 같다."
+      - eq: |-
+          C_round = O(L_GNN |E| d) + O(K · ℓ̄ d) + O(S · M · d)    (16)
+      - "여기서 L_GNN 은 GNN 층 수, |E| 는 부분 그래프의 엣지 수, d 는 임베딩 차원, K 는 후보 경로 수, ℓ̄ 는 평균 경로 길이, S 는 토큰 길이, M 은 주입한 key 의 수다."
+      - "Optimizations. 이웃 캐싱, 점진적 GNN 갱신, 빠른 휴리스틱 가지치기, 표본 기반 열거를 쓰고, 전역 KG 를 샤드로 나누거나 분할해 질의마다 다루는 작업 집합의 크기를 제한한다."
+      - h: "3.10 Entity-linking robustness"
+      - "초기 시드 집합 S₀ 에 덜 민감하도록, 신뢰도 점수 c_v 를 기준으로 멘션마다 상위 m 개 엔티티 후보를 유지한다. 또 임베딩 공간의 k-최근접 이웃으로 시드 집합을 넓힌다. 언어 모델이 중의성 해소를 요청할 수 있게 하고, 이 요청은 정책 π_map 으로 그래프 갱신에 매핑한다. 나아가 선택된 시드의 신뢰도 점수로 주입 계수를 치우치게 한다."
+      - eq: |-
+          α̃_p = α_p · Π_{v ∈ p} c_v^ρ    (17)
+      - "여기서 c_v ∈ [0,1] 은 엔티티 연결 신뢰도이고, ρ ≥ 0 은 감쇠를 조절하고, α̃_p 는 조정한 주입 가중치다."
+      - h: "3.11 Algorithm: S-Path-RAG"
+      - "Algorithm 1 은 반복 검색과 추론을 위해 제안한 S-Path-RAG 절차를 요약한다."
+      - "Algorithm 1: S-Path-RAG: 반복 검색–추론"
+      - list:
+          - "1: 입력: 질문 q, 시드 후보 S₀ (상위 m 개), 최대 라운드 T, 후보 상한 (L, K)"
+          - "2: G⁽⁰⁾ ← ExpandNeighborhood(S₀) ▷ 시드 확장 + k-NN"
+          - "3: for t = 0 to T − 1 do"
+          - "4: Z⁽ᵗ⁾ ← g_φ(G⁽ᵗ⁾) ▷ GNN 인코딩"
+          - "5: P⁽ᵗ⁾ ← EnumeratePaths(G⁽ᵗ⁾, L, K) ▷ 가중 탐색 (식 1, 2)"
+          - "6: for all p ∈ P⁽ᵗ⁾ do"
+          - "7: u_p⁽ᵗ⁾ ← s_θ(p, q; Z⁽ᵗ⁾); w̃_p⁽ᵗ⁾ ← 식 (4)"
+          - "8: v_p ← v_η(p, q) ▷ verifier 점수"
+          - "9: end for"
+          - "10: P_sel⁽ᵗ⁾ ← Select({w̃_p⁽ᵗ⁾}, {v_p}, 임곗값/top-K)"
+          - "11: z_ctx⁽ᵗ⁾ ← Σ_{p ∈ P_sel⁽ᵗ⁾} α_p⁽ᵗ⁾ Enc_path(p) ▷ soft mixture"
+          - "12: (â⁽ᵗ⁾, m⁽ᵗ⁾) ← M_ω(q, z_ctx⁽ᵗ⁾) ▷ LLM 추론"
+          - "13: if Confidence(â⁽ᵗ⁾) > τ_conf then"
+          - "14: return â⁽ᵗ⁾"
+          - "15: end if"
+          - "16: Δ⁽ᵗ⁾ ← π_map(m⁽ᵗ⁾) ▷ 규칙 기반 또는 학습된 매퍼 (식 10)"
+          - "17: 식 (11)로 soft 마스크 δ⁽ᵗ⁾ 를 적용하고 식 (12)로 이산화한다"
+          - "18: G⁽ᵗ⁺¹⁾ ← UpdateGraph(G⁽ᵗ⁾, Ŝ)"
+          - "19: end for"
+          - "20: return â⁽ᵀ⁾"
+      - fig: "Figure 2: 검색 전략별로, 검색한 경로 수에 따른 답 coverage."
+        id: "S3.F2"
+      - fig: "Figure 3: 토큰과 경로의 정렬을 보이는 attention heatmap (진할수록 attention 이 높다)."
+        id: "S3.F3"
+      - table:
+          caption: "Table 1: 두 KGQA 벤치마크에서 여러 방법의 성능 비교. 최고 결과는 굵게 적었다. Hits@1(H@1)은 top-1 예측이 맞은 질문의 비율이다. (일부 행)"
+          # prettier-ignore
+          head: ["Type", "Method", "WebQSP · H@1", "WebQSP · F1", "WebQSP · Coverage", "CWQ · H@1", "CWQ · F1", "CWQ · Coverage"]
+          # prettier-ignore
+          rows:
+            - ["Embedding", "TransferNet [33]", "71.4", "65.8", "79.1", "48.6", "44.2", "74.1"]
+            - ["Embedding", "Rigel [34]", "73.3", "67.1", "80.3", "48.7", "44.5", "75.3"]
+            - ["GNN", "NSM+h [37]", "74.3", "67.4", "85.7", "48.8", "44.0", "80.7"]
+            - ["GNN", "SQALER [39]", "76.1", "70.3", "86.4", "52.1", "48.3", "81.4"]
+            - ["GNN", "UniKGQA [40]", "77.2", "72.2", "87.1", "51.2", "49.1", "82.1"]
+            - ["GNN", "ReaRev [41]", "76.4", "70.9", "87.8", "52.9", "47.8", "82.8"]
+            - ["GNN", "ReaRev + LMSR", "77.5", "72.8", "88.5", "53.3", "49.7", "83.5"]
+            - ["LLM", "LLaMA2-Chat-7B [1]", "64.4", "59.2", "76.5", "34.6", "31.1", "71.5"]
+            - ["LLM", "ChatGPT", "66.8", "61.5", "78.2", "39.9", "35.9", "73.2"]
+            - ["LLM", "ChatGPT+CoT", "75.6", "69.6", "80.7", "48.9", "44.0", "75.7"]
+            - ["LLM", "EPERM [44]", "88.8", "72.4", "91.2", "66.2", "58.9", "89.7"]
+            - ["KG+LLM", "KD-CoT [45]", "68.6", "52.5", "82.4", "55.7", "50.1", "77.4"]
+            - ["KG+LLM", "StructGPT [40]", "72.6", "66.8", "83.1", "53.4", "48.1", "78.1"]
+            - ["KG+LLM", "KB-BINDER [46]", "74.4", "68.4", "84.6", "54.8", "49.3", "79.6"]
+            - ["KG+LLM", "ToG+LLaMA2-70B [47]", "68.9", "63.4", "85.3", "57.6", "51.8", "80.3"]
+            - ["KG+LLM", "ToG+ChatGPT [47]", "76.2", "70.1", "86.2", "58.9", "53.0", "81.2"]
+            - ["KG+LLM", "ToG+GPT-4 [47]", "82.6", "76.0", "88.7", "69.5", "62.6", "83.7"]
+            - ["KG+LLM", "RoG [4]", "80.0", "70.8", "82.3", "57.8", "56.2", "77.3"]
+            - ["GNN+LLM", "G-Retriever [20]", "70.1", "64.5", "83.5", "54.3", "48.9", "78.5"]
+            - ["GNN+LLM", "GNN-RAG [7]", "80.6", "71.3", "85.6", "61.7", "59.4", "75.6"]
+            - ["GNN+LLM", "GNN-RAG+RA [7]", "82.8", "73.5", "94.9", "62.8", "60.4", "79.3"]
+            - ["Prompt+KG+LLM", "OntoSCPrompt [48]", "73.8", "68.8", "92.9", "48.8", "44.0", "70.4"]
+            - ["RL+KG+LLM", "KG-R1 [49]", "84.7", "77.5", "76.8", "73.8", "70.9", "69.7"]
+            - ["S-Path-RAG", "(Ours)", "**88.9**", "**78.2**", "**95.7**", "**77.9**", "**75.2**", "**95.7**"]
+            - ["S-Path-RAG", "+Iterative", "**89.4**", "**79.8**", "**97.3**", "**79.3**", "**76.9**", "**97.3**"]
+      - fig: "Figure 4: 검색 전략별로, 검색한 경로 수에 따른 답 coverage."
+        id: "S3.F4"
+      - table:
+          caption: "Table 2: WebQSP 와 CWQ 검증 집합의 ablation 연구 (F1 점수). 전체 S-Path-RAG baseline 은 Table 1 의 값에 맞췄다."
+          # prettier-ignore
+          head: ["Configuration", "WebQSP (F1)", "CWQ (F1)"]
+          # prettier-ignore
+          rows:
+            - ["Full S-Path-RAG", "78.2", "75.2"]
+            - ["w/o Soft Injection", "72.4 (−5.8)", "68.5 (−6.7)"]
+            - ["w/o Verifier", "74.1 (−4.1)", "70.7 (−4.5)"]
+            - ["w/o π_map", "73.7 (−4.5)", "70.3 (−4.9)"]
+            - ["w/o Alignment Loss", "75.8 (−2.4)", "72.6 (−2.6)"]
+            - ["Single-round (T = 1)", "75.3 (−2.9)", "71.8 (−3.4)"]
+            - ["Fixed Weights", "76.1 (−2.1)", "73.1 (−2.1)"]
+      - table:
+          caption: "Table 3: 경로 검색 전략 비교 (답 coverage %). 일관성을 위해 S-Path (Ours) 의 값은 Table 1 에 맞췄다."
+          # prettier-ignore
+          head: ["Retrieval Method", "WebQSP (%)", "CWQ (%)", "#Paths"]
+          # prettier-ignore
+          rows:
+            - ["Random Walk", "76.4", "79.2", "48"]
+            - ["Beam Search", "82.7", "83.5", "52"]
+            - ["Weighted Shortest Path", "88.3", "85.9", "45"]
+            - ["S-Path (Ours)", "**95.7**", "**95.7**", "**56**"]
+      - table:
+          caption: "Table 4: 효율 비교 (질문당 중앙값 ± 중앙값 절대 편차, A100-40GB)."
+          # prettier-ignore
+          head: ["Method", "#LLM Calls", "#Tokens", "Latency (s)", "GPU RAM (GB)"]
+          # prettier-ignore
+          rows:
+            - ["RoG [4]", "3.0", "325 ± 9", "4.2 ± 0.3", "15.3"]
+            - ["ToG+ChatGPT [47]", "4.2", "418 ± 12", "6.7 ± 0.5", "17.1"]
+            - ["GNN-RAG [7]", "1.0", "207 ± 5", "3.1 ± 0.2", "10.4"]
+            - ["S-Path-RAG (Ours)", "**2.3**", "**284 ± 7**", "**3.8 ± 0.2**", "**11.2**"]
+      - table:
+          caption: "Table 5: OGB WikiKG 2.0 [50] 의 성능 비교. S-Path-RAG 는 경쟁력 있는 정확도를 유지하면서 더 뛰어난 효율을 낸다."
+          # prettier-ignore
+          head: ["Method", "#Params (M)", "MRR", "Hits@10"]
+          # prettier-ignore
+          rows:
+            - ["TransE [51]", "1250", "0.426 ± 0.003", "0.512 ± 0.004"]
+            - ["ComplEX [52]", "1250", "0.503 ± 0.003", "0.589 ± 0.003"]
+            - ["RotatE [53]", "1250", "0.433 ± 0.002", "0.527 ± 0.003"]
+            - ["PairRE [54]", "500", "0.521 ± 0.003", "0.608 ± 0.003"]
+            - ["TripleRE [55]", "501", "0.579 ± 0.002", "0.662 ± 0.002"]
+            - ["AutoBLM+ [56]", "500", "0.546 ± 0.005", "0.631 ± 0.004"]
+            - ["NodePiece + AutoSF [57]", "6.9", "0.570 ± 0.003", "0.654 ± 0.003"]
+            - ["RecPiece + AutoSF [58]", "5.9", "0.598 ± 0.003", "0.664 ± 0.001"]
+            - ["S-Path-RAG", "**5.5**", "**0.628 ± 0.003**", "**0.692 ± 0.002**"]
+  - heading: "4 Experiments"
+    body:
+      - h: "4.1 Datasets and Evaluation Tasks"
+      - "널리 쓰이는 multi-hop 지식 그래프 질의응답(KGQA) 벤치마크 세 개에서 포괄적으로 평가한다. WebQuestionsSP(WebQSP) [59] 는 Freebase 위에서 최대 2-hop 추론이 필요한 자연어 질문 4,737개를 담는다. ComplexWebQuestions(CWQ) [60] 는 조합 제약이 있는 복잡한 질문 34,699개로 이루어지며, 최대 4-hop 추론을 요구한다. MetaQA-3 [61] 는 영화 도메인의 3-hop 질문을 100,000개 넘게 담고 있어, multi-hop 검색의 스트레스 테스트 구실을 한다. 이 데이터셋들은 함께 여러 추론 깊이(1–4 hop), 질문 유형(단일 엔티티, 다중 엔티티, 다중 답), 일반 지식부터 전문 지식까지의 도메인을 아우른다. 부록 B 에서 논하듯 대부분의 질의는 적은 수의 검색 라운드 안에 수렴한다. 이 점이 신뢰도 포화를 기준으로 한 조기 종료의 동기가 된다. 하이퍼파라미터 선택에 얼마나 견고한지는 부록 H 에서 살핀다. 오류 분류 체계와 실패에서 성공까지의 단계별 흔적을 포함한 자세한 정성 분석은 부록 A 에 있다."
+      - h: "4.2 Metrics"
+      - "성능을 여러 차원에서 평가한다. 정확도는 Hit@1(top-1 정확도)과 F1 점수로 잰다. F1 은 답이 여럿인 질문에서 집합 기준의 정확성을 반영한다. 검색 품질은 **답 coverage, 곧 정답 경로를 하나 이상 검색한 질문의 비율**로 평가한다. 효율은 LLM 호출 수, 질문당 입력 토큰의 중앙값, 지연 시간(wall-clock time), GPU 메모리 사용량으로 평가한다."
+      - h: "4.3 Comparative Methods"
+      - "네 가지 방법론 범주, 곧 임베딩 기반, GNN 기반, LLM 기반, 하이브리드 접근의 대표적인 baseline 과 비교한다. 공정하고 믿을 만한 비교를 위해 모든 방법을 일관된 학습 예산과 하드웨어 구성에서 다시 구현했다."
+      - h: "4.4 Implementation Details"
+      - "S-Path-RAG 는 층이 세 개이고 임베딩이 256차원인, 관계를 고려하는 그래프 encoder 로 구현한다. 경로 탐색 모듈은 가중 k-최단 경로, beam search, random walk 를 합쳐 검색의 다양성과 관련성을 높인다. 언어 모델 backbone 으로는 주 실험에 LLaMA2-7B [1] 를, 상한 분석에 GPT-4 를 쓴다. 학습은 AdamW 를 쓰는 3단계 최적화 전략을 따르며, 학습률은 언어 모델에 5e-5, 검색 구성 요소에 1e-3 으로 둔다. 모든 실험은 메모리가 40GB 인 A100 GPU 한 장에서 한다."
+      - h: "4.5 Main Results"
+      - "Table 1 은 WebQSP 와 CWQ 데이터셋에 걸친 포괄적인 비교를 보인다. **S-Path-RAG 는 모든 지표에서 새로운 최고 성능을 세우며, 복잡한 CWQ 질문에서 특히 크게 향상된다.** 반복 변형(T=3 라운드)은 추가 향상을 보여 적응적 검색의 가치를 부각한다."
+      - h: "4.6 Ablation Studies"
+      - "Table 2 는 핵심 구성 요소를 체계적으로 제거해 각각의 기여를 따로 떼어 본다. **의미를 고려하는 soft 경로 주입이 가장 결정적이고, 진단 매퍼 π_map 과 verifier 모듈이 그 뒤를 잇는다.** 정렬 손실 L_align 은 학습의 안정성과 최종 성능에 크게 기여한다."
+      - h: "4.7 Path Retrieval Analysis"
+      - "Table 3 은 검색 전략을 비교한다. 의미로 가중한 길이 제한 경로 탐색은 적당한 후보 수로 더 뛰어난 coverage 를 얻어, 재현율과 정밀도의 균형을 효과적으로 맞춘다. Figure 4 는 여러 접근에 걸친 coverage 와 경로 수의 trade-off 를 보인다."
+      - h: "4.8 Injection Utilization Diagnostics"
+      - "주입한 경로 latent 가 실제로 활용되는지를 서로 보완하는 세 분석으로 검증한다. 첫째, attention 질량 분석은 cross-attention 의 38.7% 가 그래프 key 와 value 에 할당됨을 보인다. 주입한 정보에 상당한 초점을 둔다는 뜻이다. 둘째, **주입을 0 으로 만드는 인과 개입을 하면 F1 점수가 21.4% 떨어져**, 주입의 기능적 중요성을 확인해 준다. 셋째, 정렬 분석은 경로 점수 α_p 와 attention 가중치 사이의 강한 상관(ρ = 0.82)을 드러낸다. 모델이 품질 높은 경로에 그만큼 비례해 주의를 기울임을 시사한다. Figure 3 은 출력 토큰과 주입한 경로 임베딩 사이의 대표적인 attention 패턴을 보인다."
+      - h: "4.9 Efficiency Analysis"
+      - "S-Path-RAG 는 자원을 효율적으로 쓰면서 경쟁력 있는 성능을 낸다. Table 4 에 자세히 보이듯, **반복 검색 baseline 보다 LLM 호출이 적게 필요하다는 점**에서 특히 뚜렷하다."
+      - h: "4.10 Robustness Evaluations"
+      - "실제로 있을 법한 세 가지 교란에서 S-Path-RAG 를 평가한다. 조건마다 질문 1,000개로 독립적으로 5번 실행해 평균 ± 표준 편차를 보고한다. 엔티티 연결 잡음 실험에서는 정답 엔티티의 20%–80% 를 엔티티 연결 후보 풀에서 뽑은 상위 k 개 방해 엔티티로 바꾼다. k = 3 을 쓰며, 이는 후보 분포의 약 60% 를 포괄한다. **이 정도 잡음에서도 S-Path-RAG 는 잡음이 없을 때 F1 점수의 92.1 ± 0.7% 를 보존하고**, RoG [4] 보다 유의하게 강하다(80.5 ± 1.2%, p < 0.01, Welch’s t-test). 다음으로 추론 때 올바른 시드 엔티티를 제외해, 시드가 빠졌을 때의 견고함을 시험한다. k-NN 기반 시드 확장을 쓰면 모델은 F1 을 78.3 ± 1.4% 까지 회복한다. GNN-RAG [7] 보다 유의하게 높다(65.2 ± 2.1%, p < 0.01). 마지막으로 GPT-4 가 생성한 변형 1,000개를 쓴 paraphrase 일반화에서 S-Path-RAG 의 F1 은 2.8 ± 0.3% 만 줄어든다. ToG+ChatGPT [47] 는 6.1 ± 0.5% 떨어진다(p < 0.01). 전체적으로 여러 설정에서 성능 저하가 일관되게 작다는 점은 soft 점수화 · 검증 파이프라인의 견고함을 뒷받침한다."
+      - h: "4.11 Large-Scale Knowledge Graph Evaluation"
+      - "엣지가 17M 개를 넘고 엔티티가 2.5M 개인 OGB WikiKG 2.0 으로, 웹 규모 그래프에서 S-Path-RAG 의 확장성을 평가한다. 이 연구는 |E| > 100M 트리플인 영역을 포함해, 큰 그래프에서의 계산 비용과 메모리 효율에 무게를 둔다. 경로 열거는 O(K · ℓ̄ · d) 를 따른다. 여기서 K 는 200 을 상한으로 둔 후보 경로 수, ℓ̄ = 2.8 ± 0.3 은 평균 경로 길이, d = 256 은 임베딩 차원이다. 점진적 GNN 갱신을 캐싱과 함께 쓰면 메모리가 선형보다 느리게 늘어난다. 엣지가 1M 개에서 100M 개로 커질 때 최대 메모리는 0.32× 만 늘어난다. 실행 시간은 실제로 선형에 가깝게 늘어나며, 지연 시간은 R² = 0.98 로 T ∝ |E|^0.35 에 들어맞는다. 이런 거동은 가중 k-최단 경로 탐색, beam search, 제약을 둔 random walk 를 합친 하이브리드 검색 파이프라인이 뒷받침한다. **가장 큰 그래프에서도 최대 GPU 메모리는 12.8 GB 미만에 머문다.** 자원 사용과 예측 품질 사이의 trade-off 가 효율적임을 나타낸다. Table 5 에서 보듯 S-Path-RAG 는 훨씬 적은 파라미터로 최고 정확도를 달성한다."
+  - heading: "5 Conclusion"
+    body:
+      - "S-Path-RAG 를 제시했다. S-Path-RAG 는 위상을 고려하는 그래프 탐색, 의미적 안내, 간결한 latent 융합을 통합해 지식 그래프 위의 multi-hop 질의응답을 개선하는 검색 · 추론 프레임워크다. 이 프레임워크는 KGQA 의 핵심 난제를 다룬다. 관련 있는 multi-hop 근거를 찾아내는 일, LLM 에게는 그럴듯하지만 뒷받침이 없는 경로를 걸러 내는 일, 구조화된 근거를 언어 모델에 효율적으로 제시하는 일이다. **시스템은 의미로 가중한 경로의 순위를 매기고, 검증 파이프라인으로 거짓 양성을 억누르고, cross-attention 으로 latent 경로를 주입하고, 모델이 이끄는 그래프 편집으로 검색을 반복해서 다듬는다.** ablation 과 attention 진단이 뒷받침하는 표준 벤치마크 실험은 강력한 baseline 보다 정확도, coverage, 토큰 효율이 일관되게 나아짐을 보인다. S-Path-RAG 는 LLM 호출 예산이 제한된 환경에서 유연한 조정도 지원하므로, 확장이 필요하고 비용에 민감한 응용에 알맞다. 성능 말고도, 경로 수준 진단에서 오는 해석 가능성과 다양한 그래프 encoder · LLM backbone 에 통합할 수 있는 모듈성을 제공한다. 앞으로의 방향으로는 분산 · 계층 검색으로 웹 규모 그래프까지 확장하기, 그래프 편집 개선하기, 신뢰성과 통제를 위해 사람이 참여하는 검증을 넣기가 있다."
+citations:
+  - ref: "Touvron et al., 2023"
+    title: "Llama 2: open foundation and fine-tuned chat models"
+    as: "LLM 이 많은 자연어 과제의 최고 성능을 끌어올렸다는 근거"
+    group: "LLM"
+    arxiv: "2307.09288"
+  - ref: "Li et al., 2024"
+    title: "Glbench: a comprehensive benchmark for graph with large language models"
+    as: "LLM 의 발전을 보이는 근거. 질의의 뜻과 맞지 않는 경로 열거가 토큰을 낭비한다는 근거로도 인용"
+    group: "LLM"
+  - ref: "Wu et al., 2024"
+    title: "GraphEval36K: benchmarking coding and reasoning capabilities of large language models on graph datasets"
+    as: "LLM 이 많은 자연어 과제의 최고 성능을 끌어올렸다는 근거"
+    group: "LLM"
+    arxiv: "2406.16176"
+  - ref: "Pan et al., 2024"
+    title: "Unifying large language models and knowledge graphs: a roadmap"
+    as: "LLM 이 환각을 일으키고 큰 지식 소스를 혼자 순회하지 못한다는 근거"
+    group: "LLM 과 그래프의 결합"
+  - ref: "Chai et al., 2023"
+    title: "Graphllm: boosting graph reasoning ability of large language model"
+    as: "LLM 의 다단계 추론이 약하다는 근거이자, 하이브리드 접근의 예"
+    group: "LLM 과 그래프의 결합"
+    arxiv: "2310.05845"
+  - ref: "Yu et al., 2024"
+    title: "Auto-rag: autonomous retrieval-augmented generation for large language models"
+    as: "RAG 의 효과가 검색기 품질에 달렸다는 근거. one-shot 검색의 한계를 말할 때도 인용"
+    group: "반복 · 에이전트형 검색"
+    arxiv: "2411.19443"
+  - ref: "Mavromatis and Karypis, 2024"
+    title: "Gnn-rag: graph neural retrieval for large language model reasoning"
+    as: "GNN 으로 부분 그래프를 추론해 노드와 경로를 찾는 패러다임의 대표"
+    group: "GNN 기반 검색"
+    arxiv: "2405.20139"
+    study: gnn-rag
+  - ref: "Zhang et al., 2024"
+    title: "Path-of-thoughts: extracting and following paths for robust relational reasoning with large language models"
+    as: "LLM 이 관계 경로를 뽑아 따라가는 검색의 예. 긴 경로 목록이 토큰을 낭비한다는 근거"
+    group: "경로 · LLM 주도 검색"
+    arxiv: "2412.17963"
+  - ref: "Tang et al., 2024"
+    title: "Graphgpt: graph instruction tuning for large language models"
+    as: "graph instruction tuning 의 예이자, 하이브리드 접근의 예"
+    group: "LLM 과 그래프의 결합"
+  - ref: "Yang et al., 2025"
+    title: "GraphSearch: an agentic deep searching workflow for graph retrieval-augmented generation"
+    as: "그래프 RAG 를 위한 에이전트형 deep search 의 예. LLM 주도 검색의 한계를 말할 때도 인용"
+    group: "반복 · 에이전트형 검색"
+    arxiv: "2509.22009"
+  - ref: "Du et al., 2021"
+    title: "CogKR: cognitive graph for multi-hop knowledge reasoning"
+    as: "위상 탐색에 강하지만 자연어 이해가 부족한 그래프 지향 모델의 예"
+    group: "GNN 기반 검색"
+  - ref: "Hu et al., 2025"
+    title: "A multi-hop graph reasoning network for knowledge-based vqa"
+    as: "위상 탐색에 강하지만 자연어 이해가 부족한 그래프 지향 모델의 예"
+    group: "GNN 기반 검색"
+  - ref: "Chen et al., 2025"
+    title: "GRIL: knowledge graph retrieval-integrated learning with large language models"
+    as: "그래프 쪽 후보나 latent 를 LLM 에 넘기는 하이브리드 접근의 예"
+    group: "LLM 과 그래프의 결합"
+    arxiv: "2509.16502"
+  - ref: "Mavromatis et al., 2025"
+    title: "Byokg-rag: multi-strategy graph retrieval for knowledge graph question answering"
+    as: "검색한 그래프와 LLM 사이의 인터페이스가 임시방편이라는 근거"
+    group: "그래프와 LLM 의 인터페이스"
+    arxiv: "2507.04127"
+  - ref: "Gao et al., 2025"
+    title: "Graph counselor: adaptive graph exploration via multi-agent synergy to enhance llm reasoning"
+    as: "검색한 그래프와 LLM 사이의 인터페이스가 임시방편이라는 근거"
+    group: "그래프와 LLM 의 인터페이스"
+    arxiv: "2506.03939"

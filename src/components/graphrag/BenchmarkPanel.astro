@@ -1,0 +1,67 @@
+---
+/**
+ * 여러 연구를 한 실험에서 함께 잰 표 한 장 — 패널과 그 안의 표.
+ *
+ * 줄은 그 벤치마크에 값이 있는 연구다. `focus`를 주면 그 연구의 줄만 색을 입고
+ * 나머지는 회색으로 물러난다(상세 화면). 비우면 연구마다 제 색으로 선다(개요).
+ * 무엇과 견준 값인지는 패널 머리의 "기준 …"과 표의 기준 줄이 말한다.
+ * 표 위의 글(`guide`)이 열의 뜻과 점수의 뜻을 푼다.
+ */
+import {
+	type Benchmark,
+	type Study,
+	rich,
+	colorOf,
+} from '../../lib/graphrag/benchmarks.ts';
+import Matrix from './Matrix.astro';
+import Panel from './Panel.astro';
+
+interface Props {
+	benchmark: Benchmark;
+	studies: Study[];
+	/** 강조할 연구의 id. */
+	focus?: string;
+}
+
+const { benchmark, studies, focus } = Astro.props;
+
+const rows = studies.flatMap((study) => {
+	const values = study.data.shared[benchmark.key];
+	if (!values) return [];
+	const self = study.id === focus;
+	return [
+		{
+			label: study.data.name,
+			values,
+			color: colorOf(study),
+			href: self ? undefined : `/graphrag/${study.id}/`,
+			muted: focus !== undefined && !self,
+		},
+	];
+});
+
+/** 아래 줄 — 수치를 읽을 때 꼭 알아야 할 조건만. */
+const foot = [benchmark.clip && `막대는 ±${benchmark.clip} 에서 끊는다.`, benchmark.caveat]
+	.filter(Boolean)
+	.join(' ');
+---
+
+<Panel
+	title={benchmark.title}
+	sub={benchmark.condition}
+	baseline={benchmark.baseline.label}
+	source={benchmark.source}
+	foot={foot || undefined}
+>
+	<div class="g-guide">
+		{benchmark.guide.map((text) => <p set:html={rich(text)} />)}
+	</div>
+	<Matrix
+		caption={`${benchmark.title} — ${benchmark.condition}`}
+		groups={benchmark.groups}
+		reference={benchmark.baseline}
+		rows={rows}
+		digits={benchmark.digits}
+		clip={benchmark.clip}
+	/>
+</Panel>

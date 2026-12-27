@@ -1,0 +1,266 @@
+name: Relink
+paper: "Relink: Constructing Query-Driven Evidence Graph On-the-Fly for GraphRAG"
+authors:
+  - Manzong Huang
+  - Chenyang Bu
+  - Yi He
+  - Xingrui Zhuo
+  - Xindong Wu
+org: "Hefei University of Technology · College of William and Mary"
+submitted: 2026-01-12
+venue: AAAI 2026
+arxiv: "2601.07192"
+version: 1
+code: https://github.com/DMiC-Lab-HFUT/Relink
+license: cc-by-nc-sa
+family: learned
+why:
+  result: "QA 벤치마크 5종 전부에서 비교한 방법을 모두 앞섰다. HippoRAG 와 견주면 정답 일치율(EM)이 평균 5.4%p, F1 이 평균 5.2%p 높다."
+  contribution: "질문을 받은 뒤에 근거 그래프를 만드는 틀이다. 기존 그래프의 사실과 원문에서 찾은 관계 후보를 한 기준으로 채점하고, 쓸모 있는 것만 잇는다."
+  problem: "미리 만든 지식 그래프에는 빠진 관계가 많아 추론 경로가 끊긴다. 질문과 관련은 있지만 답에는 쓸모없는 사실도 섞여 추론을 잘못 이끈다."
+  baseline:
+    name: "HippoRAG"
+    text: "미리 만든 지식 그래프와 텍스트 검색을 함께 쓰는 GraphRAG 방법이다. 비교한 방법 가운데 점수가 대체로 Relink 다음으로 높다."
+kpis:
+  - label: "평균 EM 향상"
+    value: "5.4%p"
+    note: "벤치마크 5종 평균 · 상대는 HippoRAG · 클수록 좋다"
+  - label: "MuSiQue-Full EM"
+    value: "0.252"
+    note: "HippoRAG 0.190 · 높을수록 좋다"
+  - label: "그래프 엣지를 90% 지운 뒤의 F1"
+    value: "0.669"
+    note: "동적 복구를 뺀 변형은 F1 이 34.7% 떨어진다 · 높을수록 좋다"
+abstract:
+  - "그래프 기반 검색 증강 생성(GraphRAG)은 대규모 언어 모델(LLM)의 답을 구조화된 지식에 근거하게 해서 환각을 줄인다. 그러나 현재의 GraphRAG 방법은 널리 퍼진 build-then-reason(먼저 만들고 나서 추론한다) 패러다임에 묶여 있다. 이 패러다임은 미리 구축한 정적 지식 그래프(KG)에 의존하며, 두 가지 중대한 난제에 부딪힌다. 첫째, **KG 가 본래 불완전해서 추론 경로가 자주 끊긴다.** 둘째, 그래프의 신호 대 잡음비가 낮아서 distractor fact 가 끼어든다. distractor fact 는 질의와 관련은 있지만 오해를 부르는 지식이며, 추론 과정을 흐트러뜨린다. 이 난제를 풀려고 reason-and-construct(추론하면서 만든다) 패러다임을 주장하고, **질의마다 전용 근거 그래프를 동적으로 만드는 프레임워크 Relink 를 제안한다.** 불완전성에 대응하려고 Relink 는 원본 텍스트 말뭉치에서 얻은 잠재 관계 풀(latent relation pool)에서 필요한 사실을 구체화하고, 끊긴 경로를 그 자리에서 복구한다. 오해를 부르는 사실, 곧 distractor fact 를 다루려고 Relink 는 질의를 고려하는 통합 평가 전략을 쓴다. 이 전략은 KG 와 잠재 관계 양쪽에서 온 후보를 함께 살핀다. 그리고 이미 존재하는 사실인지가 아니라 질의에 답하는 데 얼마나 쓸모 있는지를 보고 후보를 고른다. 그 덕분에 Relink 는 distractor fact 를 적극적으로 버리고, 질의마다 가장 충실하고 정밀한 근거 경로를 만든다. 오픈 도메인 질의응답 벤치마크 다섯 개에서 폭넓게 실험한 결과, **Relink 는 앞선 GraphRAG baseline 보다 평균 EM 5.4%, F1 5.2% 의 유의미한 향상을 거두었다.** 이 결과는 제안한 프레임워크의 우수함을 보인다."
+sections:
+  - heading: "Introduction"
+    body:
+      - fig: "Figure 1: 정적 GraphRAG 의 실패와 Relink 의 동적 구축. 미리 구축한 지식 그래프는 GraphRAG 에서 두 가지 중대한 실패를 일으킨다. (a) 빠진 링크가 추론 경로를 끊는다. (b) distractor fact(질의와 관련은 있지만 목표에 어긋나는 사실)가 섞인다. 이와 달리 reason-and-construct 접근인 Relink 는 두 실패를 모두 다룬다. distractor fact 를 버리고, 원본 텍스트 말뭉치에서 얻은 잠재 관계로 빠진 사실을 동적으로 구체화한다."
+        id: "Sx1.F1"
+      - "대규모 언어 모델(LLM)은 오픈 도메인 질의응답(ODQA)에서 인상적인 성능을 낸다 (Patel et al. 2023; Kamalloo et al. 2023). 그런데도 환각이라고 부르는 사실 오류를 내기 쉽다 (Pan et al. 2024; Huang et al. 2025a). 이런 오류는 흔히 LLM 이 내부의 파라미터 지식에 지나치게 의존하는 데서 생긴다. 이를 줄이려고 검색 증강 생성(RAG)은 LLM 의 답을 외부 지식에 근거하게 한다 (Gupta et al. 2024). GraphRAG (Pan et al. 2024; Peng et al. 2024)는 이 접근을 한 걸음 더 밀고 나간다. 지식 그래프(KG) 구조를 활용해 관계를 명시적으로 추론하고, 그렇게 multi-hop 질의를 더 잘 해결한다."
+      - "그러나 이 발전은 현재의 모든 GraphRAG 방법이 함께 안고 있는 근본적인 제약도 드러냈다. **지배적인 build-then-reason 패러다임이 그 제약이다** (Huang et al. 2025b; Sun et al. 2024). 미리 구축한 정적 KG 에 의존하는 이 패러다임은 두 가지 중대한 난제에 부딪힌다."
+      - "**첫 번째 난제는 KG 의 본질적인 불완전성이다.** 지식은 계속 바뀌고 추출에는 오류가 있으므로, 정적 KG 는 본래 지식을 다 담지 못한다 (Zhong et al. 2024; Xu et al. 2024; Zhao et al. 2022). 이를 해결하려고 지식 그래프 완성(Knowledge Graph Completion, KGC) (Guo et al. 2023; Sun et al. 2025)이나 LLM 기반 KG 구축 (Mo et al. 2025; Chen et al. 2024a; Chen and Bertozzi 2023) 같은 접근은 그래프를 미리 촘촘하게 만들려 한다. 그러나 **이런 “전역 완성(global completion)” 전략은 주어진 질의에 필요한 “국소적(local)” 사실을 자주 내놓지 못한다.** 그래서 추론 사슬은 여전히 끊어지기 쉽다."
+      - "**두 번째 난제는 낮은 신호 대 잡음비다. 질의와 관련은 있지만 추론을 방해하는 사실이 넘쳐 난다.** 범용 KG 에는 주제로는 질의와 이어지지만 답하는 데 딱 맞는 쓸모는 없는 사실이 많다. Figure 1 (b) 의 관계 died in 이 (buried in 과 견주어) 이 문제를 잘 보여 준다. 질의와 관련이 매우 높지만 기능으로는 방해가 되는 사실이다. 검색 개선이나 텍스트로 KG 를 보충하는 방법 (Ma et al. 2025; Huang et al. 2025b) 같은 기존 방법은 근본적으로 여전히 정적 KG 에 의존한다. 그래서 오류 전파에 취약하고, 오해를 부르는 사실이 추론 도중에 증폭된다."
+      - "이 난제들은 널리 퍼진 build-then-reason 패러다임의 근본적인 결함을 드러낸다. 이 패러다임은 그래프 하나를 모든 질의에 맞추는 one-graph-fits-all 접근에 기댄다. 현재의 방법은 사용자의 질의 하나하나에 맞춰 적응하지 못하고 정적 KG 에 묶여 있다. 이를 극복하려고 **reason-and-construct 로 패러다임을 바꾸자고 주장한다** (Wu et al. 2025; Bu et al. 2025). 간결하고 질의에 맞춘 근거 그래프를 동적으로 구축해, 추론 경로가 질의와 정확히 맞게 하는 패러다임이다."
+      - "이 새로운 reason-and-construct 패러다임을 실현하려고 Relink 를 제안한다. Relink 는 서로 보완하는 메커니즘으로 앞의 두 난제를 모두 다루도록 설계한 프레임워크다. (1) KG 의 불완전성에는, **원본 텍스트 말뭉치에서 얻은 잠재 관계로 빠진 관계를 동적으로 구체화한다.** 정밀도가 높은 KG 가 뼈대 역할을 한다. 이 KG 는 믿을 만한 토대가 되고, 그 자체로 distractor fact 를 최소한으로 줄인다. KG 의 좁은 범위를 보완하려고, 텍스트 말뭉치의 엔티티 동시 출현으로 만든 재현율 높은 잠재 관계 풀이 추가 후보 링크를 공급한다. 이로써 Relink 는 질의에 답하는 데 필요한 빠진 사실을 만들어 끊긴 경로를 동적으로 복구한다. (2) distractor 잡음에는 통합 평가 전략을 쓴다. 단계마다 질의를 고려하는 ranker 가 기존 KG 사실과 잠재 관계 양쪽에서 뽑은, 서로 경쟁하는 후보의 풀을 평가한다. **ranker 는 후보가 이미 존재하는지가 아니라 질의에 답하는 데 얼마나 쓸모 있는지를 보고 고른다.** 이로써 Relink 는 오해를 부르는 경로(Figure 1 (b) 의 “died in” 관계)를 적극적으로 버리고, 그 대신 가장 관련 있는 경로(Figure 1 의 “buried in” 관계)를 만든다. 그래서 근거 그래프는 처음부터 정밀하고 잡음이 없는 상태를 유지한다."
+      - "ODQA 벤치마크 다섯 개에서 폭넓게 실험한 결과, **Relink 는 앞선 GraphRAG baseline 을 능가하며 평균 EM 5.4%, F1 5.2% 의 향상을 거두었다.** 이는 제안한 패러다임이 우수하다는 설득력 있는 증거다."
+      - "이 논문의 구체적인 기여는 다음과 같다. 1) 널리 퍼진 build-then-reason 패러다임을 체계적으로 분석해 핵심 실패를 찾아낸다. 이 패러다임은 KG 의 불완전성을 다루는 데 실패하고, 더 중대하게는 낮은 신호 대 잡음비에서 비롯한 distractor fact 를 헤쳐 나가는 데 실패한다. 2) reason-and-construct 라는 발상에 따라 프레임워크 Relink 를 제안한다. Relink 는 명시적 지식과 잠재 지식을 통합해 평가하면서 근거 그래프를 동적으로 구축하고, 그 자리에서 경로를 복구하고 distractor 를 걸러 낸다. 3) ODQA 벤치마크 다섯 개에서 폭넓게 실험해, Relink 가 앞선 GraphRAG baseline 을 평균 EM 5.4%, F1 5.2% 차이로 능가함을 보인다."
+      - attach: citations
+  - heading: "Related Work"
+    body:
+      - "GraphRAG 는 LLM 의 추론을 KG 에 근거하게 해서 강화한다 (Pan et al. 2024; Zhang et al. 2025; Zhuo et al. 2025b). 복잡한 multi-hop 질의응답에서 특히 효과가 좋다는 것이 드러났다 (Zhou et al. 2025). 그러나 널리 쓰이는 방법은 build-then-reason 패러다임 위에 서 있다. 미리 구축한 정적 KG 위에서 추론하는 방식이다. 이 접근은 두 가지 난제에 부딪힌다. KG 의 본질적인 불완전성은 추론 경로가 될 수 있었던 길을 끊고, 오해를 부르는 distractor fact 는 추론 과정을 흐트러뜨린다 (Biswas et al. 2024; He et al. 2024a; Min et al. 2013; Xu et al. 2024)."
+      - "기존 방법은 이 패러다임의 제약 안에서 문제를 풀려고 한다. 한 갈래는 “전역 완성”으로 KG 의 불완전성을 미리 줄이는 데 초점을 둔다. KGC 기법 (Guo et al. 2023; Sun et al. 2025; Zhong et al. 2024; Zhuo et al. 2024)이나 LLM 기반 KG 구축 (Mo et al. 2025; Chen et al. 2024a; Chen and Bertozzi 2023)을 쓴다. 그러나 **질의를 고려하지 않는 이 전략은 그래프를 무차별로 촘촘하게 만들고, 특정 질의에 필요한 “국소적” 사실은 자주 채우지 못한다.** 그래서 핵심 링크가 빠지면 추론 경로가 쉽게 끊어진다. 다른 갈래는 정보의 관련성을 높이려고 한다. 검색을 개선하거나 (Guo et al. 2024; He et al. 2024b; Edge et al. 2024; Jiang et al. 2023; Chen et al. 2024b; Zhuo et al. 2025a), 근거 그래프에 텍스트를 더 보충한다 (Huang et al. 2025b; Panda et al. 2024; Edge et al. 2024). 이 접근들은 검색이나 순위 매기기를 강화해 잡음을 줄이지만, 근본적으로 처음의 그래프에 묶여 있다. 그 결과 **필요한 링크가 없을 때 새 추론 경로를 세우기 어렵고, distractor fact 에 여전히 잘못 이끌리기 쉽다.**"
+      - "이와 대조적으로 Relink 는 reason-and-construct 패러다임을 구현한다. 정적 그래프에 기대지 않고, 간결한 질의 전용 근거 그래프를 동적으로 구축한다. Relink 는 미리 지은 구조를 그저 순회하는 데 그치지 않고 단계마다 통합 평가 전략을 쓴다. KG 의 후보와, 말뭉치의 동시 출현 패턴에서 얻은 잠재 관계 풀의 후보를 함께 평가한다. 이로써 Relink 는 꼭 필요한 링크를 구체화하면서 distractor 를 적극적으로 버린다. 그렇게 KG 의 불완전성과 KG 안의 distractor 를 모두 다루어, 결과로 나온 추론 경로가 견고하면서도 관련성이 높게 한다."
+  - heading: "Proposed Framework"
+    body:
+      - fig: "Figure 2: Relink 의 동적 근거 그래프 구축. Relink 는 명시적 KG(G_b)와, 말뭉치에서 얻은 잠재 동시 출현 관계 풀(R_c) 양쪽의 후보를 활용해 추론 경로를 반복해서 쌓아 간다. 인코더 E_L 과 E_F 는 이 후보들을 통합 의미 공간으로 투영하고, 질의가 이끄는 ranker 가 그 공간에서 후보의 관련성을 평가한다. 잠재 관계가 뽑히면 LLM 이 원문 문맥을 써서 사실 관계(예: “manuscript resides in”)로 구체화하고, 구축 도중에 빠진 경로 구간을 동적으로 복구한다."
+        id: "Sx3.F2"
+      - attach: figure
+      - "reason-and-construct 패러다임을 구현한 프레임워크 Relink 를 제안한다. 전체 아키텍처는 Figure 2 에 있다. **Relink 는 정적 KG 위에서 추론하지 않고, 간결한 질의 전용 근거 그래프를 동적으로 구축한다.** 이 접근은 두 가지 핵심 설계로 KG 의 불완전성과 distractor fact 라는 난제를 다룬다. 하나는 이질적 지식 소스(Heterogeneous Knowledge Source)다. 서로 보완하는 후보 사실의 소스를 통합하고, 합쳐서 넓어진 범위로 불완전성을 줄인다. 다른 하나는 질의 기반 동적 경로 탐색(Query-Driven Dynamic Path Exploration) 모듈이다. 이 소스들을 골라 가며 탐색해 distractor 를 걸러 낸다."
+      - h: "Heterogeneous Knowledge Source Construction"
+      - "KG 의 불완전성을 다루려고 Relink 는 끊긴 경로를 복구하며, 그 능력은 이질적 지식 소스에서 나온다. 이 소스는 **사실 KG 의 정밀도와 잠재 텍스트 관계의 높은 재현율 사이에서 균형을 잡도록** 설계했다."
+      - "High-Precision Factual KG (G_b): 표준적인 KG 이며 G_b = (E, R_b) 로 적는다. E 는 엔티티의 집합이고 R_b 는 신뢰도 높은 사실 관계의 집합이다. 이 그래프는 LLM 기반 추출기로 텍스트 말뭉치에서 구축한다. 그 결과 믿을 만하지만 본래 불완전한, 추론의 뼈대가 된다."
+      - "High-Recall Latent Relation Pool (R_c): G_b 의 불완전성이라는 한계를 다루려고, **텍스트 속 엔티티의 동시 출현에서 얻은 재현율 높은 잠재 관계의 풀 R_c 를 도입한다.** 이 풀은 경로 복구의 원재료가 된다. 구체적으로는 말뭉치에서 함께 나타나는 엔티티 쌍 (eᵢ, eⱼ)를 찾고, 점별 상호 정보량(Pointwise Mutual Information, PMI)의 임계값으로 의미 있는 연관만 걸러 남긴다."
+      - eq: |-
+          PMI(eᵢ, eⱼ) = log [ p(eᵢ, eⱼ) / ( p(eᵢ) · p(eⱼ) ) ] > τ_c
+      - "PMI 를 고른 까닭은 비선형 동시 출현 패턴을 잡아내면서 빈도가 높은 엔티티로 쏠리는 편향을 줄이기 때문이다. 유효한 쌍마다 그 문맥 문장 cᵢⱼ 를 사전 학습된 언어 모델 Encoder_L 로 인코딩해서 잠재 관계의 밀집 표현 rᵢⱼ ∈ ℝᵈ 를 생성한다. 표준적인 관행 (Yang et al. 2024; Genest et al. 2022)에 따라, 정해진 형식의 입력 sᵢⱼ = [CLS] cᵢⱼ [SEP] eᵢ [MASK] eⱼ [SEP] 에서 [MASK] 토큰의 마지막 은닉 상태를 쓴다."
+      - eq: |-
+          rᵢⱼ = Encoder_L(sᵢⱼ)[MASK]
+      - "이렇게 모은 R_c 는 후보 연결의 저장소가 되며, 추론 경로를 동적으로 복구하고 보강하는 데 쓰인다."
+      - h: "Query-Driven Dynamic Path Exploration"
+      - "이 모듈은 Relink 의 핵심이다. 탐색 공간을 효율적으로 헤쳐 나가고 distractor fact 가 일으키는 난제를 다루도록 설계했다. 질의 q 가 주어지면, 이질적 지식 소스에서 걸음을 영리하게 골라 근거 경로의 집합 P* 를 반복해서 구축한다."
+      - h: "Unified Semantic Space."
+      - "결정적인 첫 단계는 G_b 의 명시적 트리플과 R_c 의 잠재 관계를 **모두 하나의 통합 의미 공간 ℝᵈ 로 투영해** 함께 추론하는 것이다. 이 통합은 꼭 필요하다. 그래야 ranker 하나가 여러 소스에서 온 사실을 같은 기준으로 평가할 수 있다. 명시적 사실 트리플 (h, p, t) ∈ G_b 는 시퀀스 s = [CLS] h p t [SEP] 로 펼친 다음 Encoder_F 로 인코딩한다. [CLS] 토큰의 표현이 그 트리플을 나타낸다: v_f = Encoder_F(s)[CLS]. 잠재 관계는 미리 계산해 둔 표현 rᵢⱼ 를 그대로 벡터 v_l 로 쓴다. 이렇게 통합하면 후보 엣지마다 공통 표현 v_edge 가 생겨 매끄럽게 함께 순위를 매길 수 있다. 이 통합 공간의 의미 일관성은 학습 중에 대조 정렬 손실로 유지하며, 뒤의 절에서 설명한다."
+      - h: "Iterative Path Expansion and Ranking."
+      - "추론 공간을 체계적으로 탐색하려고 beam search 알고리즘을 쓴다. 탐색은 질의 q 에 나오는 주제 엔티티에서 시작한다. 단계마다 이질적 소스에서 “관련 있는” 지식에 그치지 않고 진정으로 “정밀한” 지식을 우선한다. 질문에 답하는 데 직접 기여하는 사실에 초점을 맞추면서 distractor 를 효과적으로 걸러 낸다. 탐색은 세 단계로 펼쳐진다."
+      - "Candidate Expansion: beam 에 있는 부분 경로 P_{k−1} 마다, 마지막 엔티티의 1-hop 이웃을 모두 찾아 확장 후보의 집합을 펼친다. **이 이웃은 명시적 그래프 G_b 와 잠재 풀 R_c 양쪽에서 가져온다.**"
+      - "Query-Driven Ranking: 가장 유망한 확장을 효율적으로 찾으려고 성긴 단계에서 촘촘한 단계로 가는(coarse-to-fine) 순위 전략을 쓴다."
+      - list:
+          - "Coarse Ranking: **학습할 수 있는 가벼운 Ranker 모델이 먼저 모든 확장 후보에 점수를 매긴다.** 이 ranker 는 확장이 질의 q 와 얼마나 관련 있는지 예측하도록 최적화한다. 이 단계는 관련 없거나 잡음이 많은 경로를 빠르게 대량으로 걸러 내고, 잠재력이 높은 소수의 후보만 남긴다."
+          - "Fine-grained Re-ranking: **성긴 단계의 상위 후보를 LLM 이 다시 평가한다.** LLM 은 구조화된 프롬프트를 받아, 그 엣지가 질의에 답하는 데 의미상 얼마나 기여하는지 평가하고 관련성 점수의 증분 ΔS 를 준다."
+      - "경로 P_k 의 최종 평균 점수는 재귀적으로 갱신한다."
+      - eq: |-
+          S̄(P_k | q) = [ (k − 1) · S̄(P_{k−1} | q) + ΔS(e_new | P_{k−1}, q) ] / k
+      - "단계마다 평균 점수가 가장 높은 상위 K 개 경로를 다음 반복으로 넘긴다."
+      - "Dynamic Instantiation: 이 단계는 두 가지 목적을 함께 이룬다. 첫째 목적은 KG 의 불완전성 때문에 끊긴 경로를 복구하는 것이다. 동시에 distractor fact 를 막는 정밀한 마지막 필터 역할도 한다. **상위 경로에 잠재 관계 rᵢⱼ 의 구체화가 필요하면, 원문 문맥 cᵢⱼ 와 원래 질의 q 를 함께 LLM 에 프롬프트로 준다.** 원문에는 더 일반적이거나 오해를 부를 수 있는 관계도 함께 나올 수 있다. 질의를 고려하는 이 생성 방식은 LLM 이 그런 관계 대신 사용자의 의도에 바짝 맞춘 사실 트리플 (h, p, t)를 내놓도록 이끈다."
+      - eq: |-
+          (h, p, t) = LLM_instantiate(eᵢ, eⱼ, cᵢⱼ, q)
+      - "이렇게 하면 새로 만든 링크는 복구에 그치지 않고, 가능한 것 가운데 가장 관련 있는 링크가 된다. 관련이 덜한 대안은 효과적으로 걸러진다."
+      - "탐색은 최대 경로 길이에 이르거나 LLM 이 경로가 완성되었다고 판단하면 끝난다."
+      - h: "Evidence-Grounded Answer Generation"
+      - "탐색 단계의 출력은 간결한 질의 전용 근거 그래프다. **이 그래프의 트리플은 저마다 출처 문장 하나와 연결된다.** G_b 에서 온 트리플이면 그 출처 문장이고, 구체화한 사실이면 구체화에 쓴 문장 cᵢⱼ 다. 그다음 이 그래프를, 연결된 모든 출처 문장과 함께 생성기 LLM 에 준다. LLM 은 원래 질의 q 와 구조화된 근거를 함께 프롬프트로 받는다. 생성 과정이 논리적 추론 구조와 트리플마다의 정밀한 문장 단위 출처에 근거하므로, 모델은 정확할 뿐 아니라 충실하고 검증할 수 있는 답을 낸다."
+      - h: "Joint Training Objective"
+      - "**프레임워크에서 학습하는 구성 요소는 Ranker 와 인코더(Encoder_F, Encoder_L)다.** 순위의 정밀도와 의미 정렬을 모두 기르도록 설계한 다중 과제 목적 함수로 이들을 함께 최적화한다."
+      - h: "Ranking Loss (L_rank)."
+      - "Ranker 는 쌍별 순위 손실(pairwise ranking loss)로 학습해, 도움이 되는 추론 걸음과 그렇지 않은 걸음을 구별한다. 이를 위해 선호 튜플 (q, P⁺, P⁻)의 데이터셋을 만든다. 경로 P⁺ 는 경로 P⁻ 보다 질의 q 의 정답을 향해 더 곧장 나아가는 걸음을 나타낸다. 그다음 **P⁺ 에 P⁻ 보다 높은 점수를 주도록 Ranker 를 최적화한다.**"
+      - eq: |-
+          L_rank = E_(q, P⁺, P⁻) [ max(0, m − S(P⁺ | q) + S(P⁻ | q)) ]
+      - "여기서 m 은 마진 하이퍼파라미터다. 이 손실은 탐색 공간을 효율적으로 헤쳐 나가는 모델의 능력을 직접 최적화한다."
+      - h: "Contrastive Alignment Loss (L_contra)."
+      - "통합 의미 공간 안의 일관성을 확보하려고, 명시적 사실의 표현(v_f)과 그에 대응하는 잠재 관계의 표현(v_l)을 대조 목적 함수로 정렬한다. Ranker 가 의미 있는 비교를 하려면 이 정렬이 결정적이다. 구체적으로는 InfoNCE 손실을 써서 **사실 트리플의 임베딩과 그에 대응하는 잠재 관계의 임베딩을 서로 끌어당긴다.** 동시에 배치 안의 음성 표본 N 개와는 멀어지게 밀어낸다."
+      - eq: |-
+          L_contra = −E [ log ( exp(s(v_f, v_l) / τ) / ( exp(s(v_f, v_l) / τ) + Σ_{j=1..N} exp(s(v_f, vⱼ⁻) / τ) ) ) ]
+      - "여기서 s(·, ·)는 코사인 유사도, vⱼ⁻ 는 음성 표본, τ 는 온도 파라미터다."
+      - h: "Staged Optimization Strategy."
+      - "두 목적 함수를 안정적으로 최적화하려고 단계별 학습 절차를 쓴다. 의미 표현을 배우는 어려움과 순위 논리를 배우는 어려움을 떼어 놓는 절차다. 학습은 두 단계를 번갈아 오간다."
+      - list:
+          - "Ranker Training: 인코더를 고정하고, L_rank 로 Ranker 를 한 에폭 학습한다."
+          - "Encoder Alignment: Ranker 를 고정하고, L_contra 로 인코더(Encoder_F, Encoder_L)를 한 에폭 학습한다."
+      - "검증 집합에서 수렴할 때까지 이 순환을 되풀이한다. 그래서 구성 요소마다 간섭 없이 자기 과제를 배울 수 있다."
+  - heading: "Experiments"
+    body:
+      - table:
+          caption: "Table 1: 주요 성능 비교. Relink 는 모든 데이터셋에서 모든 baseline 방법을 일관되게 능가하며, 질의가 이끄는 동적 경로 복구 메커니즘의 효과를 보인다. 최고 결과는 굵게 적었다."
+          # prettier-ignore
+          head: ["Method Type", "Method", "2WikiMultiHopQA · EM", "2WikiMultiHopQA · F1", "HotpotQA · EM", "HotpotQA · F1", "ConcurrentQA · EM", "ConcurrentQA · F1", "MuSiQue-Ans · EM", "MuSiQue-Ans · F1", "MuSiQue-Full · EM", "MuSiQue-Full · F1"]
+          # prettier-ignore
+          rows:
+            - ["LLM only", "Deepseek-v3", "0.312", "0.365", "0.294", "0.402", "0.114", "0.170", "0.066", "0.167", "0.078", "0.164"]
+            - ["LLM only", "GPT-4o", "0.292", "0.358", "0.330", "0.424", "0.086", "0.158", "0.106", "0.213", "0.106", "0.214"]
+            - ["Text-based", "Vanilla RAG", "0.264", "0.295", "0.376", "0.494", "0.31", "0.389", "0.118", "0.178", "0.08", "0.145"]
+            - ["Text-based", "RAPTOR", "0.467", "0.548", "0.472", "0.631", "0.400", "0.476", "0.258", "0.371", "0.188", "0.286"]
+            - ["Graph-based", "TOG", "0.328", "0.373", "0.241", "0.292", "0.166", "0.185", "0.095", "0.127", "0.053", "0.070"]
+            - ["Graph-based", "G-Retriever", "0.362", "0.455", "0.369", "0.493", "0.162", "0.209", "0.166", "0.271", "0.092", "0.169"]
+            - ["Hybrid", "LightRAG", "0.300", "0.364", "0.384", "0.498", "0.308", "0.389", "0.124", "0.183", "0.104", "0.171"]
+            - ["Hybrid", "GraphRAG", "0.318", "0.379", "0.45", "0.569", "0.398", "0.475", "0.203", "0.358", "0.138", "0.206"]
+            - ["Hybrid", "HippoRAG", "0.578", "0.684", "0.498", "0.647", "0.458", "0.536", "0.254", "0.381", "0.190", "0.298"]
+            - ["Proposed", "Relink", "**0.628**", "**0.722**", "**0.558**", "**0.704**", "**0.505**", "**0.596**", "**0.304**", "**0.413**", "**0.252**", "**0.370**"]
+      - "제안한 Relink 프레임워크의 효과를 검증하려고 종합 평가를 수행했다. 이 평가는 앞선 GraphRAG baseline 방법과 견주어 multi-hop 추론 능력을 재도록 설계했다."
+      - h: "Experimental Setup"
+      - "Datasets and Evaluation Metrics. 표준적인 multi-hop QA 벤치마크 다섯 개로 평가한다. 2WikiMultiHopQA (Ho et al. 2020), HotpotQA (Yang et al. 2018), ConcurrentQA (Arora et al. 2023), MuSiQue-Ans, MuSiQue-Full (Trivedi et al. 2022)이다. 성능은 선행 연구 (Panda et al. 2024; Huang et al. 2025b)와 같이 EM 과 F1 로 잰다. LLM 은 답에 설명을 붙여 생성할 때가 많다. 그래서 모든 모델 출력에 똑같은 후처리를 거쳐, 점수를 매기기 전에 LLM 이 표준화된 답 문자열을 추출한다."
+      - "Baseline Methods. multi-hop QA 의 주요 패러다임을 아우르는 다양한 대표 baseline 과 견주어 Relink 를 평가했다. 일관성을 지키려고 모든 그래프 기반 방법은 통합 프레임워크 (Zhou et al. 2025)로 구현했다. baseline 은 다음과 같이 묶는다."
+      - list:
+          - "(1) LLM Baselines: LLM 만 쓰는 방법. deepseek-v3-0324 와 gpt-4o-2024-07-06 이 있다."
+          - "(2) Text-based RAG: 말뭉치에서 청크를 검색하는 접근. Vanilla RAG(LangChain 사용)와, 트리 구조의 색인을 만드는 RAPTOR (Sarthi et al. 2024)가 있다."
+          - "(3) Graph-based RAG: 미리 구축한 KG 위에서 추론하는 방법. ToG (Sun et al. 2024)와 G-Retriever (He et al. 2024b)가 있다."
+          - "(4) Hybrid RAG: 그래프 검색과 텍스트 검색을 결합한 앞선 방법. GraphRAG (Edge et al. 2024), LightRAG (Guo et al. 2024), HippoRAG (Gutierrez et al. 2024)가 대표한다."
+      - "Implementation Details. 비교할 수 있도록 Relink 를 포함한 모든 RAG 변형이 deepseek-v3-0324 를 백본 LLM 으로 쓴다. 선행 연구 (Panda et al. 2024; Huang et al. 2025b)에 따라, 계산 비용을 줄이려고 데이터셋마다 테스트 분할에서 무작위로 뽑은 질문 500개로 각 방법을 평가한다."
+      - h: "Main Performance Comparison"
+      - "Table 1 은 비교 결과를 보인다. 이 결과로 다음 연구 질문(Research Question, RQ)에 답할 수 있다."
+      - "RQ1 “reason-and-construct” 패러다임을 따르는 Relink 는 ODQA 벤치마크에서 앞선 GraphRAG 방법과 견주어 얼마나 잘하는가?"
+      - "실험 결과는 제안한 방법을 뒷받침하는 경험적 증거를 준다. **Relink 는 널리 쓰이는 ODQA 벤치마크 다섯 개에서 모든 baseline 을 일관되게 능가한다.** 이는 지식 그래프의 불완전성과 distractor fact 의 존재를 다루는 데 Relink 가 효과적임을 보인다."
+      - "LLM 만 쓰는 baseline, 텍스트 기반 RAG baseline 과 견주면 Relink 는 크게 향상된 성능을 낸다. 예를 들어 2WikiMultiHopQA 에서 EM 점수 0.628 을 거두었다. GPT-4o(0.292)보다 상대적으로 115.1% 향상된 값이다. 강력한 baseline 인 RAPTOR 도 능가한다. EM 의 상대 향상은 HotpotQA 에서 18.2%(0.558 대 0.472), 2WikiMultiHopQA 에서 34.5%(0.628 대 0.467)다. 실험 결과는 파라미터에 담긴 지식이나 비구조화 텍스트에만 기대서는 multi-hop 추론에 모자란다는 것을 보인다. multi-hop QA 에는 사실뿐 아니라 사실 사이의 분명한 관계와 추론 사슬도 필요하다. Relink 는 구조화된 근거 그래프를 구축해 정보와 관계를 명시적으로 조직하고, 복잡한 추론의 정확도와 추적 가능성을 크게 높인다."
+      - "그래프 기반 방법, 하이브리드 방법과 견주어도 Relink 는 뚜렷한 강점을 보인다. 기존 GraphRAG 접근은 정적 지식 그래프에 의존하므로, 미리 구축한 그래프의 불완전성과 방해가 되는 사실의 존재에 자주 발목을 잡힌다. 이와 달리 Relink 는 동적인 reason-and-construct 패러다임을 채택해 질의 전용 근거 그래프를 그 자리에서 구축한다. 실험 결과는 이 접근의 효과를 확인해 준다. Relink 는 앞선 방법인 HippoRAG 를 포함해 그래프 기반 · 하이브리드 baseline 을 모두 넘어선다. **HotpotQA 에서 Relink 는 HippoRAG 보다 EM 이 상대적으로 12.0% 높다. MuSiQue-Full 같은 어려운 데이터셋에서는 강점이 더 두드러져 EM 점수가 32.6% 높다(0.252 대 0.190).** 이 향상은 근거 그래프를 동적으로 구축하면 Relink 가 관련 사실을 더 효과적으로 고르고, 불완전한 추론 사슬을 복구하고, 오해를 부르는 정보를 걸러 낼 수 있음을 뚜렷이 보여 준다."
+      - "종합하면 이 결과는 핵심 가설을 입증한다. 복잡한 multi-hop 추론에는 질의를 고려하는 동적 그래프 구축이 정적 그래프 기반 방법보다 더 견고하고 효과적인 전략이라는 가설이다."
+      - h: "Ablation Study"
+      - "Relink 의 아키텍처를 해부하려고 종합적인 ablation 연구를 수행했다. Table 2 의 결과가 RQ2 에 경험적인 답을 준다."
+      - "RQ2 Relink 의 핵심 구성 요소는 KG 의 불완전성과 distractor fact 라는 난제를 얼마나 효과적으로 다루는가?"
+      - table:
+          caption: "Table 2: 2WikiMultiHopQA 와 HotpotQA 데이터셋에서 수행한 Relink 의 ablation 연구. 어느 구성 요소를 빼도 성능이 눈에 띄게 떨어진다. 구성 요소마다의 기여와, 함께 낼 때의 시너지가 중요함을 뚜렷이 보여 준다."
+          # prettier-ignore
+          head: ["Method", "2WikiMultiHopQA · EM", "2WikiMultiHopQA · F1", "HotpotQA · EM", "HotpotQA · F1"]
+          # prettier-ignore
+          rows:
+            - ["Relink (Full Model)", "**0.628**", "**0.722**", "**0.558**", "**0.704**"]
+            - ["w/o Explicit Graph (G_b)", "0.582", "0.672", "0.486", "0.636"]
+            - ["w/o Dynamic Repair (R_c)", "0.616", "0.714", "0.526", "0.680"]
+            - ["w/o Query-Driven Ranker", "0.552", "0.649", "0.450", "0.600"]
+            - ["w/o L_contra", "0.603", "0.695", "0.518", "0.675"]
+      - "Heterogeneous Knowledge for Completeness. 소스 두 개를 쓰는 접근은 KG 의 불완전성에 맞서도록 설계했다. 결과는 이 접근이 필요함을 확인해 준다. HotpotQA 에서 잠재 관계 풀(R_c)을 빼면 EM 이 상대적으로 5.7% 떨어지고, 명시적 그래프 뼈대(G_b)를 빼면 12.9% 로 더 심하게 떨어진다. 이는 추론 과정의 근거를 잡는 데 믿을 만한 사실 뼈대가 꼭 필요하고, 불완전한 추론 경로를 동적으로 복구하는 데는 잠재 풀이 결정적임을 보인다. **어느 소스도 혼자서는 충분하지 않으며**, 견고한 성능을 내려면 둘의 시너지가 필수다."
+      - "Query-Driven Ranker for Precision. 질의 기반 ranker 는 낮은 신호 대 잡음비를 다루고 distractor fact 를 걸러 내는 주된 메커니즘이다. 그 기여를 검증하려고 ranker 를 일반적인 방법으로 바꾸었다. OpenAI 의 text-embedding-3-small 모델이 만든 임베딩의 코사인 유사도를 계산하는 방법이다. **이렇게 바꾸면 성능이 가장 크게 나빠져, HotpotQA 에서 EM 이 상대적으로 19.4% 떨어진다.** 이 결과는 일반적인 의미 유사도가 주제의 관련성은 잡아내지만 추론에 진정으로 쓸모 있는 사실은 찾아내지 못함을 뚜렷이 보여 준다. 반면 Relink 의 ranker 는 질의마다의 구체적인 추론 요구를 뒷받침하는 근거를 고르도록 명시적으로 학습한다. “쓸모 있는” 사실과 그저 “관련 있는” 사실을 구별하는 이 능력은, 정밀하고 목표를 향하는 근거 그래프를 구축하는 데 꼭 필요하다."
+      - "Unified Alignment for Synergy. 이질적인 지식 소스 위에서 추론하려면 통합 의미 공간이 꼭 필요하다. 대조 정렬 손실(L_contra)을 빼면 HotpotQA 에서 EM 이 상대적으로 7.2% 떨어진다. 구조화된 근거와 비구조화된 근거를 통합하기가 얼마나 어려운지 잘 드러난다. 정렬이 없으면 ranker 는 서로 다른 소스의 사실을 의미 있게 비교하지 못하고, 그만큼 효과가 떨어진다. 표현을 정렬하면 ranker 가 출처와 상관없이 모든 근거를 같은 기준으로 평가할 수 있다. 따라서 이 통합 정렬은 이질적 지식을 온전히 활용하고 효과적인 multi-hop 추론을 이루는 데 결정적이다."
+      - "위의 ablation 연구는 Relink 의 구성 요소들이 협력해 추론의 범위와 정밀도 사이에서 균형을 잡는다는 것을 보인다. 잠재 풀은 지식의 틈을 메워 완전성을 높인다. 질의 기반 ranker 는 이 잡음을 걸러 내고 관련 사실을 골라 정밀도를 내지만, 다양한 후보 집합이 있어야 제 몫을 한다. 명시적 그래프는 추론을 검증된 지식에 근거하게 해서 신뢰성을 확보한다. 구성 요소 사이의 이 상호작용이 reason-and-construct 접근이 효과를 내는 열쇠다."
+      - h: "Robustness under Knowledge Sparsity"
+      - "RQ3 에 답하려고, 지식이 점점 더 불완전해지는 조건에서 Relink 의 성능을 평가한다."
+      - "RQ3 지식 희소성을 견디는 “reason-and-construct” 패러다임의 회복력은, 정적 추론 접근의 본질적인 취약성과 견주어 어떠한가?"
+      - fig: "Figure 3: 사실 그래프를 줄여 갈 때의 성능 추세. Relink 는 지식 희소성에 놀라운 견고함을 보이는 반면, baseline 의 성능은 무너진다."
+        id: "Sx4.F3"
+      - "지식이 점점 희소해지는 상황을 흉내 내려고, 명시적 그래프(G_b)에서 엣지를 조금씩 지워 가며 온전한 Relink 와 동적 복구가 없는 변형(w/o R_c)을 비교한다. Figure 3 에서 보듯 Relink 는 이 변형을 일관되게 능가하며, 동적 복구의 효과를 뚜렷이 보여 준다."
+      - "The Inherent Brittleness of Static GraphRAG 실험은 지식이 불완전할 때 정적 추론이 근본적으로 부서지기 쉽다는 것을 보인다. 이 접근을 대표하는 w/o R_c 변형은 기존 그래프 구조가 온전한지에 전적으로 의존한다. Figure 3 에서 보듯 **엣지의 90% 를 지우면 2WikiMultiHopQA 의 F1 점수가 34.7% 떨어진다.** 이 큰 하락은 핵심 한계를 뚜렷이 보여 준다. 정적 추론은 경로를 고정된 것으로 다루므로, 결정적인 엣지 하나만 지워도 질의의 추론 과정 전체가 실패할 수 있다. 이 결과는 정적 지식 그래프에만 의존하는 방법의 큰 약점을 드러낸다."
+      - "Dynamic Repair Provides Remarkable Resilience. 이와 대조적으로 Relink 는 reason-and-construct 패러다임으로 강한 적응력을 보인다. **명시적 그래프의 90% 가 없을 때도 Relink 는 약간만 떨어진 0.669 의 높은 F1 점수를 유지한다.** 이 견고함은 미리 정해진 길에 기대지 않고 추론 경로를 적극적으로 구축하는 데서 나온다. Relink 는 명시적 그래프를 믿을 만한 연결의 집합으로 활용한다. 그 연결을 쓸 수 없을 때는 R_c 의 잠재 관계를 동적으로 탐색해 틈을 메운다. 쓸 수 있는 정보에 맞춰 경로를 유연하게 쌓으므로, Relink 는 정적 접근의 한계를 극복하고 지식 그래프의 희소성을 더 잘 견딘다."
+      - "이 발견은 추론 시스템의 견고함을 다시 생각하라고 요구한다. 지식 베이스가 완전하다고 가정하는 대신, 견고한 시스템은 불완전한 정보로도 효과적으로 작동하도록 만들어야 한다. reason-and-construct 패러다임이 구현하듯, 동적 추론과 적응형 경로 구축은 현실의 추론 과제에 실용적이고 회복력 있는 접근이 된다."
+      - h: "Case Study"
+      - "Relink 의 메커니즘을 구체적이고 정성적으로 보이려고, 특정 multi-hop 질의에서 Relink 가 하는 행동을 분석하고 RQ4 에 답한다."
+      - "RQ4 정적 방법이 실패하는 지식의 틈과 관련성 높은 distractor fact 를, Relink 의 reason-and-construct 과정은 실제로 어떻게 극복하는가?"
+      - fig: "Figure 4: 정적 추론과 Relink 의 동적 접근을 대비한 사례 연구. 정적 baseline(w/o R_c)은 관련성이 높은 distractor 인 resides in 에 잘못 이끌린다. 이와 달리 Relink 는 올바른 추론 사슬(composer of → born in)을 동적으로 구축하고, 질의 기반 ranker 로 그 사슬을 우선해서 성공한다."
+        id: "Sx4.F4"
+      - "Figure 4 가 그린 과정은 지배적인 build-then-reason 패러다임에 내재한 근본 한계를 설득력 있게 보여 준다. **baseline 모델(w/o R_c)은 기존 그래프가 가진 것에 근본적으로 묶여 있고, 질의가 필요로 하는 것에 맞추지 못한다.** composer of 링크가 빠져 있으므로, 쓸 수 있지만 최선은 아닌 엣지들로 신뢰도 낮은 우회 경로를 억지로 짜 맞춘다. 그 뒤 올바른 엔티티를 두고 여러 사실과 마주치면, 관련성은 높지만 틀린 distractor 인 resides in 을 골라 distractor fact 에 빠진다. 이 실패는 “one-graph-fits-all” 접근의 직접적인 결과다. 이 접근에서는 잡음 섞인 정적 그래프가 추론 과정을 좌우하고, 그 과정은 부서지기 쉽다."
+      - "이와 대조적으로 Relink 는 질의가 필요로 하는 것이 이끄는 reason-and-construct 패러다임의 힘을 잘 보여 준다. Relink 는 처음의 KG 를 굳어진 지도가 아니라, 보강해 나갈 정밀도 높은 비계로 다룬다. 지식의 틈을 발견하면 텍스트 근거를 능동적으로 써서 필요한 composer of 관계를 구체화한다. 그다음 새로 만든 이 사실을 distractor 인 resides in 을 포함한 KG 의 기존 사실과 통합 순위 단계에서 견주어 평가한다. 질의 기반 ranker 는 “…was born?” 이라는 구체적인 의미 제약을 채우려 하므로, 올바른 born in 관계가 담긴 경로를 단호하게 우선한다. **이는 단순한 경로 찾기가 아니라, 간결한 질의 전용 근거 그래프를 그 자리에서 구축하는 일이다.**"
+      - "결국 이 비교는 패러다임 전환이 필요함을 뚜렷이 보여 준다. 이 사례 연구는 논문의 중심 논지를 압축한 축소판이다. 정적 추론 방법은 수동적이고 검색에 기반한 본성 때문에 근본적으로 제약되고, 그래서 불완전성과 잡음 모두에 취약하다. 추론과 필요할 때의 지식 구축을 통합한 Relink 의 동적 접근은 이 핵심 난제를 정면으로 다룬다. 견고하고 정밀한 multi-hop 추론을 하려면, **시스템의 초점을 그래프가 가진 것을 탐색하는 일에서 질의가 필요로 하는 것을 지능적으로 구축하는 일로 옮겨야 한다.**"
+  - heading: "Conclusion"
+    body:
+      - "이 연구에서는 GraphRAG 가 정적 KG 에 의존하는 데 도전하도록 설계한 프레임워크 Relink 를 제안했다. “reason-and-construct” 패러다임으로 전환하자고 제안했으며, 이 패러다임에서 **Relink 는 명시적 KG 와 잠재 텍스트 양쪽의 관계를 다시 이어(re-linking) 질의 전용 추론 경로를 동적으로 구축한다.** 실험은 이 접근을 입증한다. Relink 는 앞선 방법들을 크게 능가하고, 정적 모델을 무력하게 만드는 지식 희소성 아래서도 견고한 성능을 유지한다. 이는 필요할 때 유연하게 지식을 완성하는 일의 가치를 잘 드러낸다."
+citations:
+  - ref: "Patel et al., 2023"
+    title: "Bidirectional language models are also few-shot learners"
+    as: "LLM 이 오픈 도메인 질의응답에서 좋은 성능을 낸다는 근거"
+    group: "LLM 과 환각"
+  - ref: "Kamalloo et al., 2023"
+    title: "Evaluating open-domain question answering in the era of large language models"
+    as: "LLM 이 오픈 도메인 질의응답에서 좋은 성능을 낸다는 근거"
+    group: "LLM 과 환각"
+  - ref: "Pan et al., 2024"
+    title: "Unifying large language models and knowledge graphs: A roadmap"
+    as: "LLM 이 환각을 일으킨다는 근거이자, 지식 그래프로 RAG 를 발전시킨 GraphRAG 의 문헌"
+    group: "RAG 와 GraphRAG"
+  - ref: "Huang et al., 2025a"
+    title: "A survey on hallucination in large language models: principles, taxonomy, challenges, and open questions"
+    as: "LLM 이 환각이라는 사실 오류를 내기 쉽다는 근거"
+    group: "LLM 과 환각"
+  - ref: "Gupta et al., 2024"
+    title: "A comprehensive survey of retrieval-augmented generation (RAG): evolution, current landscape and future directions"
+    as: "RAG 가 LLM 의 답을 외부 지식에 근거하게 한다는 설명의 출처"
+    group: "RAG 와 GraphRAG"
+    arxiv: "2410.12837"
+  - ref: "Peng et al., 2024"
+    title: "Graph retrieval-augmented generation: A survey"
+    as: "지식 그래프 구조로 multi-hop 질의를 더 잘 푸는 GraphRAG 의 문헌"
+    group: "RAG 와 GraphRAG"
+    arxiv: "2408.08921"
+  - ref: "Huang et al., 2025b"
+    title: "How to mitigate information loss in knowledge graphs for graphrag: leveraging triple context restoration and query-driven feedback"
+    as: "build-then-reason 패러다임의 예이자, 텍스트로 KG 를 보충하지만 정적 KG 에 의존하는 방법"
+    group: "정적 KG 에 의존하는 방법"
+    arxiv: "2501.15378"
+  - ref: "Sun et al., 2024"
+    title: "Think-on-graph: deep and responsible reasoning of large language model on knowledge graph"
+    as: "미리 만든 그래프 위에서 추론하는 build-then-reason 패러다임의 예"
+    group: "정적 KG 에 의존하는 방법"
+    study: tog
+  - ref: "Zhong et al., 2024"
+    title: "A comprehensive survey on automatic knowledge graph construction"
+    as: "정적 KG 가 지식을 다 담지 못한다는 근거"
+    group: "KG 의 불완전성"
+  - ref: "Xu et al., 2024"
+    title: "Generate-on-graph: treat LLM as both agent and KG for incomplete knowledge graph question answering"
+    as: "정적 KG 가 지식을 다 담지 못한다는 근거"
+    group: "KG 의 불완전성"
+  - ref: "Zhao et al., 2022"
+    title: "Improving question answering over incomplete knowledge graphs with relation prediction"
+    as: "정적 KG 가 지식을 다 담지 못한다는 근거"
+    group: "KG 의 불완전성"
+  - ref: "Guo et al., 2023"
+    title: "A knowledge inference model for question answering on an incomplete knowledge graph"
+    as: "그래프를 미리 촘촘하게 만드는 지식 그래프 완성(KGC) 접근"
+    group: "KG 완성과 구축"
+  - ref: "Sun et al., 2025"
+    title: "LKD-KGC: domain-specific KG construction via llm-driven knowledge dependency parsing"
+    as: "그래프를 미리 촘촘하게 만드는 지식 그래프 완성(KGC) 접근"
+    group: "KG 완성과 구축"
+    arxiv: "2505.24163"
+  - ref: "Mo et al., 2025"
+    title: "KGGen: extracting knowledge graphs from plain text with language models"
+    as: "LLM 으로 KG 를 구축해 그래프를 미리 촘촘하게 만드는 접근"
+    group: "KG 완성과 구축"
+    arxiv: "2502.09956"
+  - ref: "Chen et al., 2024a"
+    title: "SAC-KG: exploiting large language models as skilled automatic constructors for domain knowledge graph"
+    as: "LLM 으로 KG 를 구축해 그래프를 미리 촘촘하게 만드는 접근"
+    group: "KG 완성과 구축"
+  - ref: "Chen and Bertozzi, 2023"
+    title: "AutoKG: efficient automated knowledge graph generation for language models"
+    as: "LLM 으로 KG 를 구축해 그래프를 미리 촘촘하게 만드는 접근"
+    group: "KG 완성과 구축"
+  - ref: "Ma et al., 2025"
+    title: "Think-on-graph 2.0: deep and faithful large language model reasoning with knowledge-guided retrieval augmented generation"
+    as: "검색 개선이나 텍스트 보충을 하지만 정적 KG 에 의존하는 방법"
+    group: "정적 KG 에 의존하는 방법"
+  - ref: "Wu et al., 2025"
+    title: "BEKO: bidirectional enhancement with a knowledge graph for large language models"
+    as: "reason-and-construct 로 패러다임을 바꾸자는 주장의 바탕"
+    group: "reason-and-construct"
+  - ref: "Bu et al., 2025"
+    title: "Query-driven multimodal graphrag: dynamic local knowledge graph construction for online reasoning"
+    as: "reason-and-construct 로 패러다임을 바꾸자는 주장의 바탕"
+    group: "reason-and-construct"

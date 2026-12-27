@@ -1,0 +1,317 @@
+name: A2RAG
+paper: "A2RAG: Adaptive Agentic Graph Retrieval for Cost-Aware and Reliable Reasoning"
+authors:
+  - Jiate Liu
+  - Zebin Chen
+  - Shaobo Qiao
+  - Mingchen Ju
+  - Danting Zhang
+  - Bocheng Han
+  - Shuyue Yu
+  - Xin Shu
+  - Jinglin Wu
+  - Dong Wen
+  - Xin Cao
+  - Guanfeng Liu
+  - Zhengyi Yang
+org: "University of New South Wales · Euler AI 외 3곳"
+submitted: 2026-01-29
+venue: "ICDE 2026 Workshops"
+arxiv: "2601.21162"
+version: 2
+license: arxiv
+family: expand
+why:
+  result: "HotpotQA 에서 상위 2개 안에 근거를 담은 비율(Recall@2)이 62.4 다. 가장 강한 LightRAG 는 56.8 이다. 멀티홉 질문의 토큰과 응답 시간은 IRCoT 의 절반 남짓이다."
+  contribution: "가까운 이웃부터 찾고, 근거가 모자랄 때만 검색을 넓힌다. 마지막 단계에서는 그래프가 가리킨 원문을 읽는다. 답은 세 가지 기준으로 검증한다."
+  problem: "그래프 RAG 는 쉬운 질문과 어려운 질문을 같은 방식으로 검색해, 비용을 낭비하거나 답을 놓친다. 그래프로 옮길 때 빠진 수치와 조건도 답을 틀리게 한다."
+  baseline:
+    name: "LightRAG · IRCoT"
+    text: "검색 품질은 그래프의 가까운 이웃을 찾는 LightRAG 와 견준다. 비용은 추론과 검색을 번갈아 되풀이하는 IRCoT 와 견준다."
+kpis:
+  - label: "상위 2개 안에 근거를 담은 비율"
+    value: "62.4"
+    note: "Recall@2 · HotpotQA · LightRAG 56.8 · 높을수록 좋다"
+  - label: "그래프를 40% 지운 뒤의 검색 품질"
+    value: "59.7"
+    note: "Recall@5 · HotpotQA · LightRAG 44.5 · 높을수록 좋다"
+  - label: "멀티홉 질문에 쓰는 토큰"
+    value: "16K"
+    note: "HotpotQA · IRCoT 30K · 낮을수록 좋다"
+  - label: "멀티홉 질문 하나에 답하는 시간"
+    value: "2.7초"
+    note: "HotpotQA 평균 · IRCoT 4.8초 · 낮을수록 좋다"
+abstract:
+  - "Graph Retrieval-Augmented Generation(Graph-RAG)은 말뭉치를 지식 그래프로 정리하고, 관계 구조를 따라 근거를 찾아가게 하여 멀티홉 질의응답을 개선한다. 그러나 실제로 배포하면 두 가지 병목이 계속 남는다. (i) 첫째는 난이도가 섞인 워크로드다. **모든 질문에 똑같은 검색을 쓰면 쉬운 질문에서는 비용을 낭비하고, 어려운 멀티홉 질문에서는 실패한다.** (ii) 둘째는 extraction loss 다. 그래프로 추상화할 때 세밀한 한정 조건이 빠지고, 그 조건은 원문에만 남는다. 비용을 고려하면서 믿을 수 있게 추론하는 적응형 · 에이전트형 GraphRAG 프레임워크 A2RAG 를 제안한다. A2RAG 는 adaptive controller 와 agentic retriever 를 결합한다. **controller 는 근거가 충분한지 검증하고, 필요할 때만 겨냥한 보완을 시작한다. retriever 는 검색의 강도를 단계적으로 높이고, 그래프의 신호를 출처 원문으로 되짚는다.** 그래서 extraction loss 가 있거나 그래프가 불완전해도 견고하다. HotpotQA 와 2WikiMultiHopQA 실험에서 A2RAG 는 **Recall@2 를 절대값으로 +9.9/+11.8 높였다. 토큰 사용량과 전체 지연 시간은 반복형 멀티홉 기준 방법보다 약 50% 줄였다.**"
+sections:
+  - heading: "I Introduction"
+    body:
+      - "RAG 는 LLM 의 환각을 줄이는 표준 해법이지만, 비슷한 청크를 따로따로 가져오므로 여러 문서에 흩어진 사실을 잇기 어렵다. GraphRAG 는 엔티티와 관계를 그래프로 만들어 이 약점을 메운다. 저자들은 실제 환경에서 남는 문제를 둘로 꼽는다. 하나는 검색 방식이 고정된 점이다. 외환 거래 플랫폼의 실제 질문과 공개 벤치마크를 살펴보니 약 60% 는 값싼 검색으로 풀리고 나머지 40% 는 멀티홉 근거가 필요했다. **질문의 난이도는 미리 알기 어려운데, 기존 GraphRAG 에는 검색 도중에 근거가 충분한지 보고 멈추거나 더 찾을지 정하는 장치가 없다.** 다른 하나는 extraction loss(텍스트를 그래프로 옮길 때 세부가 빠지는 현상)다. **트리플에는 수치 · 기간 · 예외 같은 조건이 담기지 않아서, 그래프만 믿으면 그럴듯하지만 틀린 답이 나온다.**"
+      - quote: "This suggests that the appropriate role of the graph is to serve as a navigational map to locate relevant regions of the corpus, while the system must ultimately recover precise and auditable evidence from the original source text."
+      - "**A2RAG 는 답을 검증하는 층과 근거를 모으는 층을 나눈다.** 위층은 답이 검증에 실패할 때만 질문을 고쳐 다시 찾게 한다. 아래층은 가까운 이웃에서 시작해 필요한 만큼만 범위를 넓히고, 그래프를 길잡이 삼아 원문을 찾아 읽는다. 논문은 공개 벤치마크 두 곳의 Recall@2 향상 폭을 9.9% 와 11.8% 로 적고, IRCoT 보다 토큰과 지연 시간을 약 50% 줄였다고 밝힌다."
+      - attach: citations
+  - heading: "II Background and Related Work"
+    body:
+      - h: "II-A Problem Definition"
+      - "과제는 여러 출처에 흩어진 사실을 모아 자연어 질문에 답하는 것이다. 말뭉치에서 미리 만든 지식 그래프가 있고, 노드마다 관련된 원문 청크를 돌려주는 map-back 함수 π 가 있다고 둔다. **시스템은 답과 그 근거가 되는 원문 청크를 함께 내놓는다. 정해진 검색 예산 안에서 근거를 모으지 못하면 답을 보류한다.**"
+      - h: "II-B Related Methods"
+      - "관련 연구는 네 갈래이고, 갈래마다 빈틈이 있다."
+      - list:
+          - "LightRAG 같은 지역 그래프 검색은 빠르지만, 멀리 떨어진 연결 고리를 놓친다."
+          - "Microsoft GraphRAG 같은 전역 요약은 넓은 질문에 강하지만, 말뭉치가 바뀔 때마다 색인과 요약을 고치는 비용이 크다."
+          - "IRCoT 같은 반복 검색은 추론과 검색을 번갈아 하며 멀티홉 근거를 모은다. 대신 검색 횟수와 문맥이 함께 불어난다."
+          - "적응형 검색은 언제 찾고 언제 멈출지 조절하지만, 대부분 평평한 텍스트를 대상으로 설계되었다."
+      - "**그래프 위에서 비용을 보며 검색을 넓히고, 빠진 세부는 원문에서 되찾는 통합 프레임워크가 비어 있는 자리다.**"
+  - heading: "III A2RAG Framework"
+    body:
+      - h: "III-A Overview"
+      - "A2RAG 는 두 부분으로 나뉜다. **Adaptive Control Loop 는 검색을 시작할지, 답을 받아들일지, 다시 시도할지를 정한다. Agentic Retriever 는 그래프에서 근거를 모으고, 단계마다 근거가 충분한지 본다.** retriever 의 판단은 검색을 더 넓힐지 정하는 데 쓰인다. 답이 맞는지는 controller 가 따로 검증한다."
+      - fig: "Figure 1: A2RAG 의 전체 구조다. 제어를 맡는 층과 검색을 맡는 층이 근거와 고친 질문을 주고받는다."
+        id: "S3.F1"
+      - attach: figure
+      - h: "III-B Adaptive Control Loop"
+      - "controller 는 입구에서 범위 밖의 질문을 거르고, 출구에서 답을 검증하고, 실패하면 질문을 고쳐 되돌려 보낸다."
+      - fig: "Figure 2: Adaptive Control Loop 의 흐름이다. 입구 판정, 답 검증, 질문 고쳐 쓰기가 고리를 이룬다."
+        id: "S3.F2"
+      - h: "III-B1 Entry: Summarized-KB Gating"
+      - "실제 서비스에는 말뭉치와 무관한 질문이 많이 들어온다. 그래서 문서마다 짧은 요약을 미리 만들어 두고, 질문과 요약의 유사도를 잰다. 가장 높은 유사도가 문턱값 τ 에 못 미치면 검색을 건너뛰고 답을 보류하거나 가벼운 방식으로 답한다."
+      - h: "III-B2 Exit: Verified Answering via Triple-Check"
+      - "후보 답은 Triple-Check 를 거친다. **근거가 질문과 관련 있는가, 답이 근거에 바탕을 두는가, 답이 질문을 해결하는가의 세 가지를 모두 통과해야 답으로 내보낸다.** 판정은 NLI 모델이나 프롬프트를 준 LLM 이 맡는다."
+      - eq: |-
+          TripleCheck(q, a, E) = V_rel(q, E) ∧ V_grd(a, E) ∧ V_ans(q, a)
+      - h: "III-B3 Iteration: Failure-Aware Rewrite and Bounded Retry"
+      - "같은 질문으로 다시 찾으면 같은 실수가 되풀이되기 쉽다. **그래서 세 검사 가운데 처음 실패한 항목에 맞춰 LLM 이 질문을 고쳐 쓴다.** 근거가 빗나갔으면 엔티티와 관계 표현을 또렷하게 하고, 답이 덜 되었으면 빠진 조건을 더한다. 재시도는 보통 2~3번으로 묶고, 그 안에 통과하지 못하면 실패나 보류로 끝낸다."
+      - h: "III-B4 Optional: Human-in-the-Loop Knowledge Base Update"
+      - "정확성과 관리가 중요한 분야를 위한 선택 기능이다. 검증을 통과한 근거에서 새 트리플 후보를 뽑아 출처와 함께 제안하고, 사람이 승인한 것만 그래프에 넣는다."
+      - h: "III-C Agentic Retriever"
+      - "retriever 는 현재 질문, 엔티티 씨앗, 관계 씨앗, 지금까지 모은 근거를 상태로 들고 다닌다. 질문에서 뽑은 엔티티는 글자 유사도와 임베딩 유사도를 섞어 그래프의 노드에 맞춘다. 관계 표현도 뽑아서, 질문의 의도와 맞지 않는 엣지를 거르는 데 쓴다. **범용 에이전트와 달리 할 수 있는 행동과 순서가 정해져 있다.**"
+      - quote: "This design trades expressive freedom for predictability, efficiency, and verifiable termination, which are critical in retrieval-centric systems."
+      - fig: "Figure 3: Agentic Retriever 의 상태와 세 단계 검색이다. 마지막 단계는 그래프에서 원문으로 돌아간다."
+        id: "S3.F3"
+      - h: "III-C1 Stage 1: Local Evidence Collection"
+      - "씨앗 엔티티에서 한 홉 떨어진 이웃을 모아 작은 부분 그래프를 만든다. 관계 씨앗이 있으면 그와 맞는 엣지만 남긴다. 많은 질문이 여기서 풀리므로, 일찍 멈추면 비용과 잡음이 함께 준다."
+      - h: "III-C2 Stage 2: Bridge Discovery"
+      - "한 홉으로 질문의 엔티티들이 이어지지 않으면 다리(bridge) 노드를 찾는다. **다리 노드는 씨앗 둘 이상에서 K 홉 안에 닿는 노드다.** 모든 씨앗에 닿을 것을 요구하지 않아서 조건이 쉽게 깨지지 않는다. 다리와 씨앗을 잇는 짧은 경로의 트리플이 근거가 되고, 경로의 길이와 개수에는 상한이 있다."
+      - h: "III-C3 Stage 3: Global Fallback with Degree-Normalized PPR and Provenance Map-back"
+      - "앞의 두 단계가 실패하면 Personalized PageRank(PPR)로 그래프 전체에 점수를 퍼뜨린다. 출발 확률은 씨앗의 연결 수(차수)에 반비례하게 나눈다. **점수가 높은 L개 노드를 원문 청크로 되짚고, 그 청크를 최종 근거로 쓴다.** 트리플에서 빠진 수치와 예외는 이 원문에서 되찾는다."
+      - eq: |-
+          p₀(u) = deg(u)⁻¹ / Z   (u 가 씨앗일 때, 아니면 0)
+          r = α · p₀ + (1 − α) · Pᵀ · r
+      - h: "III-C4 Escalation Policy and Termination"
+      - "순서는 Local → Bridge → Global 로 고정되어 있고, 단계마다 많아야 한 번 실행한다. 단계의 수와 단계별 예산이 유한하므로 검색은 반드시 끝난다."
+      - h: "III-D End-to-End Summary"
+      - "Algorithm 1 은 입구 판정부터 검색, 답 생성, Triple-Check, 질문 고쳐 쓰기까지를 한 절차로 묶는다. 결과는 검증된 답이거나 보류다."
+      - fig: "Algorithm 1: A2RAG 의 전체 절차다."
+        id: "alg1"
+  - heading: "IV Experiments"
+    body:
+      - h: "IV-A Experimental Setup"
+      - h: "IV-A1 Tasks and Datasets"
+      - "멀티홉 QA 벤치마크 HotpotQA 와 2WikiMultiHopQA 를 쓴다. 자원이 한정되어 데이터셋마다 200문항을 뽑아 실험했다."
+      - h: "IV-A2 Baselines and Evaluation Protocol"
+      - "비교는 두 갈래다. 일반 QA 성능은 검색이 없는 NoRAG, 임베딩으로 문단을 찾는 TextRAG, 그래프를 쓰는 LightRAG 와 견준다. 지표는 답의 EM · F1 과 근거의 Recall@2 · Recall@5 다. 멀티홉 비용은 반복 검색 방법인 IRCoT 와 견준다."
+      - h: "IV-A3 Models"
+      - "모든 방법이 같은 모델을 쓴다. LLM 은 temperature 0 의 gpt-4o-mini 이고, 임베딩은 text-embedding-3-small 이다."
+      - h: "IV-A4 A2RAG-Specific Measurements"
+      - "A2RAG 자체의 동작도 잰다. 단계마다 끝난 질문의 비율, 관계 씨앗을 뺀 ablation, PPR 이 찾은 청크의 품질, 그래프를 일부러 지웠을 때의 성능이 그 대상이다."
+      - h: "IV-B Main Results on Multi-hop QA Benchmarks"
+      - "**근거 검색은 두 벤치마크 모두에서 A2RAG 가 가장 높다.** Recall@2 는 HotpotQA 에서 62.4, 2WikiMultiHopQA 에서 58.9 다. LightRAG 에서 가장 강한 mix 모드는 각각 56.8 과 52.7 이다."
+      - "**답의 정확도에서는 LightRAG (mix) 가 대체로 앞선다.** HotpotQA 의 F1 은 LightRAG (mix) 가 46.5, A2RAG 가 43.7 이다. 2WikiMultiHopQA 에서는 A2RAG 가 F1 은 높고 EM 은 낮다. 저자들은 근거에 충실한지를 엄격하게 검증하느라 정답과 글자를 맞추는 면에서 손해를 보았다고 풀이한다."
+      - table:
+          caption: "Table I: 두 벤치마크의 답 정확도(EM · F1)와 근거 재현율(R@2 · R@5)이다. 전부 높을수록 좋다. Naive RAG 는 본문의 TextRAG 다."
+          # prettier-ignore
+          head: ["Dataset", "Method", "EM", "F1", "R@2", "R@5"]
+          # prettier-ignore
+          rows:
+            - ["HotpotQA", "No RAG", "21.3", "29.8", "–", "–"]
+            - ["HotpotQA", "Naive RAG", "28.4", "37.6", "44.0", "59.0"]
+            - ["HotpotQA", "LightRAG (local)", "32.4", "43.2", "52.0", "65.2"]
+            - ["HotpotQA", "LightRAG (global)", "31.6", "42.5", "53.1", "66.0"]
+            - ["HotpotQA", "LightRAG (mix)", "**33.9**", "**46.5**", "56.8", "67.5"]
+            - ["HotpotQA", "A2RAG", "32.2", "43.7", "**62.4**", "**73.6**"]
+            - ["2WikiMultiHopQA", "No RAG", "17.8", "25.7", "–", "–"]
+            - ["2WikiMultiHopQA", "Naive RAG", "24.9", "34.2", "40.8", "54.2"]
+            - ["2WikiMultiHopQA", "LightRAG (local)", "28.9", "39.6", "48.6", "60.7"]
+            - ["2WikiMultiHopQA", "LightRAG (global)", "29.4", "40.0", "50.4", "62.3"]
+            - ["2WikiMultiHopQA", "LightRAG (mix)", "**31.5**", "41.5", "52.7", "63.8"]
+            - ["2WikiMultiHopQA", "A2RAG", "30.0", "**42.9**", "**58.9**", "**69.2**"]
+      - "협력사가 준 금융 거래 플랫폼 운영 설명서로도 실험했다. Recall@5 가 LightRAG (mix) 보다 약 15% 높다. 그래프의 20% 를 지운 상태에서는 67.7 대 46.5 로 차이가 난다."
+      - h: "IV-C Efficiency on Multi-hop Queries: A2RAG vs. IRCoT"
+      - "근거가 여러 문서에 걸친 질문만 골라 HotpotQA 180개와 2WikiMultiHopQA 150개로 비용을 쟀다. 두 방법의 반복 횟수 상한과 근거 분량은 비슷하게 맞췄다."
+      - "**HotpotQA 에서 토큰 사용량은 30K 에서 16K 로, 평균 지연 시간은 4.8초에서 2.7초로 줄었다.** LLM 호출은 3.5번에서 2.0번이 되었다. IRCoT 는 걸음마다 LLM 을 부르고 프롬프트를 키운다. A2RAG 는 범위가 묶인 다리 찾기와 한 번의 PPR 로 그 반복을 대신한다."
+      - table:
+          caption: "Table II · III: 멀티홉 질문에서 잰 비용이다. Lat 는 평균 지연 시간, P95 는 느린 쪽 5% 의 경계이고 단위는 초다. 전부 낮을수록 좋다."
+          # prettier-ignore
+          head: ["Dataset", "Method", "Tokens", "Calls", "Lat", "P95"]
+          # prettier-ignore
+          rows:
+            - ["HotpotQA", "IRCoT", "30k", "3.5", "4.8", "7.5"]
+            - ["HotpotQA", "A2RAG", "16k", "2.0", "2.7", "4.2"]
+            - ["2WikiMultiHopQA", "IRCoT", "35k", "4.2", "5.6", "8.8"]
+            - ["2WikiMultiHopQA", "A2RAG", "18k", "2.3", "3.2", "5.0"]
+      - h: "IV-D Progressive Retrieval Breakdown"
+      - "**HotpotQA 질문의 58% 는 한 홉 이웃에서, 25% 는 다리 찾기에서 끝났다. 가장 비싼 PPR 까지 간 질문은 13% 다.** 나머지 4% 는 재시도를 다 쓰고도 실패했다. 2WikiMultiHopQA 의 비율은 차례로 52%, 28%, 15%, 5% 다. 비싼 연산을 소수의 어려운 질문에만 쓴 것이 비용을 아낀 까닭이다."
+      - fig: "Figure 4: 질문이 어느 단계에서 끝났는지를 데이터셋별 원그래프로 보인다. 실패한 질문은 따로 센다."
+        id: "S4.F4"
+      - h: "IV-E Ablation: The Role of Relation Seeding"
+      - "관계 씨앗을 빼고 엔티티 씨앗만 쓰면 모든 지표가 떨어진다. Recall@2 는 HotpotQA 에서 62.4 가 56.1 로, 2WikiMultiHopQA 에서 58.9 가 51.5 로 내려간다. Recall@5 보다 낙폭이 크다. 저자들은 관계 씨앗이 검색의 방향을 잡아 주어 중요한 근거가 앞쪽에 온다고 본다."
+      - h: "IV-F Robustness to Extraction Loss"
+      - "원문은 그대로 두고 그래프의 노드와 거기 달린 엣지를 무작위로 지워 extraction loss 를 흉내 냈다. 비교 대상은 그래프에 기대는 LightRAG 와 텍스트만 쓰는 TextRAG 다."
+      - h: "IV-F1 Deletion Stress Test"
+      - "**HotpotQA 그래프를 40% 지우면 Recall@5 가 LightRAG 는 67.5 에서 44.5 로, A2RAG 는 73.6 에서 59.7 로 떨어진다.** 2WikiMultiHopQA 에서는 LightRAG 가 41.0, A2RAG 가 55.4 까지 내려간다. TextRAG 는 원문만 보므로 거의 변하지 않는다. 많이 지울수록 A2RAG 의 점수는 TextRAG 에 가까워진다."
+      - fig: "Figure 5: HotpotQA 에서 그래프를 지운 비율에 따른 Recall@5 의 변화다."
+        id: "S4.F5"
+      - fig: "Figure 6: 2WikiMultiHopQA 에서 그래프를 지운 비율에 따른 Recall@5 의 변화다."
+        id: "S4.F6"
+      - h: "IV-F2 Effectiveness of PPR-based Provenance Map-back"
+      - "저자들은 PPR 로 되짚은 청크가 TextRAG 의 상위 청크보다 답에 꼭 필요한 사실을 더 자주 담는다고 보고한다. PPR 은 여러 씨앗과 함께 이어진 노드를 찾으므로, 글자가 비슷하지 않아도 결정적인 수치나 기간이 든 청크에 닿는다. 이 비교는 수치 없이 경향으로만 적혀 있다."
+      - h: "IV-G Discussion and Limitations"
+      - "저자들은 한계를 셋으로 적는다. **실험은 벤치마크의 일부 문항으로만 했다. 씨앗을 잘못 뽑으면 엉뚱한 이웃과 다리로 가고, 비싼 PPR 에 더 기대게 된다. 그래프가 지나치게 성기거나 조각나면 텍스트만 쓰는 검색과 비슷해진다.** 지식이 계속 바뀌는 환경에서 오래 쓰는 문제도 과제로 남아 있다."
+      - quote: "While this degradation is graceful (Sec. IV-F), it highlights that A2RAG still assumes the presence of a minimally informative graph backbone to provide effective navigation signals."
+  - heading: "V Conclusion"
+    body:
+      - "A2RAG 는 고정된 검색 방식과 extraction loss 라는 두 병목을 함께 다룬다. **검색을 비용이 관리되는 과정으로 보고, 근거가 모자랄 때만 이웃에서 다리로, 다리에서 PPR 과 원문으로 나아간다.** 저자들은 이 설계가 불완전한 그래프에서도 검색 품질과 효율을 함께 높여, 그래프 기반 QA 를 실제 환경에서 쓸 만하게 만든다고 맺는다."
+indexing:
+  - name: "그래프 만들기"
+    text: "말뭉치에서 엔티티와 관계를 뽑아 지식 그래프를 만든다."
+  - name: "원문 잇기"
+    text: "노드마다 그 엔티티가 나온 원문 청크를 적어 둔다. 검색의 마지막 단계가 이 연결로 원문을 찾는다."
+  - name: "문서 요약"
+    text: "문서마다 짧은 요약을 써 둔다. 질문이 말뭉치의 범위 안에 있는지 가리는 데 쓴다."
+retrieval:
+  - name: "입구 판정"
+    text: "질문과 문서 요약의 유사도를 잰다. 문턱값을 넘는 질문만 검색으로 보낸다."
+  - name: "씨앗 찾기"
+    text: "질문에서 엔티티와 관계를 뽑아 그래프의 노드와 관계 종류에 맞춘다."
+  - name: "단계별 검색"
+    text: "한 홉 이웃, 다리 노드, PPR 의 순서로 넓힌다. 단계마다 근거가 충분한지 보고, 충분하면 멈춘다. PPR 단계는 원문 청크를 가져온다."
+  - name: "답 검증"
+    text: "LLM 이 답을 쓴다. 근거의 관련성, 답의 근거, 질문의 해결 여부를 모두 통과하면 답을 내보낸다."
+  - name: "질문 고쳐 쓰기"
+    text: "검증에 실패하면 실패한 까닭에 맞춰 질문을 고치고 다시 검색한다. 정해진 횟수를 다 쓰면 답을 보류한다."
+citations:
+  - ref: "Chowdhery et al., 2023"
+    title: "PaLM: scaling language modeling with pathways"
+    as: "LLM 이 여러 분야와 자연어 이해에서 보인 능력의 예"
+    group: "LLM 의 능력과 한계"
+  - ref: "Lai et al., 2025"
+    title: "Graphy’our data: towards end-to-end modeling, exploring and generating report from raw data"
+    as: "LLM 을 자연어 이해에 쓴 예"
+    group: "LLM 의 능력과 한계"
+  - ref: "Wang et al., 2023"
+    title: "CodeT5+: open code large language models for code understanding and generation"
+    as: "LLM 을 코드 생성에 쓴 예"
+    group: "LLM 의 능력과 한계"
+  - ref: "Radford et al., 2021"
+    title: "Learning transferable visual models from natural language supervision"
+    as: "멀티모달 검색의 예"
+    group: "LLM 의 능력과 한계"
+  - ref: "Tang et al., 2025"
+    title: "Tabular-textual question answering: from parallel program generation to large language models"
+    as: "멀티모달 검색의 예로 든 표 · 텍스트 질의응답 연구"
+    group: "LLM 의 능력과 한계"
+  - ref: "Wu et al., 2024"
+    title: "An experimental evaluation of llm on image classification"
+    as: "멀티모달 검색의 예로 든 이미지 분류 평가"
+    group: "LLM 의 능력과 한계"
+  - ref: "Wei et al., 2022"
+    title: "Chain-of-thought prompting elicits reasoning in large language models"
+    as: "LLM 이 복잡한 추론을 해낸다는 근거"
+    group: "LLM 의 능력과 한계"
+  - ref: "Yao et al., 2023"
+    title: "ReAct: synergizing reasoning and acting in language models"
+    as: "LLM 이 복잡한 추론을 해낸다는 근거"
+    group: "LLM 의 능력과 한계"
+  - ref: "Chen et al., 2023"
+    title: "Machine learning methods in weather and climate applications: a survey"
+    as: "복잡한 추론의 예로 든 기상 · 기후 분야 서베이"
+    group: "LLM 의 능력과 한계"
+  - ref: "Huang et al., 2023"
+    title: "A survey on hallucination in large language models: principles, taxonomy, challenges, and open questions"
+    as: "LLM 이 근거 없는 말을 지어낸다는 문제의 근거"
+    group: "LLM 의 능력과 한계"
+    arxiv: "2311.05232"
+  - ref: "Lewis et al., 2020"
+    title: "Retrieval-augmented generation for knowledge-intensive NLP tasks"
+    as: "환각을 줄이는 표준 해법으로 든 RAG"
+    group: "RAG 일반"
+  - ref: "Gao et al., 2023"
+    title: "Retrieval-augmented generation for large language models: a survey"
+    as: "RAG 가 표준 해법이 되었다는 근거로 든 서베이"
+    group: "RAG 일반"
+    arxiv: "2312.10997"
+  - ref: "Karpukhin et al., 2020"
+    title: "Dense passage retrieval for open-domain question answering"
+    as: "따로 떨어진 청크를 임베딩으로 찾는 기존 RAG 의 예"
+    group: "RAG 일반"
+  - ref: "Izacard and Grave, 2021"
+    title: "Leveraging passage retrieval with generative models for open domain question answering"
+    as: "따로 떨어진 청크를 찾아 답을 만드는 기존 RAG 의 예"
+    group: "RAG 일반"
+  - ref: "Edge et al., 2024"
+    title: "From local to global: A graph RAG approach to query-focused summarization"
+    as: "그래프 전체의 요약을 검색하는, 방식이 고정된 GraphRAG"
+    group: "그래프 RAG"
+    arxiv: "2404.16130"
+    study: ms-graphrag
+  - ref: "Peng et al., 2025"
+    title: "Graph retrieval-augmented generation: a survey"
+    as: "GraphRAG 의 개념과 전역 검색 방식의 근거로 든 서베이"
+    group: "그래프 RAG"
+  - ref: "Jin et al., 2024"
+    title: "Graph chain-of-thought: augmenting large language models by reasoning on graphs"
+    as: "그래프의 추론 경로를 LLM 추론에 넣는 연구"
+    group: "그래프 RAG"
+  - ref: "Huan et al., 2025"
+    title: "Scaling graph chain-of-thought reasoning: a multi-agent framework with efficient llm serving"
+    as: "그래프의 추론 경로를 LLM 추론에 넣는 연구"
+    group: "그래프 RAG"
+    arxiv: "2511.01633"
+  - ref: "Guo et al., 2025"
+    title: "LightRAG: simple and fast retrieval-augmented generation"
+    as: "값싼 지역 이웃 안에서만 찾는, 방식이 고정된 GraphRAG"
+    group: "그래프 RAG"
+    study: lightrag
+  - ref: "Wang et al., 2025"
+    title: "AEFA: an ensemble framework for fraud detection in the forex market"
+    as: "실제 질문을 모은 외환 거래 플랫폼(LP Margin)의 출처"
+    group: "질문 데이터와 비교 대상"
+  - ref: "Yang et al., 2018"
+    title: "HotpotQA: a dataset for diverse, explainable multi-hop question answering"
+    as: "질문 난이도 분석과 성능 평가에 쓴 멀티홉 벤치마크"
+    group: "질문 데이터와 비교 대상"
+  - ref: "Ho et al., 2020"
+    title: "Constructing a multi-hop qa dataset for comprehensive evaluation of reasoning steps"
+    as: "2WikiMultiHopQA. 난이도 분석과 성능 평가에 쓴 벤치마크"
+    group: "질문 데이터와 비교 대상"
+  - ref: "Jeong et al., 2024"
+    title: "Adaptive-rag: learning to adapt retrieval-augmented large language models through question complexity"
+    as: "질문의 복잡도를 어림해 검색을 조절하는 텍스트 중심 방법"
+    group: "적응형 검색"
+  - ref: "Asai et al., 2023"
+    title: "Self-rag: learning to retrieve, generate, and critique through self-reflection"
+    as: "모델이 스스로 되돌아보며 검색을 조절하는 텍스트 중심 방법"
+    group: "적응형 검색"
+    arxiv: "2310.11511"
+  - ref: "Wang et al., 2025"
+    title: "Adaptive retrieval-augmented generation for conversational systems"
+    as: "그래프용 설계가 없는 텍스트 중심 적응형 검색의 예"
+    group: "적응형 검색"
+  - ref: "Li et al., 2024"
+    title: "Simple is effective: the roles of graphs and large language models in knowledge-graph-based retrieval-augmented generation"
+    as: "그래프에서 세부가 빠지므로 원문에서 되찾아야 한다는 근거"
+    group: "그래프 RAG"
+    arxiv: "2410.20724"
+    study: subgraphrag
+  - ref: "Page et al., 1999"
+    title: "The pagerank citation ranking: bringing order to the web"
+    as: "마지막 단계의 전역 검색이 쓰는 PageRank 의 출처"
+    group: "PageRank"
+  - ref: "Haveliwala, 2002"
+    title: "Topic-sensitive pagerank"
+    as: "마지막 단계의 전역 검색이 쓰는 Personalized PageRank 의 출처"
+    group: "PageRank"
+  - ref: "Trivedi et al., 2023"
+    title: "Interleaving retrieval with chain-of-thought reasoning for knowledge-intensive multi-step questions"
+    as: "IRCoT. 토큰과 지연 시간을 견준 반복 검색 방법"
+    group: "질문 데이터와 비교 대상"
